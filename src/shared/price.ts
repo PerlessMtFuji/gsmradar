@@ -4,7 +4,7 @@ const VAT_RATE = 0.23;
 
 // One amount: either space-grouped thousands ("1 299,00") or digits with optional
 // dot/comma thousands groups and an optional 1–2 digit decimal part ("1.299,00", "41.50").
-const AMOUNT = /\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d{1,2})?(?!\d)|\d+(?:[.,]\d{3})*(?:[.,]\d{1,2})?(?!\d)/g;
+const AMOUNT = /\d{1,3}(?:[   ]\d{3})+(?:[.,]\d{1,2})?(?!\d)|\d+(?:[.,]\d{3})*(?:[.,]\d{1,2})?(?!\d)/g;
 
 const CURRENCIES: [RegExp, Currency][] = [
   [/zł|pln/i, 'PLN'],
@@ -13,17 +13,27 @@ const CURRENCIES: [RegExp, Currency][] = [
   [/£|gbp/i, 'GBP'],
 ];
 
+// "od 129 zł", "From €5", "As low as €41.50": a starting price, not the price.
+const FROM_WORDING = /(^|[^\p{L}])(od|from|as low as|starting at)(?=$|[^\p{L}])/iu;
+
+// What may stand right before a space-grouped amount for the first group to be thousands
+// rather than something else ("iPhone 13 129,00 zł" is a model number followed by a price).
+const PRICE_LABEL = /(^|[^\p{L}\p{N}]|netto|brutto|cena|price|vat)$/iu;
+
 function toNumber(raw: string): number | null {
-  const s = raw.replace(/[ \u00a0\u202f]/g, '');
+  const s = raw.replace(/[   ]/g, '');
   const decimal = /[.,](\d{1,2})$/.exec(s);
-  const whole = (decimal ? s.slice(0, decimal.index) : s).replace(/[.,]/g, '');
-  const n = Number(decimal ? `${whole}.${decimal[1]}` : whole);
-  return Number.isFinite(n) ? n : null;
+  const wholePart = decimal ? s.slice(0, decimal.index) : s;
+  // "129.000" or "1,299" with nothing else to go on: thousands or decimals? Not ours to guess.
+  if (!decimal && wholePart.split(/[.,]/).length === 2) return null;
+  const n = Number(decimal ? `${wholePart.replace(/[.,]/g, '')}.${decimal[1]}` : wholePart.replace(/[.,]/g, ''));
+  return Number.isFinite(n) && n > 0 ? n : null;
 }
 
 /**
  * Reads a price out of shop text. `amount` is a number only when the text holds exactly
- * one amount that is not a "from" price; anything ambiguous yields null and the raw text.
+ * one unambiguous, non-zero amount that is not a "from" price; anything else yields null
+ * and the raw text, so a doubtful price is shown as the shop wrote it rather than guessed.
  */
 export function parsePrice(text: string, defaults: { currency: Currency; vatMode: VatMode }): ParsedPrice {
   const clean = text.replace(/\s+/g, ' ').trim();
@@ -36,8 +46,12 @@ export function parsePrice(text: string, defaults: { currency: Currency; vatMode
   const matches = [...clean.matchAll(AMOUNT)];
   let amount: number | null = null;
   const only = matches.length === 1 ? matches[0] : undefined;
-  if (only && !/(^|[^\p{L}])(od|from)\s*$/iu.test(clean.slice(0, only.index))) {
-    amount = toNumber(only[0]);
+  if (only) {
+    const before = clean.slice(0, only.index).trim();
+    const spaceGrouped = /[   ]/.test(only[0]);
+    if (!FROM_WORDING.test(before) && (!spaceGrouped || PRICE_LABEL.test(before))) {
+      amount = toNumber(only[0]);
+    }
   }
   return { amount, currency, vatMode, text: clean };
 }

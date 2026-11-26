@@ -51,6 +51,39 @@ describe('parsePrice', () => {
   });
 });
 
+describe('parsePrice refuses to guess', () => {
+  it('does not glue a model number onto the price as thousands', () => {
+    expect(parsePrice('iPhone 13 129,00 zł', d).amount).toBeNull();
+  });
+  it('still reads space-grouped thousands on their own or after a price label', () => {
+    expect(parsePrice('5 129,00 zł', d).amount).toBe(5129);
+    expect(parsePrice('Netto 1 299,00 zł', d).amount).toBe(1299);
+    expect(parsePrice('Cena: 1 299,00 zł', d).amount).toBe(1299);
+    expect(parsePrice('1 299 zł', d).amount).toBe(1299);
+  });
+  it('treats any "from" wording before the amount as not a price', () => {
+    expect(parsePrice('Od: 129,00 zł', d).amount).toBeNull();
+    expect(parsePrice('FROM €5.00', d).amount).toBeNull();
+    expect(parsePrice('As low as €41.50', d).amount).toBeNull();
+  });
+  it('does not read "od" inside another word as "from"', () => {
+    expect(parsePrice('Kod ceny 129,00 zł', d).amount).toBe(129);
+  });
+  it('treats a zero price as no price', () => {
+    expect(parsePrice('0,00 zł', d).amount).toBeNull();
+  });
+  it('refuses a lone separator followed by three digits', () => {
+    expect(parsePrice('129.000 zł', d).amount).toBeNull();
+    expect(parsePrice('129,999 zł', d).amount).toBeNull();
+    expect(parsePrice('1.299', d).amount).toBeNull();
+  });
+  it('still reads thousands when a decimal part settles which separator is which', () => {
+    expect(parsePrice('1.299,00 zł', d).amount).toBe(1299);
+    expect(parsePrice('€1,299.00', d).amount).toBe(1299);
+    expect(parsePrice('1.299.000 zł', d).amount).toBe(1299000);
+  });
+});
+
 describe('convertVat', () => {
   it('adds 23% going netto to brutto', () => {
     expect(convertVat(100, 'netto', 'brutto')).toBe(123);

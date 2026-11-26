@@ -31,27 +31,37 @@ interface FakeOptions {
   loaded?: boolean;
   html?: string;
   startError?: Error;
+  /** How long start() takes, as when a page is slow to load. */
+  startMs?: number;
+  /** Page content some time after the first card appeared (late-rendering shops). */
+  lateHtml?: { afterMs: number; html: string };
 }
 
 class FakeDriver implements PageDriver {
   started: SearchStart | undefined;
   disposed = false;
   private poll = 0;
+  private firstHitAt: number | undefined;
   constructor(private o: FakeOptions = {}) {}
   async start(s: SearchStart) {
     if (this.o.startError) throw this.o.startError;
+    if (this.o.startMs) await new Promise((resolve) => setTimeout(resolve, this.o.startMs));
     this.started = s;
   }
   async probe(selectors: string[]) {
     const hits = this.o.hits ?? [null];
     const hit = hits[Math.min(this.poll++, hits.length - 1)] ?? null;
-    return hit !== null && selectors.includes(hit) ? hit : null;
+    const found = hit !== null && selectors.includes(hit) ? hit : null;
+    if (found !== null && this.firstHitAt === undefined) this.firstHitAt = Date.now();
+    return found;
   }
   async loaded() {
     return this.o.loaded ?? true;
   }
   async snapshot() {
-    return { html: this.o.html ?? '', url: 'https://shop.test/s?q=x' };
+    const late = this.o.lateHtml;
+    const isLate = late !== undefined && this.firstHitAt !== undefined && Date.now() - this.firstHitAt >= late.afterMs;
+    return { html: isLate ? late.html : (this.o.html ?? ''), url: 'https://shop.test/s?q=x' };
   }
   dispose() {
     this.disposed = true;
@@ -90,6 +100,22 @@ describe('runStoreSearch', () => {
     const out = await settle(run(d));
     expect(out?.products.map((p) => p.title)).toEqual(['A', 'B']);
     expect(out?.status).toEqual({ kind: 'ok', count: 2, guest: true });
+  });
+
+  it('counts page loading time against the timeout', async () => {
+    const d = new FakeDriver({ hits: [null], loaded: false, startMs: 10000 });
+    const pending = run(d);
+    await vi.advanceTimersByTimeAsync(15500);
+    expect((await pending)?.status).toEqual({ kind: 'timeout' });
+  });
+
+  it('gives late-rendering cards a moment before reading the page', async () => {
+    const d = new FakeDriver({
+      hits: ['.p'],
+      html: '<div class="p">A</div>',
+      lateHtml: { afterMs: 400, html: '<div class="p">A</div><div class="p">B</div>' },
+    });
+    expect((await settle(run(d)))?.products.map((p) => p.title)).toEqual(['A', 'B']);
   });
 
   it('reports a logged-in session when the logout marker is present', async () => {

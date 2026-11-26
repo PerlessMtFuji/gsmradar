@@ -21,6 +21,8 @@ export interface RunOptions {
   timeoutMs: number;
   signal: AbortSignal;
   pollMs?: number;
+  /** Pause between the first card appearing and reading the page, for shops that fill cards in late. */
+  settleMs?: number;
   parse: (html: string, url: string) => Document;
 }
 
@@ -61,8 +63,13 @@ export async function runStoreSearch(
   const end = (status: StoreStatus, products: Product[] = []): StoreOutcome => ({ status, products });
 
   try {
-    await d.start(a.startSearch(query));
+    // The time limit covers everything the user waits for, page load included.
     const deadline = Date.now() + o.timeoutMs;
+    const starting = d.start(a.startSearch(query)).then(() => true);
+    starting.catch(() => undefined); // reported below unless the deadline wins the race
+    const started = await Promise.race([starting, sleep(o.timeoutMs, o.signal).then(() => false)]);
+    if (o.signal.aborted) return null;
+    if (!started) return end({ kind: 'timeout' });
 
     while (true) {
       if (o.signal.aborted) return null;
@@ -79,6 +86,10 @@ export async function runStoreSearch(
         // only from a logged-in session.
         if (hit === a.selectors.empty && !a.requiresLogin) return end({ kind: 'empty' });
 
+        if (hit === a.selectors.results) {
+          await sleep(o.settleMs ?? 600, o.signal);
+          if (o.signal.aborted) return null;
+        }
         const { html, url } = await d.snapshot();
         const doc = o.parse(html, url);
         const guest = doc.querySelector(a.selectors.loggedIn) === null;

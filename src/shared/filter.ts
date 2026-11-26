@@ -63,7 +63,21 @@ export function createMatcher(query: string, lexicon: Lexicon): (title: string) 
     const all = tokenize(title);
     if (!terms.every((alternatives) => alternatives.some((p) => containsPhrase(all, p)))) return false;
 
-    const segments = title.split(/[/,|;]/).map((s) => tokenize(s)).filter((s) => s.length > 0);
+    // Without a model in the query ("bateria") there is nothing for a variant to belong to.
+    if (modelTokens.length === 0) return true;
+
+    const segments: string[][] = [];
+    for (const segment of title.split(/[/,|;]/).map((s) => tokenize(s))) {
+      const previous = segments[segments.length - 1];
+      if (segment.length === 0) continue;
+      // "A52 4G/5G", "13 Pro / Pro Max": a piece made only of variant words is another
+      // variant of the model named just before it.
+      if (previous && segment.every((t) => variants.has(t))) {
+        segments.push([...previous.filter((t) => !variants.has(t)), ...segment]);
+      } else {
+        segments.push(segment);
+      }
+    }
     let candidates = segments.filter((s) => modelTokens.every((t) => s.includes(t)));
     if (candidates.length === 0) candidates = [all];
     return candidates.some(sameVariants);

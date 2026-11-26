@@ -85,9 +85,19 @@ function registerIpc(mainWindow: BrowserWindow): void {
 }
 
 async function main(): Promise<void> {
+  // Developer modes exist only when run from the project, never in the installed program.
+  const devArg = (flag: string): number => (app.isPackaged ? -1 : process.argv.indexOf(flag));
+  const captureAt = devArg('--capture');
+  const smokeAt = devArg('--smoke');
+
+  // Two copies would share the same store sessions; a second launch just brings the first forward.
+  if (captureAt === -1 && smokeAt === -1 && !app.requestSingleInstanceLock()) {
+    app.quit();
+    return;
+  }
+
   await app.whenReady();
 
-  const captureAt = process.argv.indexOf('--capture');
   if (captureAt !== -1) {
     const [storeId, query, outFile] = process.argv.slice(captureAt + 1);
     if (!storeId || query === undefined || !outFile) {
@@ -108,14 +118,18 @@ async function main(): Promise<void> {
   const mainWindow = createMainWindow();
   registerIpc(mainWindow);
 
-  const smokeAt = process.argv.indexOf('--smoke');
   if (smokeAt !== -1) {
     const [query, screenshot] = process.argv.slice(smokeAt + 1);
     await runSmoke(mainWindow, query ?? 'lcd iphone 13', screenshot ?? 'smoke.png');
     app.exit(0);
     return;
   }
-  app.on('window-all-closed', () => app.quit());
+  app.on('second-instance', () => {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  });
+  // Closing the main window ends the program, hidden search pages and store windows included.
+  mainWindow.on('closed', () => app.quit());
 }
 
 void main();

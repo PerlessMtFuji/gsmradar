@@ -17,9 +17,15 @@ export interface SearchSessionDeps {
 export function createSearchSession(deps: SearchSessionDeps): { search(query: string): number } {
   let lastId = 0;
   let current: AbortController | undefined;
+  let currentQuery: string | undefined;
+  let running = 0;
 
   return {
     search(query) {
+      // Enter held down or an impatient second click must not send the shops the same request again.
+      if (query === currentQuery && running > 0) return lastId;
+      currentQuery = query;
+      running = 0;
       current?.abort();
       const controller = (current = new AbortController());
       const searchId = ++lastId;
@@ -41,12 +47,15 @@ export function createSearchSession(deps: SearchSessionDeps): { search(query: st
           deps.emit({ searchId, storeId, status: { kind: 'error', message }, products: [] });
           continue;
         }
+        running += 1;
         void runStoreSearch(adapter, query, driver, {
           timeoutMs: settings.timeoutMs,
           signal: controller.signal,
           parse: deps.parse,
         }).then((outcome) => {
-          if (outcome && !controller.signal.aborted) deps.emit({ searchId, storeId, ...outcome });
+          if (controller.signal.aborted) return;
+          running -= 1;
+          if (outcome) deps.emit({ searchId, storeId, ...outcome });
         });
       }
       return searchId;

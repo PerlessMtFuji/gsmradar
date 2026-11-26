@@ -75,7 +75,7 @@ describe('createSearchSession', () => {
   it('announces each enabled store as searching, then delivers its results', async () => {
     const { session, updates } = setup();
     const id = session.search('lcd');
-    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(1000);
     const forA = updates.filter((u) => u.storeId === 'a');
     expect(forA.map((u) => u.status.kind)).toEqual(['searching', 'ok']);
     expect(forA[1]).toMatchObject({ searchId: id, status: { kind: 'ok', count: 1, guest: true } });
@@ -86,7 +86,7 @@ describe('createSearchSession', () => {
   it('reports a disabled store as disabled without opening a page for it', async () => {
     const { session, updates, made } = setup({ ...DEFAULT_SETTINGS, disabledStores: ['b'] });
     session.search('lcd');
-    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(1000);
     expect(updates.filter((u) => u.storeId === 'b').map((u) => u.status)).toEqual([{ kind: 'disabled' }]);
     expect(made).toEqual(['a']);
   });
@@ -104,6 +104,24 @@ describe('createSearchSession', () => {
     expect(results.every((u) => u.searchId === second)).toBe(true);
     expect(results.flatMap((u) => u.products.map((p) => p.title))).toEqual(['samsung', 'samsung']);
     expect(first).not.toBe(second);
+  });
+
+  it('does not query the stores again when the same search is repeated while it is still running', async () => {
+    const { session, updates, made } = setup(DEFAULT_SETTINGS, () => 8);
+    const first = session.search('lcd');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(session.search('lcd')).toBe(first);
+    expect(made).toEqual(['a', 'b']);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(updates.filter((u) => u.status.kind === 'ok').map((u) => u.searchId)).toEqual([first, first]);
+  });
+
+  it('runs the same search again once the previous run has finished', async () => {
+    const { session, made } = setup();
+    const first = session.search('lcd');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(session.search('lcd')).toBeGreaterThan(first);
+    expect(made).toEqual(['a', 'b', 'a', 'b']);
   });
 
   it('hands out increasing search ids', () => {

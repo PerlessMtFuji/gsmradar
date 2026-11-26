@@ -68,7 +68,7 @@ export function openStoreWindow(a: StoreAdapter, url?: string): BrowserWindow {
     created.setMenu(storeMenu(a, created));
     // Links that want a new window open in this one, so they stay in the store's session.
     created.webContents.setWindowOpenHandler(({ url: target }) => {
-      void created.loadURL(target);
+      if (/^https?:/i.test(target)) void created.loadURL(target);
       return { action: 'deny' };
     });
     created.on('closed', () => windows.delete(a.id));

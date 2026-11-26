@@ -14,6 +14,14 @@ export function prepareStoreSession(storeId: string): Electron.Session {
   const ses = session.fromPartition(partition);
   if (!preparedPartitions.has(partition)) {
     ses.setUserAgent(ses.getUserAgent().replace(/\s(Electron|wycena-czesci)\/\S+/gi, ''));
+    // Shop pages get no camera, microphone, location, notifications or anything else that asks.
+    ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+    ses.setPermissionCheckHandler(() => false);
+    // A page nobody can see has no business saving files; visible store windows ask where to save.
+    ses.on('will-download', (event, _item, wc) => {
+      const owner = wc ? BrowserWindow.fromWebContents(wc) : null;
+      if (!owner || !owner.isVisible()) event.preventDefault();
+    });
     preparedPartitions.add(partition);
   }
   return ses;
@@ -67,14 +75,17 @@ export function createElectronDriver(storeId: string): PageDriver & { window: Br
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
   wc.setAudioMuted(true);
 
-  const load = async (url: string) => {
-    try {
-      await window.loadURL(url);
-    } catch (e) {
-      // A redirect or a script-driven navigation cancels the first load; the page still arrives.
-      if (!isAbortedNavigation(e)) throw new Error(describeLoadError(e));
-    }
-  };
+  // Resolves as soon as the document is there to look at. Waiting for the full load would let one
+  // slow advert or tracker hold up results that are already on the page.
+  const load = (url: string) =>
+    new Promise<void>((resolve, reject) => {
+      wc.once('dom-ready', () => resolve());
+      window.loadURL(url).then(resolve, (e: unknown) => {
+        // A redirect or a script-driven navigation cancels the first load; the page still arrives.
+        if (isAbortedNavigation(e)) resolve();
+        else reject(new Error(describeLoadError(e)));
+      });
+    });
 
   return {
     window,

@@ -44,6 +44,27 @@ describe('createMatcher', () => {
   it('requires every query word', () => {
     expect(m('lcd iphone 13', 'Etui iPhone 13')).toBe(false);
   });
+  it('tells S21 from S21+', () => {
+    expect(m('lcd s21', 'LCD Samsung Galaxy S21+ G996')).toBe(false);
+    expect(m('lcd s21+', 'LCD Samsung Galaxy S21+ G996')).toBe(true);
+  });
+  it('does not take a screen size for a model number', () => {
+    expect(m('lcd iphone 6', 'LCD iPhone 13 6.1"')).toBe(false);
+    expect(m('lcd iphone 7', 'LCD iPhone 13 Pro Max 6,7 cala')).toBe(false);
+  });
+  it('does not judge variants when the query names no model', () => {
+    expect(m('bateria', 'Bateria iPhone 13 Pro')).toBe(true);
+    expect(m('lcd', 'LCD Samsung A52 5G')).toBe(true);
+  });
+  it('reads "4G/5G" as two variants of the same model', () => {
+    expect(m('lcd a52 5g', 'LCD Samsung A52 4G/5G')).toBe(true);
+    expect(m('lcd a52 4g', 'LCD Samsung A52 4G/5G')).toBe(true);
+    expect(m('lcd a52', 'LCD Samsung A52 4G/5G')).toBe(false);
+  });
+  it('reads "13 Pro / Pro Max" as two variants of the same model', () => {
+    expect(m('lcd iphone 13 pro max', 'LCD iPhone 13 Pro / Pro Max')).toBe(true);
+    expect(m('lcd iphone 13', 'LCD iPhone 13 Pro / Pro Max')).toBe(false);
+  });
   it('lets everything through for an empty query', () => {
     expect(m('', 'cokolwiek')).toBe(true);
   });
