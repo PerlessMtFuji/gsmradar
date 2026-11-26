@@ -1,0 +1,91 @@
+import { app, BrowserWindow, dialog, Menu, shell } from 'electron';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { StoreAdapter } from '../core/adapter';
+import { diagnosticsPath } from '../core/diagnostics';
+import { prepareStoreSession, storePartition } from './electronDriver';
+
+const windows = new Map<string, BrowserWindow>();
+
+/** Kept outside AppData on purpose: both the user and the adapter author must find these files. */
+export const diagnosticsDir = (): string => join(app.getPath('documents'), 'WycenaCzesci', 'diagnostyka');
+
+async function saveForDiagnostics(a: StoreAdapter, win: BrowserWindow): Promise<void> {
+  const html: string = await win.webContents.executeJavaScript('document.documentElement.outerHTML');
+  const dir = diagnosticsDir();
+  mkdirSync(dir, { recursive: true });
+  const file = diagnosticsPath(dir, a.id, new Date());
+  writeFileSync(file, html, 'utf8');
+  shell.showItemInFolder(file);
+}
+
+export async function clearStoreSession(storeId: string): Promise<void> {
+  const ses = prepareStoreSession(storeId);
+  await ses.clearStorageData();
+  await ses.clearCache();
+}
+
+async function confirmAndClear(a: StoreAdapter, win: BrowserWindow): Promise<void> {
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'question',
+    buttons: ['Wyczyść sesję', 'Anuluj'],
+    defaultId: 1,
+    cancelId: 1,
+    message: `Wyczyścić sesję ${a.name}?`,
+    detail: 'Zostaniesz wylogowany z tej hurtowni w programie. Konto w hurtowni pozostaje bez zmian.',
+  });
+  if (response !== 0) return;
+  await clearStoreSession(a.id);
+  if (!win.isDestroyed()) void win.loadURL(a.homeUrl);
+}
+
+function storeMenu(a: StoreAdapter, win: BrowserWindow): Menu {
+  const wc = win.webContents;
+  return Menu.buildFromTemplate([
+    { label: 'Wstecz', click: () => wc.navigationHistory.goBack() },
+    { label: 'Odśwież', accelerator: 'F5', click: () => wc.reload() },
+    { label: 'Strona logowania', click: () => void win.loadURL(a.loginUrl) },
+    { label: 'Zapisz stronę do diagnostyki', click: () => void saveForDiagnostics(a, win) },
+    { label: 'Wyczyść sesję', click: () => void confirmAndClear(a, win) },
+  ]);
+}
+
+/**
+ * The store's own visible browser window, sharing the session the searches use.
+ * The user logs in here; the program never reads what is typed into the page.
+ */
+export function openStoreWindow(a: StoreAdapter, url?: string): BrowserWindow {
+  let win = windows.get(a.id);
+  if (!win || win.isDestroyed()) {
+    prepareStoreSession(a.id);
+    win = new BrowserWindow({
+      width: 1280,
+      height: 900,
+      title: a.name,
+      webPreferences: { partition: storePartition(a.id), sandbox: true },
+    });
+    const created = win;
+    created.setMenu(storeMenu(a, created));
+    // Links that want a new window open in this one, so they stay in the store's session.
+    created.webContents.setWindowOpenHandler(({ url: target }) => {
+      void created.loadURL(target);
+      return { action: 'deny' };
+    });
+    created.on('closed', () => windows.delete(a.id));
+    windows.set(a.id, created);
+    void created.loadURL(url ?? a.homeUrl);
+  } else {
+    if (url) void win.loadURL(url);
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  }
+  return win;
+}
+
+/** Turns a hidden search page into a window the user can act in (to pass a bot check). */
+export function revealSearchWindow(a: StoreAdapter, win: BrowserWindow): void {
+  win.setTitle(`${a.name} — weryfikacja`);
+  win.setMenu(storeMenu(a, win));
+  win.show();
+  win.focus();
+}

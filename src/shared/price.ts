@@ -4,7 +4,7 @@ const VAT_RATE = 0.23;
 
 // One amount: either space-grouped thousands ("1 299,00") or digits with optional
 // dot/comma thousands groups and an optional 1–2 digit decimal part ("1.299,00", "41.50").
-const AMOUNT = /\d{1,3}(?:[   ]\d{3})+(?:[.,]\d{1,2})?(?!\d)|\d+(?:[.,]\d{3})*(?:[.,]\d{1,2})?(?!\d)/g;
+const AMOUNT = /\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d{1,2})?(?!\d)|\d+(?:[.,]\d{3})*(?:[.,]\d{1,2})?(?!\d)/g;
 
 const CURRENCIES: [RegExp, Currency][] = [
   [/zł|pln/i, 'PLN'],
@@ -14,7 +14,7 @@ const CURRENCIES: [RegExp, Currency][] = [
 ];
 
 function toNumber(raw: string): number | null {
-  const s = raw.replace(/[   ]/g, '');
+  const s = raw.replace(/[ \u00a0\u202f]/g, '');
   const decimal = /[.,](\d{1,2})$/.exec(s);
   const whole = (decimal ? s.slice(0, decimal.index) : s).replace(/[.,]/g, '');
   const n = Number(decimal ? `${whole}.${decimal[1]}` : whole);

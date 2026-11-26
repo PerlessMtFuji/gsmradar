@@ -12,7 +12,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 }
 
 const money = (amount: number, currency: string): string =>
-  new Intl.NumberFormat('pl-PL', { style: 'currency', currency }).format(amount).replace(/ /g, ' ');
+  new Intl.NumberFormat('pl-PL', { style: 'currency', currency }).format(amount).replace(/\u00a0/g, ' ');
 
 function priceText(row: Row, groupKey: string, compareVat: 'netto' | 'brutto'): string {
   if (row.displayAmount === null) return row.price.text || '—';

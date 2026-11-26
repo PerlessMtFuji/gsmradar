@@ -1,13 +1,15 @@
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import { join } from 'node:path';
 import { adapters } from '../adapters';
+import { isStoreUrl } from '../core/diagnostics';
 import { CHANNELS, type StoreInfo } from '../shared/api';
-import type { Settings } from '../shared/types';
+import type { Settings, StoreStatus } from '../shared/types';
 import { runCapture } from './capture';
 import { createElectronDriver, parseHtml } from './electronDriver';
 import { createSearchSession } from './searchSession';
-import { loadLexicon, loadSettings, saveSettings } from './settings';
+import { lexiconPath, loadLexicon, loadSettings, saveSettings } from './settings';
 import { runSmoke } from './smoke';
+import { clearStoreSession, openStoreWindow, revealSearchWindow } from './storeWindows';
 
 function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -31,12 +33,23 @@ function createMainWindow(): BrowserWindow {
 function registerIpc(mainWindow: BrowserWindow): void {
   let settings = loadSettings();
 
+  // The newest search page per store. It outlives its search only when a bot check stopped it.
+  const searchWindows = new Map<string, BrowserWindow>();
+  const lastStatus = new Map<string, StoreStatus>();
+
   const session = createSearchSession({
     adapters,
-    makeDriver: (storeId) => createElectronDriver(storeId),
+    makeDriver: (storeId) => {
+      const stale = searchWindows.get(storeId);
+      if (stale && !stale.isDestroyed() && !stale.isVisible()) stale.destroy();
+      const driver = createElectronDriver(storeId);
+      searchWindows.set(storeId, driver.window);
+      return driver;
+    },
     parse: parseHtml,
     getSettings: () => settings,
     emit: (update) => {
+      lastStatus.set(update.storeId, update.status);
       if (!mainWindow.isDestroyed()) mainWindow.webContents.send(CHANNELS.storeUpdate, update);
     },
   });
@@ -49,6 +62,26 @@ function registerIpc(mainWindow: BrowserWindow): void {
   ipcMain.handle(CHANNELS.getSettings, () => settings);
   ipcMain.handle(CHANNELS.setSettings, (_e, next: Settings) => (settings = saveSettings(next)));
   ipcMain.handle(CHANNELS.getLexicon, () => loadLexicon());
+  ipcMain.handle(CHANNELS.openLexiconFile, async () => void (await shell.openPath(lexiconPath())));
+  ipcMain.handle(CHANNELS.clearSession, (_e, storeId: unknown) => {
+    if (adapters.some((a) => a.id === storeId)) return clearStoreSession(storeId as string);
+  });
+  ipcMain.handle(CHANNELS.openStore, (_e, storeId: unknown, url: unknown) => {
+    const adapter = adapters.find((a) => a.id === storeId);
+    if (!adapter) return;
+    if (typeof url === 'string') {
+      // Product links come from shop pages; only ever follow them to the shop itself.
+      if (isStoreUrl(adapter.homeUrl, url)) openStoreWindow(adapter, url);
+      return;
+    }
+    const status = lastStatus.get(adapter.id)?.kind;
+    const searchWindow = searchWindows.get(adapter.id);
+    if (status === 'challenge' && searchWindow && !searchWindow.isDestroyed()) {
+      revealSearchWindow(adapter, searchWindow);
+    } else {
+      openStoreWindow(adapter, status === 'login' ? adapter.loginUrl : undefined);
+    }
+  });
 }
 
 async function main(): Promise<void> {

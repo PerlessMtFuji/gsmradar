@@ -6,7 +6,7 @@ describe('normalize', () => {
     expect(normalize('Wyświetlacz LCD – iPhone 13 (Żółty)')).toBe('wyswietlacz lcd iphone 13 zolty');
   });
   it('collapses whitespace including nbsp', () => {
-    expect(normalize('  Złącze ładowania  ')).toBe('zlacze ladowania');
+    expect(normalize('  Złącze\u00a0ładowania  ')).toBe('zlacze ladowania');
   });
 });
 

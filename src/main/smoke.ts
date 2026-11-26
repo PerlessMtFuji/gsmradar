@@ -1,4 +1,4 @@
-import type { BrowserWindow } from 'electron';
+import { BrowserWindow } from 'electron';
 import { writeFileSync } from 'node:fs';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -38,5 +38,11 @@ export async function runSmoke(win: BrowserWindow, query: string, screenshotFile
     state = await read();
   }
   console.log(JSON.stringify(state, null, 2));
+
+  // Clicking a result must open that product in the store's own window.
+  await wc.executeJavaScript("document.querySelector('tr.result td.title')?.click()");
+  await sleep(6000);
+  const others = BrowserWindow.getAllWindows().filter((w) => w !== win && w.isVisible());
+  console.log(JSON.stringify({ storeWindows: others.map((w) => ({ title: w.getTitle(), url: w.webContents.getURL() })) }, null, 2));
   writeFileSync(screenshotFile, (await wc.capturePage()).toPNG());
 }

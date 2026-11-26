@@ -8,7 +8,7 @@ describe('parsePrice', () => {
     expect(parsePrice('129,00 zł', d)).toMatchObject({ amount: 129, currency: 'PLN', vatMode: 'nieznane' });
   });
   it('reads thousands separated by nbsp', () => {
-    expect(parsePrice('1 299,00 zł', d).amount).toBe(1299);
+    expect(parsePrice('1\u00a0299,00 zł', d).amount).toBe(1299);
   });
   it('reads thousands separated by dot with decimal comma', () => {
     expect(parsePrice('1.299,00 zł', d).amount).toBe(1299);
