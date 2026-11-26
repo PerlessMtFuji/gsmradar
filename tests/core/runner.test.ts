@@ -1,0 +1,162 @@
+import { JSDOM } from 'jsdom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SearchStart, StoreAdapter } from '../../src/core/adapter';
+import { type PageDriver, runStoreSearch, statusLabel } from '../../src/core/runner';
+import { parsePrice } from '../../src/shared/price';
+
+const adapter: StoreAdapter = {
+  id: 'test',
+  name: 'Test',
+  homeUrl: 'https://shop.test/',
+  loginUrl: 'https://shop.test/login',
+  defaultCurrency: 'PLN',
+  defaultVatMode: 'netto',
+  requiresLogin: false,
+  selectors: { results: '.p', empty: '.none', loginPage: '#login', loggedIn: '.logout' },
+  startSearch: (query) => ({ kind: 'url', url: `https://shop.test/s?q=${encodeURIComponent(query)}` }),
+  extract: (doc) =>
+    [...doc.querySelectorAll('.p')].map((el) => ({
+      storeId: 'test',
+      title: el.textContent ?? '',
+      price: parsePrice('10,00 zł', { currency: 'PLN', vatMode: 'netto' }),
+      availabilityText: '',
+      inStock: null,
+      url: 'https://shop.test/p',
+    })),
+};
+
+interface FakeOptions {
+  /** What probe() finds on each successive poll; the last entry repeats. */
+  hits?: (string | null)[];
+  loaded?: boolean;
+  html?: string;
+  startError?: Error;
+}
+
+class FakeDriver implements PageDriver {
+  started: SearchStart | undefined;
+  disposed = false;
+  private poll = 0;
+  constructor(private o: FakeOptions = {}) {}
+  async start(s: SearchStart) {
+    if (this.o.startError) throw this.o.startError;
+    this.started = s;
+  }
+  async probe(selectors: string[]) {
+    const hits = this.o.hits ?? [null];
+    const hit = hits[Math.min(this.poll++, hits.length - 1)] ?? null;
+    return hit !== null && selectors.includes(hit) ? hit : null;
+  }
+  async loaded() {
+    return this.o.loaded ?? true;
+  }
+  async snapshot() {
+    return { html: this.o.html ?? '', url: 'https://shop.test/s?q=x' };
+  }
+  dispose() {
+    this.disposed = true;
+  }
+}
+
+const parse = (html: string, url: string) => new JSDOM(html, { url }).window.document;
+const run = (d: PageDriver, a: StoreAdapter = adapter, signal = new AbortController().signal) =>
+  runStoreSearch(a, 'lcd', d, { timeoutMs: 15000, signal, parse });
+
+async function settle<T>(promise: Promise<T>): Promise<T> {
+  await vi.advanceTimersByTimeAsync(16000);
+  return promise;
+}
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+describe('runStoreSearch', () => {
+  it('starts the search the adapter describes', async () => {
+    const d = new FakeDriver({ hits: ['.none'] });
+    await settle(run(d));
+    expect(d.started).toEqual({ kind: 'url', url: 'https://shop.test/s?q=lcd' });
+  });
+
+  it('returns products as a guest when no logout marker is present', async () => {
+    const d = new FakeDriver({ hits: [null, '.p'], html: '<div class="p">A</div><div class="p">B</div>' });
+    const out = await settle(run(d));
+    expect(out?.status).toEqual({ kind: 'ok', count: 2, guest: true });
+    expect(out?.products.map((p) => p.title)).toEqual(['A', 'B']);
+    expect(d.disposed).toBe(true);
+  });
+
+  it('reports a logged-in session when the logout marker is present', async () => {
+    const d = new FakeDriver({ hits: ['.p'], html: '<a class="logout"></a><div class="p">A</div>' });
+    expect((await settle(run(d)))?.status).toEqual({ kind: 'ok', count: 1, guest: false });
+  });
+
+  it('reports empty when the no-results marker shows', async () => {
+    const out = await settle(run(new FakeDriver({ hits: ['.none'] })));
+    expect(out).toEqual({ status: { kind: 'empty' }, products: [] });
+  });
+
+  it('reports login when the search lands on the login page', async () => {
+    const out = await settle(run(new FakeDriver({ hits: ['#login'] })));
+    expect(out?.status).toEqual({ kind: 'login' });
+  });
+
+  it('reports login when the store needs an account and the session is a guest', async () => {
+    const d = new FakeDriver({ hits: ['.p'], html: '<div class="p">A</div>' });
+    const out = await settle(run(d, { ...adapter, requiresLogin: true }));
+    expect(out).toEqual({ status: { kind: 'login' }, products: [] });
+  });
+
+  it('reports a challenge and keeps the page alive for the user', async () => {
+    const d = new FakeDriver({ hits: ['#challenge-form'] });
+    expect((await settle(run(d)))?.status).toEqual({ kind: 'challenge' });
+    expect(d.disposed).toBe(false);
+  });
+
+  it('times out when the page never finishes loading', async () => {
+    const d = new FakeDriver({ hits: [null], loaded: false });
+    expect((await settle(run(d)))?.status).toEqual({ kind: 'timeout' });
+    expect(d.disposed).toBe(true);
+  });
+
+  it('reports an unrecognized page when it loaded but shows no known marker', async () => {
+    const d = new FakeDriver({ hits: [null], loaded: true });
+    expect((await settle(run(d)))?.status).toEqual({ kind: 'error', message: 'nie rozpoznano strony' });
+  });
+
+  it('reports an unrecognized page when the results marker is there but nothing can be extracted', async () => {
+    const d = new FakeDriver({ hits: ['.p'], html: '<p>redesigned</p>' });
+    expect((await settle(run(d)))?.status).toEqual({ kind: 'error', message: 'nie rozpoznano strony' });
+  });
+
+  it('reports the error message when the page cannot be opened', async () => {
+    const d = new FakeDriver({ startError: new Error('ERR_NAME_NOT_RESOLVED') });
+    expect((await settle(run(d)))?.status).toEqual({ kind: 'error', message: 'ERR_NAME_NOT_RESOLVED' });
+    expect(d.disposed).toBe(true);
+  });
+
+  it('returns null and disposes when cancelled mid-search', async () => {
+    const d = new FakeDriver({ hits: [null], loaded: false });
+    const c = new AbortController();
+    const pending = run(d, adapter, c.signal);
+    await vi.advanceTimersByTimeAsync(1000);
+    c.abort();
+    expect(await settle(pending)).toBeNull();
+    expect(d.disposed).toBe(true);
+  });
+});
+
+describe('statusLabel', () => {
+  it.each([
+    [{ kind: 'searching' }, 'szuka…'],
+    [{ kind: 'ok', count: 12, guest: false }, '✓ 12'],
+    [{ kind: 'ok', count: 3, guest: true }, '✓ 3 · ceny bez logowania'],
+    [{ kind: 'empty' }, 'brak wyników'],
+    [{ kind: 'login' }, 'zaloguj'],
+    [{ kind: 'challenge' }, 'wymaga weryfikacji'],
+    [{ kind: 'error', message: 'nie rozpoznano strony' }, 'błąd: nie rozpoznano strony'],
+    [{ kind: 'timeout' }, 'przekroczono czas'],
+    [{ kind: 'disabled' }, 'wyłączona'],
+  ] as const)('labels %j as %s', (status, label) => {
+    expect(statusLabel(status)).toBe(label);
+  });
+});

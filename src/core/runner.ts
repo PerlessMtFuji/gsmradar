@@ -1,0 +1,121 @@
+import type { Product, StoreStatus } from '../shared/types';
+import { CHALLENGE_SELECTORS, type SearchStart, type StoreAdapter } from './adapter';
+
+/** One browser page working for one store. Implemented on Electron in main, faked in tests. */
+export interface PageDriver {
+  start(s: SearchStart): Promise<void>;
+  /** The first of `selectors` currently present on the page, or null. */
+  probe(selectors: string[]): Promise<string | null>;
+  /** Whether the document has finished loading. */
+  loaded(): Promise<boolean>;
+  snapshot(): Promise<{ html: string; url: string }>;
+  dispose(): void;
+}
+
+export interface StoreOutcome {
+  status: StoreStatus;
+  products: Product[];
+}
+
+export interface RunOptions {
+  timeoutMs: number;
+  signal: AbortSignal;
+  pollMs?: number;
+  parse: (html: string, url: string) => Document;
+}
+
+const UNRECOGNIZED: StoreStatus = { kind: 'error', message: 'nie rozpoznano strony' };
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done);
+  });
+}
+
+/**
+ * Runs one search on one store and says how it ended. Returns null when cancelled.
+ * The driver is disposed on every path except a bot check, where the page must
+ * stay alive so the user can open it and solve the check themselves.
+ */
+export async function runStoreSearch(
+  a: StoreAdapter,
+  query: string,
+  d: PageDriver,
+  o: RunOptions,
+): Promise<StoreOutcome | null> {
+  const pollMs = o.pollMs ?? 250;
+  const challenges = [...CHALLENGE_SELECTORS, ...(a.selectors.challenge ? [a.selectors.challenge] : [])];
+  const watched = [
+    ...challenges,
+    ...(a.selectors.loginPage ? [a.selectors.loginPage] : []),
+    a.selectors.results,
+    a.selectors.empty,
+  ];
+  let keepPage = false;
+  const end = (status: StoreStatus, products: Product[] = []): StoreOutcome => ({ status, products });
+
+  try {
+    await d.start(a.startSearch(query));
+    const deadline = Date.now() + o.timeoutMs;
+
+    while (true) {
+      if (o.signal.aborted) return null;
+      const hit = await d.probe(watched);
+      if (o.signal.aborted) return null;
+
+      if (hit !== null) {
+        if (challenges.includes(hit)) {
+          keepPage = true;
+          return end({ kind: 'challenge' });
+        }
+        if (hit === a.selectors.loginPage) return end({ kind: 'login' });
+        if (hit === a.selectors.empty) return end({ kind: 'empty' });
+
+        const { html, url } = await d.snapshot();
+        const doc = o.parse(html, url);
+        const guest = doc.querySelector(a.selectors.loggedIn) === null;
+        if (a.requiresLogin && guest) return end({ kind: 'login' });
+        const products = a.extract(doc, url);
+        if (products.length === 0) return end(UNRECOGNIZED);
+        return end({ kind: 'ok', count: products.length, guest }, products);
+      }
+
+      if (Date.now() >= deadline) {
+        return end((await d.loaded()) ? UNRECOGNIZED : { kind: 'timeout' });
+      }
+      await sleep(pollMs, o.signal);
+    }
+  } catch (e) {
+    if (o.signal.aborted) return null;
+    return end({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
+  } finally {
+    if (!keepPage) d.dispose();
+  }
+}
+
+export function statusLabel(s: StoreStatus): string {
+  switch (s.kind) {
+    case 'searching':
+      return 'szuka…';
+    case 'ok':
+      return `✓ ${s.count}${s.guest ? ' · ceny bez logowania' : ''}`;
+    case 'empty':
+      return 'brak wyników';
+    case 'login':
+      return 'zaloguj';
+    case 'challenge':
+      return 'wymaga weryfikacji';
+    case 'error':
+      return `błąd: ${s.message}`;
+    case 'timeout':
+      return 'przekroczono czas';
+    case 'disabled':
+      return 'wyłączona';
+  }
+}
