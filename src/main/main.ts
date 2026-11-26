@@ -1,6 +1,13 @@
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, ipcMain } from 'electron';
 import { join } from 'node:path';
+import { adapters } from '../adapters';
+import { CHANNELS, type StoreInfo } from '../shared/api';
+import type { Settings } from '../shared/types';
 import { runCapture } from './capture';
+import { createElectronDriver, parseHtml } from './electronDriver';
+import { createSearchSession } from './searchSession';
+import { loadLexicon, loadSettings, saveSettings } from './settings';
+import { runSmoke } from './smoke';
 
 function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -21,6 +28,29 @@ function createMainWindow(): BrowserWindow {
   return win;
 }
 
+function registerIpc(mainWindow: BrowserWindow): void {
+  let settings = loadSettings();
+
+  const session = createSearchSession({
+    adapters,
+    makeDriver: (storeId) => createElectronDriver(storeId),
+    parse: parseHtml,
+    getSettings: () => settings,
+    emit: (update) => {
+      if (!mainWindow.isDestroyed()) mainWindow.webContents.send(CHANNELS.storeUpdate, update);
+    },
+  });
+
+  ipcMain.handle(CHANNELS.search, (_e, query: unknown) => {
+    const q = typeof query === 'string' ? query.trim() : '';
+    return q === '' ? 0 : session.search(q);
+  });
+  ipcMain.handle(CHANNELS.getStores, (): StoreInfo[] => adapters.map(({ id, name }) => ({ id, name })));
+  ipcMain.handle(CHANNELS.getSettings, () => settings);
+  ipcMain.handle(CHANNELS.setSettings, (_e, next: Settings) => (settings = saveSettings(next)));
+  ipcMain.handle(CHANNELS.getLexicon, () => loadLexicon());
+}
+
 async function main(): Promise<void> {
   await app.whenReady();
 
@@ -28,7 +58,7 @@ async function main(): Promise<void> {
   if (captureAt !== -1) {
     const [storeId, query, outFile] = process.argv.slice(captureAt + 1);
     if (!storeId || query === undefined || !outFile) {
-      console.error('użycie: --capture <id-hurtowni|url> <fraza> <plik>');
+      console.error('użycie: --capture <id-hurtowni|adres-bez-https> <fraza> <plik>');
       app.exit(2);
       return;
     }
@@ -42,7 +72,16 @@ async function main(): Promise<void> {
     return;
   }
 
-  createMainWindow();
+  const mainWindow = createMainWindow();
+  registerIpc(mainWindow);
+
+  const smokeAt = process.argv.indexOf('--smoke');
+  if (smokeAt !== -1) {
+    const [query, screenshot] = process.argv.slice(smokeAt + 1);
+    await runSmoke(mainWindow, query ?? 'lcd iphone 13', screenshot ?? 'smoke.png');
+    app.exit(0);
+    return;
+  }
   app.on('window-all-closed', () => app.quit());
 }
 

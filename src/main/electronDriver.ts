@@ -1,6 +1,7 @@
 import { BrowserWindow, session } from 'electron';
 import { JSDOM } from 'jsdom';
 import type { SearchStart } from '../core/adapter';
+import { describeLoadError } from '../core/loadError';
 import type { PageDriver } from '../core/runner';
 
 export const storePartition = (storeId: string): string => `persist:store-${storeId}`;
@@ -68,7 +69,7 @@ export function createElectronDriver(storeId: string): PageDriver & { window: Br
       await window.loadURL(url);
     } catch (e) {
       // A redirect or a script-driven navigation cancels the first load; the page still arrives.
-      if (!isAbortedNavigation(e)) throw e;
+      if (!isAbortedNavigation(e)) throw new Error(describeLoadError(e));
     }
   };
 

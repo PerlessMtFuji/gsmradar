@@ -1,0 +1,124 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from 'vitest';
+import { renderResults, renderStatusBar } from '../../src/renderer/view';
+import type { ResultGroup, Row } from '../../src/shared/arrange';
+import type { StoreStatus } from '../../src/shared/types';
+
+function row(over: Partial<Row> = {}): Row {
+  return {
+    storeId: 'gsmok',
+    title: 'LCD iPhone 13',
+    price: { amount: 129, currency: 'PLN', vatMode: 'netto', text: '129,00 zł' },
+    availabilityText: 'Dostępny',
+    inStock: true,
+    url: 'https://gsmok.pl/p/1',
+    displayAmount: 129,
+    converted: false,
+    ...over,
+  };
+}
+
+const names = new Map([['gsmok', 'GSMOK']]);
+const group = (key: string, label: string, rows: Row[]): ResultGroup => ({ key, label, rows });
+const render = (groups: ResultGroup[], hiddenCount = 0) => {
+  const el = document.createElement('div');
+  renderResults(el, { groups, hiddenCount }, names, 'netto');
+  return el;
+};
+const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+describe('renderResults', () => {
+  it('shows a product title as text, never as markup', () => {
+    const title = '<img src=x onerror=alert(1)> LCD & iPhone';
+    const el = render([group('pln', '', [row({ title })])]);
+    expect(el.querySelector('img')).toBeNull();
+    expect(el.textContent).toContain(title);
+  });
+
+  it('shows store name, title, price with VAT mode and availability', () => {
+    const cells = [...render([group('pln', '', [row()])]).querySelectorAll('tbody tr.result td')].map(text);
+    expect(cells).toEqual(['GSMOK', 'LCD iPhone 13', '129,00 zł netto', 'Dostępny']);
+  });
+
+  it('marks each row with where it leads', () => {
+    const tr = render([group('pln', '', [row()])]).querySelector<HTMLElement>('tr.result');
+    expect(tr?.dataset['storeId']).toBe('gsmok');
+    expect(tr?.dataset['url']).toBe('https://gsmok.pl/p/1');
+  });
+
+  it('shows group headings in order, skipping the unlabelled main group', () => {
+    const el = render([
+      group('pln', '', [row()]),
+      group('cur:EUR', 'Ceny w EUR', [row({ price: { amount: 41.5, currency: 'EUR', vatMode: 'nieznane', text: '€41.50' }, displayAmount: 41.5 })]),
+      group('no-price', 'Bez odczytanej ceny', [row({ price: { amount: null, currency: 'PLN', vatMode: 'nieznane', text: 'Zaloguj się' }, displayAmount: null })]),
+    ]);
+    expect([...el.querySelectorAll('tr.group-heading')].map(text)).toEqual(['Ceny w EUR', 'Bez odczytanej ceny']);
+  });
+
+  it('marks a converted price and keeps the shop text in a tooltip', () => {
+    const el = render([
+      group('pln', '', [row({ price: { amount: 150, currency: 'PLN', vatMode: 'brutto', text: '150,00 zł brutto' }, displayAmount: 121.95, converted: true })]),
+    ]);
+    const cell = el.querySelector<HTMLElement>('td.price');
+    expect(text(cell)).toBe('≈ 121,95 zł netto');
+    expect(cell?.title).toBe('150,00 zł brutto');
+  });
+
+  it('shows foreign currency without a guessed VAT mode', () => {
+    const el = render([
+      group('cur:EUR', 'Ceny w EUR', [row({ price: { amount: 41.5, currency: 'EUR', vatMode: 'nieznane', text: '€41.50' }, displayAmount: 41.5 })]),
+    ]);
+    expect(text(el.querySelector('td.price'))).toBe('41,50 €');
+  });
+
+  it('flags PLN prices whose VAT mode is unknown', () => {
+    const el = render([
+      group('vat-unknown', 'Netto/brutto? — nie wiadomo', [row({ price: { amount: 90, currency: 'PLN', vatMode: 'nieznane', text: '90,00 zł' }, displayAmount: 90 })]),
+    ]);
+    expect(text(el.querySelector('td.price'))).toBe('90,00 zł netto/brutto?');
+  });
+
+  it('shows the shop text when the price could not be read', () => {
+    const el = render([
+      group('no-price', 'Bez odczytanej ceny', [row({ price: { amount: null, currency: 'PLN', vatMode: 'nieznane', text: 'od 129,00 zł' }, displayAmount: null })]),
+    ]);
+    expect(text(el.querySelector('td.price'))).toBe('od 129,00 zł');
+  });
+
+  it('falls back to a stock word when the shop gives no availability text', () => {
+    const el = render([group('pln', '', [row({ availabilityText: '', inStock: false }), row({ availabilityText: '', inStock: null })])]);
+    expect([...el.querySelectorAll('td.availability')].map(text)).toEqual(['brak', '—']);
+  });
+
+  it('offers to show hidden results', () => {
+    const el = render([group('pln', '', [row()])], 3);
+    expect(text(el.querySelector('.hidden-note'))).toBe('Ukryto 3 niepasujących wyników — pokaż');
+    expect(el.querySelector('.hidden-note button.show-hidden')).not.toBeNull();
+  });
+
+  it('shows no hidden-results note when nothing was hidden', () => {
+    expect(render([group('pln', '', [row()])]).querySelector('.hidden-note')).toBeNull();
+  });
+
+  it('replaces what was rendered before', () => {
+    const el = document.createElement('div');
+    renderResults(el, { groups: [group('pln', '', [row(), row()])], hiddenCount: 0 }, names, 'netto');
+    renderResults(el, { groups: [group('pln', '', [row()])], hiddenCount: 0 }, names, 'netto');
+    expect(el.querySelectorAll('tr.result').length).toBe(1);
+  });
+});
+
+describe('renderStatusBar', () => {
+  it('shows each store with its status label', () => {
+    const el = document.createElement('div');
+    const statuses = new Map<string, StoreStatus>([
+      ['gsmok', { kind: 'ok', count: 12, guest: false }],
+      ['ccs', { kind: 'login' }],
+    ]);
+    renderStatusBar(el, [{ id: 'gsmok', name: 'GSMOK' }, { id: 'ccs', name: 'CCS' }, { id: 'new', name: 'Nowa' }], statuses);
+    const chips = [...el.querySelectorAll<HTMLElement>('button.store')];
+    expect(chips.map(text)).toEqual(['GSMOK ✓ 12', 'CCS zaloguj', 'Nowa']);
+    expect(chips.map((c) => c.dataset['storeId'])).toEqual(['gsmok', 'ccs', 'new']);
+    expect(chips.map((c) => c.dataset['status'])).toEqual(['ok', 'login', 'idle']);
+  });
+});

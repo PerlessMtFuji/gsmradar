@@ -4,8 +4,24 @@
     <meta charset="utf-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
     <title>Wycena Części</title>
+    <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <p>Wycena Części</p>
+    <header>
+      <form id="search-form">
+        <input id="query" type="text" placeholder="np. lcd iphone 13" autocomplete="off" spellcheck="false" autofocus />
+        <button type="submit">Szukaj</button>
+        <button type="button" id="settings-toggle" title="Ustawienia" aria-label="Ustawienia">⚙</button>
+      </form>
+      <div class="options">
+        <label><input type="checkbox" id="only-matching" checked /> tylko pasujące</label>
+        <label><input type="checkbox" id="available-first" checked /> dostępne najpierw</label>
+        <span class="sort-note">Sortowanie: cena rosnąco</span>
+      </div>
+      <section id="settings" hidden></section>
+      <nav id="status-bar" aria-label="Hurtownie"></nav>
+    </header>
+    <main id="results"></main>
+    <script type="module" src="./app.ts"></script>
   </body>
 </html>

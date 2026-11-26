@@ -1,0 +1,253 @@
+:root {
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --text: #1c2430;
+  --muted: #667085;
+  --line: #dde1e7;
+  --accent: #1f6feb;
+  --ok: #1a7f37;
+  --warn: #b35900;
+  --bad: #c62828;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 15px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+header {
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  padding: 12px 16px 8px;
+}
+
+#search-form {
+  display: flex;
+  gap: 8px;
+}
+
+#query {
+  flex: 1;
+  font-size: 18px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+#query:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+#search-form button {
+  padding: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+#search-form button[type='submit'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.options {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  margin-top: 8px;
+  color: var(--muted);
+}
+
+.options label {
+  color: var(--text);
+  cursor: pointer;
+}
+
+#status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+button.store {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  padding: 3px 12px;
+  font-size: 13px;
+}
+
+button.store .store-name {
+  font-weight: 600;
+}
+
+button.store[data-status='ok'] .store-status {
+  color: var(--ok);
+}
+
+button.store[data-status='searching'] .store-status,
+button.store[data-status='empty'] .store-status,
+button.store[data-status='disabled'] .store-status {
+  color: var(--muted);
+}
+
+button.store[data-status='login'],
+button.store[data-status='challenge'] {
+  border-color: var(--warn);
+}
+
+button.store[data-status='login'] .store-status,
+button.store[data-status='challenge'] .store-status {
+  color: var(--warn);
+}
+
+button.store[data-status='error'],
+button.store[data-status='timeout'] {
+  border-color: var(--bad);
+}
+
+button.store[data-status='error'] .store-status,
+button.store[data-status='timeout'] .store-status {
+  color: var(--bad);
+}
+
+main {
+  flex: 1;
+  overflow: auto;
+  padding: 0 16px 16px;
+}
+
+table.results {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--panel);
+}
+
+table.results th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  text-align: left;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+table.results td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+tr.result {
+  cursor: pointer;
+}
+
+tr.result:hover {
+  background: #eef4ff;
+}
+
+tr.result.out-of-stock {
+  color: var(--muted);
+}
+
+td.store {
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+td.price {
+  white-space: nowrap;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+table.results th:nth-child(3) {
+  text-align: right;
+}
+
+td.availability {
+  white-space: nowrap;
+}
+
+tr.group-heading td {
+  background: var(--bg);
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--muted);
+  padding-top: 14px;
+}
+
+.hidden-note,
+.empty-note {
+  color: var(--muted);
+  padding: 10px;
+}
+
+button.show-hidden {
+  border: 0;
+  background: none;
+  color: var(--accent);
+  padding: 0;
+  text-decoration: underline;
+}
+
+#settings {
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+#settings fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0 0 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  align-items: center;
+}
+
+#settings legend {
+  font-weight: 600;
+  padding: 0;
+  margin-bottom: 4px;
+}
+
+#settings input[type='number'] {
+  width: 64px;
+  font: inherit;
+  padding: 2px 6px;
+}
+
+#settings button {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  padding: 4px 12px;
+}
