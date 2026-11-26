@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import lexicon from '../../resources/lexicon.default.json';
+import { createMatcher } from '../../src/shared/filter';
+
+const m = (q: string, t: string) => createMatcher(q, lexicon)(t);
+
+describe('createMatcher', () => {
+  it('matches through a synonym', () => {
+    expect(m('lcd iphone 13', 'Wyświetlacz iPhone 13 Incell')).toBe(true);
+  });
+  it('hides a variant the query did not ask for', () => {
+    expect(m('lcd iphone 13', 'LCD iPhone 13 Pro Max')).toBe(false);
+  });
+  it('hides a longer variant than the one asked for', () => {
+    expect(m('iphone 13 pro', 'LCD iPhone 13 Pro Max')).toBe(false);
+  });
+  it('keeps the exact variant asked for', () => {
+    expect(m('iphone 13 pro', 'LCD iPhone 13 Pro')).toBe(true);
+  });
+  it('matches model numbers as whole words', () => {
+    expect(m('iphone 13', 'Bateria iPhone 130')).toBe(false);
+  });
+  it('keeps a multi-model title when one listed model fits', () => {
+    expect(m('lcd iphone 13', 'LCD iPhone 13 / 13 Pro')).toBe(true);
+  });
+  it('keeps a multi-model title for the variant it lists', () => {
+    expect(m('lcd iphone 13 pro', 'LCD iPhone 13 / 13 Pro')).toBe(true);
+  });
+  it('hides a multi-model title that lacks the asked variant', () => {
+    expect(m('lcd iphone 13 mini', 'LCD iPhone 13 / 13 Pro')).toBe(false);
+  });
+  it('matches a single word against a multi-word synonym in the title', () => {
+    expect(m('klapka s21', 'Back cover Samsung S21 czarna')).toBe(true);
+  });
+  it('matches a multi-word query phrase against its synonym', () => {
+    expect(m('obudowa tylna s21', 'Klapka Samsung S21')).toBe(true);
+  });
+  it('treats 5g as a variant', () => {
+    expect(m('bateria a52', 'Akumulator Samsung A52 5G')).toBe(false);
+  });
+  it('keeps 5g when asked for', () => {
+    expect(m('bateria a52 5g', 'Akumulator Samsung A52 5G')).toBe(true);
+  });
+  it('requires every query word', () => {
+    expect(m('lcd iphone 13', 'Etui iPhone 13')).toBe(false);
+  });
+  it('lets everything through for an empty query', () => {
+    expect(m('', 'cokolwiek')).toBe(true);
+  });
+});

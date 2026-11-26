@@ -1,0 +1,10 @@
+{
+  "synonyms": [
+    ["lcd", "wyswietlacz", "ekran", "display", "screen", "oled"],
+    ["bateria", "akumulator", "battery"],
+    ["klapka", "obudowa tylna", "back cover", "tylna klapka"],
+    ["gniazdo", "zlacze", "port", "connector"],
+    ["szybka", "szklo", "glass"]
+  ],
+  "variants": ["pro", "max", "mini", "plus", "ultra", "fe", "lite", "se", "5g", "4g"]
+}
