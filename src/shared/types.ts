@@ -1,0 +1,49 @@
+export type Currency = 'PLN' | 'EUR' | 'USD' | 'GBP';
+export type VatMode = 'netto' | 'brutto' | 'nieznane';
+
+export interface ParsedPrice {
+  amount: number | null;
+  currency: Currency;
+  vatMode: VatMode;
+  text: string;
+}
+
+export interface Product {
+  storeId: string;
+  title: string;
+  price: ParsedPrice;
+  availabilityText: string;
+  inStock: boolean | null;
+  url: string;
+  sku?: string;
+}
+
+export type StoreStatus =
+  | { kind: 'searching' }
+  | { kind: 'ok'; count: number; guest: boolean }
+  | { kind: 'empty' }
+  | { kind: 'login' }
+  | { kind: 'challenge' }
+  | { kind: 'error'; message: string }
+  | { kind: 'timeout' }
+  | { kind: 'disabled' };
+
+export interface Lexicon {
+  synonyms: string[][];
+  variants: string[];
+}
+
+export interface Settings {
+  disabledStores: string[];
+  timeoutMs: number;
+  compareVat: 'netto' | 'brutto';
+}
+
+export const DEFAULT_SETTINGS: Settings = { disabledStores: [], timeoutMs: 15000, compareVat: 'netto' };
+
+export interface StoreUpdate {
+  searchId: number;
+  storeId: string;
+  status: StoreStatus;
+  products: Product[];
+}
