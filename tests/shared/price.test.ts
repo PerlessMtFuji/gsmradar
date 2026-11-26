@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import { convertVat, parsePrice } from '../../src/shared/price';
+
+const d = { currency: 'PLN', vatMode: 'nieznane' } as const;
+
+describe('parsePrice', () => {
+  it('reads a plain PLN price', () => {
+    expect(parsePrice('129,00 zł', d)).toMatchObject({ amount: 129, currency: 'PLN', vatMode: 'nieznane' });
+  });
+  it('reads thousands separated by nbsp', () => {
+    expect(parsePrice('1 299,00 zł', d).amount).toBe(1299);
+  });
+  it('reads thousands separated by dot with decimal comma', () => {
+    expect(parsePrice('1.299,00 zł', d).amount).toBe(1299);
+  });
+  it('reads thousands separated by comma with decimal dot', () => {
+    expect(parsePrice('1,299.00 zł', d).amount).toBe(1299);
+  });
+  it('reads a leading euro sign', () => {
+    expect(parsePrice('€41.50', d)).toMatchObject({ amount: 41.5, currency: 'EUR' });
+  });
+  it('reads a trailing euro sign', () => {
+    expect(parsePrice('41,50 €', d)).toMatchObject({ amount: 41.5, currency: 'EUR' });
+  });
+  it('picks up netto from the text', () => {
+    expect(parsePrice('129,00 zł netto', d).vatMode).toBe('netto');
+  });
+  it('picks up brutto and a PLN code', () => {
+    expect(parsePrice('Cena brutto: 158,67 PLN', d)).toMatchObject({ amount: 158.67, vatMode: 'brutto' });
+  });
+  it('reads a price without decimals', () => {
+    expect(parsePrice('129 zł', d).amount).toBe(129);
+  });
+  it('refuses a "from" price', () => {
+    expect(parsePrice('od 129,00 zł', d).amount).toBeNull();
+  });
+  it('refuses two prices in one text', () => {
+    expect(parsePrice('159,00 zł 129,00 zł', d).amount).toBeNull();
+  });
+  it('keeps the raw text when there is no price', () => {
+    expect(parsePrice('Zaloguj się, aby zobaczyć cenę', d)).toMatchObject({
+      amount: null,
+      text: 'Zaloguj się, aby zobaczyć cenę',
+    });
+  });
+  it('returns null for empty text', () => {
+    expect(parsePrice('', d).amount).toBeNull();
+  });
+  it('collapses whitespace in the kept text', () => {
+    expect(parsePrice('  129,00\n   zł ', d).text).toBe('129,00 zł');
+  });
+});
+
+describe('convertVat', () => {
+  it('adds 23% going netto to brutto', () => {
+    expect(convertVat(100, 'netto', 'brutto')).toBe(123);
+  });
+  it('removes 23% going brutto to netto', () => {
+    expect(convertVat(123, 'brutto', 'netto')).toBe(100);
+  });
+  it('leaves the amount alone when modes match', () => {
+    expect(convertVat(129, 'netto', 'netto')).toBe(129);
+  });
+});
