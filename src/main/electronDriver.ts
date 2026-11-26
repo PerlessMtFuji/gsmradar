@@ -1,0 +1,104 @@
+import { BrowserWindow, session } from 'electron';
+import { JSDOM } from 'jsdom';
+import type { SearchStart } from '../core/adapter';
+import type { PageDriver } from '../core/runner';
+
+export const storePartition = (storeId: string): string => `persist:store-${storeId}`;
+
+const preparedPartitions = new Set<string>();
+
+/** Stores see a plain Chromium user agent; some reject browsers they do not know. */
+export function prepareStoreSession(storeId: string): Electron.Session {
+  const partition = storePartition(storeId);
+  const ses = session.fromPartition(partition);
+  if (!preparedPartitions.has(partition)) {
+    ses.setUserAgent(ses.getUserAgent().replace(/\s(Electron|wycena-czesci)\/\S+/gi, ''));
+    preparedPartitions.add(partition);
+  }
+  return ses;
+}
+
+export function parseHtml(html: string, url: string): Document {
+  return new JSDOM(html, { url }).window.document;
+}
+
+const isAbortedNavigation = (e: unknown): boolean =>
+  typeof e === 'object' && e !== null && (e as { code?: string }).code === 'ERR_ABORTED';
+
+/** Fills a search box and submits it, the way a person would. Runs inside the store page. */
+function submitSearch(inputSelector: string, submitSelector: string | null, query: string): boolean {
+  const input = document.querySelector<HTMLInputElement>(inputSelector);
+  if (!input) return false;
+  input.focus();
+  input.value = query;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  const button = submitSelector ? document.querySelector<HTMLElement>(submitSelector) : null;
+  if (button) {
+    button.click();
+  } else if (input.form) {
+    input.form.requestSubmit();
+  } else {
+    for (const type of ['keydown', 'keypress', 'keyup']) {
+      input.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+    }
+  }
+  return true;
+}
+
+function firstPresent(selectors: string[]): string | null {
+  return selectors.find((s) => document.querySelector(s) !== null) ?? null;
+}
+
+/** A hidden browser window in the store's own persistent session. */
+export function createElectronDriver(storeId: string): PageDriver & { window: BrowserWindow } {
+  prepareStoreSession(storeId);
+  const window = new BrowserWindow({
+    show: false,
+    width: 1280,
+    height: 900,
+    webPreferences: { partition: storePartition(storeId), backgroundThrottling: false, sandbox: true },
+  });
+  const wc = window.webContents;
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  wc.setAudioMuted(true);
+
+  const load = async (url: string) => {
+    try {
+      await window.loadURL(url);
+    } catch (e) {
+      // A redirect or a script-driven navigation cancels the first load; the page still arrives.
+      if (!isAbortedNavigation(e)) throw e;
+    }
+  };
+
+  return {
+    window,
+    async start(s: SearchStart) {
+      await load(s.url);
+      if (s.kind === 'form') {
+        const args = [s.inputSelector, s.submitSelector ?? null, s.query].map((a) => JSON.stringify(a)).join(',');
+        const found = await wc.executeJavaScript(`(${submitSearch.toString()})(${args})`, true);
+        if (!found) throw new Error('nie znaleziono pola wyszukiwania');
+      }
+    },
+    async probe(selectors) {
+      if (window.isDestroyed()) return null;
+      try {
+        return await wc.executeJavaScript(`(${firstPresent.toString()})(${JSON.stringify(selectors)})`);
+      } catch {
+        return null; // the page is mid-navigation
+      }
+    },
+    async loaded() {
+      return !window.isDestroyed() && !wc.isLoading();
+    },
+    async snapshot() {
+      const html: string = await wc.executeJavaScript('document.documentElement.outerHTML');
+      return { html, url: wc.getURL() };
+    },
+    dispose() {
+      if (!window.isDestroyed()) window.destroy();
+    },
+  };
+}

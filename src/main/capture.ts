@@ -1,0 +1,36 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { adapters } from '../adapters';
+import { createElectronDriver } from './electronDriver';
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Saves a store's results page to a file, for building adapters and their tests.
+ * `storeId` is an adapter id, or an address without the scheme (`shop.pl/search?q=x`) for a
+ * store that has no adapter yet. Electron refuses to start when a full URL is on its command line.
+ */
+export async function runCapture(storeId: string, query: string, outFile: string): Promise<void> {
+  const adapter = adapters.find((a) => a.id === storeId);
+  const driver = createElectronDriver(adapter ? adapter.id : 'capture');
+  try {
+    if (adapter) {
+      await driver.start(adapter.startSearch(query));
+      const deadline = Date.now() + 15000;
+      while (Date.now() < deadline) {
+        if (await driver.probe([adapter.selectors.results, adapter.selectors.empty])) break;
+        await sleep(250);
+      }
+      await sleep(1000); // let late-rendering prices settle
+    } else {
+      await driver.start({ kind: 'url', url: `https://${storeId}` });
+      await sleep(8000);
+    }
+    const { html, url } = await driver.snapshot();
+    mkdirSync(dirname(outFile), { recursive: true });
+    writeFileSync(outFile, html, 'utf8');
+    console.log(`capture: ${url} -> ${outFile} (${html.length} znaków)`);
+  } finally {
+    driver.dispose();
+  }
+}
