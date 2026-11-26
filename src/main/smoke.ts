@@ -45,4 +45,8 @@ export async function runSmoke(win: BrowserWindow, query: string, screenshotFile
   const others = BrowserWindow.getAllWindows().filter((w) => w !== win && w.isVisible());
   console.log(JSON.stringify({ storeWindows: others.map((w) => ({ title: w.getTitle(), url: w.webContents.getURL() })) }, null, 2));
   writeFileSync(screenshotFile, (await wc.capturePage()).toPNG());
+
+  await wc.executeJavaScript("document.getElementById('settings-toggle').click()");
+  await sleep(300);
+  writeFileSync(screenshotFile.replace(/.png$/, '-settings.png'), (await wc.capturePage()).toPNG());
 }

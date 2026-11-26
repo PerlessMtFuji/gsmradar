@@ -1,6 +1,7 @@
 import type { Api, StoreInfo } from '../shared/api';
 import { arrangeResults } from '../shared/arrange';
 import { DEFAULT_SETTINGS, type Lexicon, type Product, type Settings, type StoreStatus } from '../shared/types';
+import { readSettings, renderSettings } from './settingsView';
 import { renderResults, renderStatusBar } from './view';
 
 declare global {
@@ -17,6 +18,8 @@ const onlyMatching = $<HTMLInputElement>('only-matching');
 const availableFirst = $<HTMLInputElement>('available-first');
 const statusBar = $('status-bar');
 const results = $('results');
+const settingsPanel = $('settings');
+const settingsToggle = $('settings-toggle');
 
 let stores: StoreInfo[] = [];
 let storeNames = new Map<string, string>();
@@ -30,7 +33,9 @@ const productsByStore = new Map<string, Product[]>();
 
 function render(): void {
   renderStatusBar(statusBar, stores, statuses);
-  const arranged = arrangeResults([...productsByStore.values()].flat(), {
+  // A store switched off in settings disappears from the list at once, not only on the next search.
+  const enabled = [...productsByStore].filter(([storeId]) => !settings.disabledStores.includes(storeId));
+  const arranged = arrangeResults(enabled.flatMap(([, products]) => products), {
     query: currentQuery,
     lexicon,
     onlyMatching: onlyMatching.checked,
@@ -91,6 +96,21 @@ results.addEventListener('click', (event) => {
 statusBar.addEventListener('click', (event) => {
   const storeId = (event.target as HTMLElement).closest<HTMLElement>('button.store')?.dataset['storeId'];
   if (storeId) void window.api.openStore(storeId);
+});
+
+settingsToggle.addEventListener('click', () => {
+  settingsPanel.hidden = !settingsPanel.hidden;
+  if (!settingsPanel.hidden) renderSettings(settingsPanel, stores, settings);
+});
+
+// Every change is saved at once; the VAT mode re-sorts the list that is already on screen.
+settingsPanel.addEventListener('change', async () => {
+  settings = await window.api.setSettings(readSettings(settingsPanel));
+  render();
+});
+
+settingsPanel.addEventListener('click', (event) => {
+  if ((event.target as HTMLElement).closest('.edit-lexicon')) void window.api.openLexiconFile();
 });
 
 async function init(): Promise<void> {
