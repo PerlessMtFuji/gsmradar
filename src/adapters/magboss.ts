@@ -1,0 +1,69 @@
+import type { StoreAdapter } from '../core/adapter';
+import { parsePrice } from '../shared/price';
+import type { Product } from '../shared/types';
+
+// Class names are generated utilities, so the hooks are the main landmark, the list role
+// and the product link. Only the main results list uses <article role="listitem">.
+const CARD = 'main#main-content article[role="listitem"]:has(a[href^="/product/"])';
+
+const text = (el: Element | null | undefined): string => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+
+/** magboss.pl — a JavaScript storefront; results have their own address. */
+export const magboss: StoreAdapter = {
+  id: 'magboss',
+  name: 'MagBoss',
+  homeUrl: 'https://magboss.pl/',
+  loginUrl: 'https://magboss.pl/user/login',
+  defaultCurrency: 'PLN',
+  // Cards show an unlabelled (brutto) price and a smaller one labelled "netto"; we read the latter.
+  defaultVatMode: 'netto',
+  requiresLogin: false,
+  selectors: {
+    results: CARD,
+    // The no-results box has no hook of its own: a centred message followed by a
+    // "Zmień lub [wyczyść] opcje filtrowania" paragraph holding a button.
+    empty: 'main#main-content .text-center > p + p:has(button)',
+    // Guess, not verified with an account: for guests every /user/ link is login or register
+    // (even "Moje konto"), and there is no logout link.
+    loggedIn:
+      'a[href*="logout"], a[href^="/user/"]:not([href^="/user/login"]):not([href^="/user/register"])',
+  },
+  // inDesc=true is what the shop's own search box sends.
+  startSearch: (query) => ({
+    kind: 'url',
+    url: `https://magboss.pl/search?phrase=${encodeURIComponent(query)}&inDesc=true`,
+  }),
+  extract: (doc, pageUrl) =>
+    [...doc.querySelectorAll(CARD)].flatMap((card): Product[] => {
+      const link = card.querySelector('a[href^="/product/"]');
+      const title = text(link);
+      const href = link?.getAttribute('href');
+      if (!title || !href) return [];
+
+      // The main price is split over two spans and carries no VAT label; the netto price is
+      // one span ending in "netto". No netto span means no price we can label, so none is read.
+      const netto = [...card.querySelectorAll('span')].find((s) => /\d.*netto\s*$/i.test(text(s)));
+
+      // In stock: a stock-level bar whose title is the label ("Dużo na stanie", "Ostatnie sztuki").
+      // Out of stock: no bar, only a badge ("Czasowo niedostępny"). Other badges
+      // ("Cena do negocjacji") are not about stock.
+      const bar = card.querySelector('[role="progressbar"][title]');
+      const badge = [...card.querySelectorAll('[data-slot="badge"]')].find((b) => /dostępn/i.test(text(b)));
+      const availabilityText = bar?.getAttribute('title')?.trim() || text(badge);
+
+      // The detail list holds "ID: 61594" and sometimes "EAN: …" / "PID: …".
+      const sku = [...card.querySelectorAll('li')].map((li) => /^ID:\s*(\d+)$/.exec(text(li))?.[1]).find(Boolean);
+
+      return [
+        {
+          storeId: 'magboss',
+          title,
+          price: parsePrice(text(netto), { currency: 'PLN', vatMode: 'netto' }),
+          availabilityText,
+          inStock: bar ? true : /niedostępn/i.test(availabilityText) ? false : null,
+          url: new URL(href, pageUrl).href,
+          ...(sku ? { sku } : {}),
+        },
+      ];
+    }),
+};

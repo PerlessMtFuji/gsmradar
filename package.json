@@ -9,7 +9,8 @@
     "build": "electron-vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "capture": "electron-vite build && electron . --capture"
+    "capture": "electron-vite build && electron . --capture",
+    "dist": "electron-vite build && electron-builder --win nsis --x64"
   },
   "devDependencies": {
     "@types/jsdom": "^30.0.0",
@@ -23,5 +24,31 @@
   },
   "dependencies": {
     "jsdom": "^31.0.1"
+  },
+  "build": {
+    "appId": "pl.wycenaczesci.app",
+    "productName": "Wycena Części",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false
+    }
   }
 }

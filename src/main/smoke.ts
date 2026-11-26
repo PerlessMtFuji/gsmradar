@@ -48,5 +48,6 @@ export async function runSmoke(win: BrowserWindow, query: string, screenshotFile
 
   await wc.executeJavaScript("document.getElementById('settings-toggle').click()");
   await sleep(300);
+  console.log('settings panel:', await wc.executeJavaScript("(() => { const p = document.getElementById('settings'); return JSON.stringify({ hidden: p.hidden, fields: p.querySelectorAll('input').length, height: p.getBoundingClientRect().height }); })()"));
   writeFileSync(screenshotFile.replace(/.png$/, '-settings.png'), (await wc.capturePage()).toPNG());
 }

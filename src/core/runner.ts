@@ -75,13 +75,18 @@ export async function runStoreSearch(
           return end({ kind: 'challenge' });
         }
         if (hit === a.selectors.loginPage) return end({ kind: 'login' });
-        if (hit === a.selectors.empty) return end({ kind: 'empty' });
+        // A login-only store may show a guest an empty catalogue, so its "no results" is trusted
+        // only from a logged-in session.
+        if (hit === a.selectors.empty && !a.requiresLogin) return end({ kind: 'empty' });
 
         const { html, url } = await d.snapshot();
         const doc = o.parse(html, url);
         const guest = doc.querySelector(a.selectors.loggedIn) === null;
         if (a.requiresLogin && guest) return end({ kind: 'login' });
-        const products = a.extract(doc, url);
+        if (hit === a.selectors.empty) return end({ kind: 'empty' });
+        // Some shops render every card twice (e.g. a list and a grid layout); a product is one address.
+        const seen = new Set<string>();
+        const products = a.extract(doc, url).filter((p) => !seen.has(p.url) && seen.add(p.url));
         if (products.length === 0) return end(UNRECOGNIZED);
         return end({ kind: 'ok', count: products.length, guest }, products);
       }

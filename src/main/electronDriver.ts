@@ -31,7 +31,10 @@ function submitSearch(inputSelector: string, submitSelector: string | null, quer
   const input = document.querySelector<HTMLInputElement>(inputSelector);
   if (!input) return false;
   input.focus();
-  input.value = query;
+  // Frameworks that own the input (React, Vue) only notice a change made through the native setter.
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+  if (setValue) setValue.call(input, query);
+  else input.value = query;
   input.dispatchEvent(new Event('input', { bubbles: true }));
   input.dispatchEvent(new Event('change', { bubbles: true }));
   const button = submitSelector ? document.querySelector<HTMLElement>(submitSelector) : null;
@@ -78,6 +81,11 @@ export function createElectronDriver(storeId: string): PageDriver & { window: Br
     async start(s: SearchStart) {
       await load(s.url);
       if (s.kind === 'form') {
+        // Single-page shops draw their search box some time after the document has loaded.
+        const deadline = Date.now() + 10000;
+        while (Date.now() < deadline && (await this.probe([s.inputSelector])) === null) {
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
         const args = [s.inputSelector, s.submitSelector ?? null, s.query].map((a) => JSON.stringify(a)).join(',');
         const found = await wc.executeJavaScript(`(${submitSearch.toString()})(${args})`, true);
         if (!found) throw new Error('nie znaleziono pola wyszukiwania');

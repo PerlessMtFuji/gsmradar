@@ -21,7 +21,7 @@ const adapter: StoreAdapter = {
       price: parsePrice('10,00 zł', { currency: 'PLN', vatMode: 'netto' }),
       availabilityText: '',
       inStock: null,
-      url: 'https://shop.test/p',
+      url: 'https://shop.test/p/' + (el.textContent ?? ''),
     })),
 };
 
@@ -85,6 +85,13 @@ describe('runStoreSearch', () => {
     expect(d.disposed).toBe(true);
   });
 
+  it('lists a product once when the page renders it twice', async () => {
+    const d = new FakeDriver({ hits: ['.p'], html: '<div class="p">A</div><div class="p">B</div><div class="p">A</div>' });
+    const out = await settle(run(d));
+    expect(out?.products.map((p) => p.title)).toEqual(['A', 'B']);
+    expect(out?.status).toEqual({ kind: 'ok', count: 2, guest: true });
+  });
+
   it('reports a logged-in session when the logout marker is present', async () => {
     const d = new FakeDriver({ hits: ['.p'], html: '<a class="logout"></a><div class="p">A</div>' });
     expect((await settle(run(d)))?.status).toEqual({ kind: 'ok', count: 1, guest: false });
@@ -104,6 +111,18 @@ describe('runStoreSearch', () => {
     const d = new FakeDriver({ hits: ['.p'], html: '<div class="p">A</div>' });
     const out = await settle(run(d, { ...adapter, requiresLogin: true }));
     expect(out).toEqual({ status: { kind: 'login' }, products: [] });
+  });
+
+  it('reports login, not empty, when a login-only store shows a guest an empty catalogue', async () => {
+    const d = new FakeDriver({ hits: ['.none'], html: '<p class="none">Brak wyników</p>' });
+    const out = await settle(run(d, { ...adapter, requiresLogin: true }));
+    expect(out).toEqual({ status: { kind: 'login' }, products: [] });
+  });
+
+  it('reports empty for a login-only store when the session is logged in', async () => {
+    const d = new FakeDriver({ hits: ['.none'], html: '<a class="logout"></a><p class="none">Brak wyników</p>' });
+    const out = await settle(run(d, { ...adapter, requiresLogin: true }));
+    expect(out).toEqual({ status: { kind: 'empty' }, products: [] });
   });
 
   it('reports a challenge and keeps the page alive for the user', async () => {

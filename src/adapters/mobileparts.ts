@@ -1,0 +1,64 @@
+import type { StoreAdapter } from '../core/adapter';
+import { parsePrice } from '../shared/price';
+import type { Product } from '../shared/types';
+
+// Search results open in an overlay under the header search bar. Scoping to that overlay keeps
+// out the home-page teasers, which are "article.view-tile" built from the same parts.
+const CARD = '.fulltext-search-container article.view-list';
+
+const text = (el: Element | null): string => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+
+const stockFromLabel = (label: string): boolean | null =>
+  /^w magazynie/i.test(label) ? true : /^brak/i.test(label) ? false : null;
+
+/** mobileparts.shop — a single-page app; results render in place, the address does not change. */
+export const mobileparts: StoreAdapter = {
+  id: 'mobileparts',
+  name: 'Mobileparts',
+  homeUrl: 'https://www.mobileparts.shop/pl',
+  // Login is a pop-up opened by the header "Zaloguj się" toggle; the page has no login address.
+  loginUrl: 'https://www.mobileparts.shop/pl',
+  // The header currency switch shows EUR and teaser prices use "€". Nothing on the page says netto or brutto.
+  defaultCurrency: 'EUR',
+  defaultVatMode: 'nieznane',
+  requiresLogin: false,
+  selectors: {
+    results: CARD,
+    // "Nie znaleziono żadnych artykułów." sits in the only class-less child of the results box.
+    empty: '.fulltext-search-container .results-container > div:not([class])',
+    // Guess, not verified with an account: guests always get the "Zaloguj się" toggle in the account menu.
+    loggedIn: '.account-menu-container:not(:has(.login-toggle))',
+  },
+  // The search box is not inside a form; the page reacts to typing and Enter.
+  startSearch: (query) => ({
+    kind: 'form',
+    url: 'https://www.mobileparts.shop/pl',
+    inputSelector: '.search-bar .search-textbox input',
+    query,
+  }),
+  extract: (doc, pageUrl) =>
+    [...doc.querySelectorAll('article.view-list')].flatMap((card): Product[] => {
+      const titleLink = card.querySelector('a.article-title');
+      const number = card.querySelector('a.number');
+      const title = text(titleLink);
+      const href = (titleLink ?? number)?.getAttribute('href');
+      if (!title || !href) return [];
+
+      // The status label is repeated in an icon tooltip; ".text" is the visible copy.
+      const availabilityText = text(card.querySelector('.article-status .text'));
+      const sku = text(number);
+      return [
+        {
+          storeId: 'mobileparts',
+          title,
+          // Guests get an empty price element (a lone &nbsp;), which parses to text '' and no amount.
+          price: parsePrice(text(card.querySelector('.article-price')), { currency: 'EUR', vatMode: 'nieznane' }),
+          availabilityText,
+          inStock: stockFromLabel(availabilityText),
+          // Hrefs hold Polish letters and apostrophes; URL() resolves and encodes them.
+          url: new URL(href, pageUrl).href,
+          ...(sku ? { sku } : {}),
+        },
+      ];
+    }),
+};
