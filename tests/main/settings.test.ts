@@ -14,6 +14,8 @@ describe('sanitizeSettings', () => {
   });
   it('replaces fields of the wrong type with defaults', () => {
     expect(sanitizeSettings({ compareVat: 'x', disabledStores: 'gsmok' })).toEqual(DEFAULT_SETTINGS);
+    // The counter quotes customers brutto, so that is what a fresh install compares.
+    expect(DEFAULT_SETTINGS.compareVat).toBe('brutto');
   });
   it('keeps valid settings as they are', () => {
     expect(sanitizeSettings({ disabledStores: ['gsmok'], timeoutMs: 20000, compareVat: 'brutto' })).toEqual({

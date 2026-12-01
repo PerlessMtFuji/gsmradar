@@ -70,3 +70,25 @@ describe('magboss adapter', () => {
     expect(magboss.loginUrl).toBe('https://magboss.pl/user/login');
   });
 });
+
+// Two real cards and the account links from a logged-in page; prices made up.
+describe('magboss adapter, logged in', () => {
+  const PAGE_URL = 'https://magboss.pl/search?phrase=lcd&inDesc=true';
+  const doc = loadFixture('tests/fixtures/magboss/logged-in-results.html', PAGE_URL);
+
+  it('is recognized as logged in', () => {
+    expect(doc.querySelector(magboss.selectors.loggedIn)).not.toBeNull();
+  });
+  it('still sees a guest as a guest', () => {
+    // Guests also get a "Moje konto" link to /account; only its sub-pages mean an account.
+    for (const page of ['tests/fixtures/magboss/lcd-iphone-13.html', 'tests/fixtures/magboss/empty.html']) {
+      expect(loadFixture(page, PAGE_URL).querySelector(magboss.selectors.loggedIn)).toBeNull();
+    }
+  });
+  it('reads the netto price of every card', () => {
+    expect(magboss.extract(doc, PAGE_URL).map((p) => [p.price.amount, p.price.vatMode, p.sku])).toEqual([
+      [12.34, 'netto', '62060'],
+      [56.78, 'netto', '71903'],
+    ]);
+  });
+});

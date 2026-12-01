@@ -23,10 +23,9 @@ export const magboss: StoreAdapter = {
     // The no-results box has no hook of its own: a centred message followed by a
     // "Zmień lub [wyczyść] opcje filtrowania" paragraph holding a button.
     empty: 'main#main-content .text-center > p + p:has(button)',
-    // Guess, not verified with an account: for guests every /user/ link is login or register
-    // (even "Moje konto"), and there is no logout link.
-    loggedIn:
-      'a[href*="logout"], a[href^="/user/"]:not([href^="/user/login"]):not([href^="/user/register"])',
+    // From a saved logged-in page: the account menu links to /account/orders, /account/settings…
+    // Guests get a single "Moje konto" link to /account itself, and no logout link exists at all.
+    loggedIn: 'a[href^="/account/"]',
   },
   // inDesc=true is what the shop's own search box sends.
   startSearch: (query) => ({

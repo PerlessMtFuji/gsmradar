@@ -73,3 +73,28 @@ describe('mobileparts adapter', () => {
     expect(doc.querySelector(mobileparts.selectors.empty)).toBeNull();
   });
 });
+
+// Two real cards from a logged-in page; prices made up. Each card shows a brutto and a netto
+// price (the second one also crossed-out old prices) and stock per warehouse.
+describe('mobileparts adapter, logged in', () => {
+  const doc = loadFixture('tests/fixtures/mobileparts/logged-in-results.html', PAGE_URL);
+  const products = mobileparts.extract(doc, PAGE_URL);
+
+  it('is recognized as logged in', () => {
+    expect(doc.querySelector(mobileparts.selectors.loggedIn)).not.toBeNull();
+    expect(loadFixture(RESULTS, PAGE_URL).querySelector(mobileparts.selectors.loggedIn)).toBeNull();
+  });
+  it('reads the current brutto price in PLN', () => {
+    // Repairs are quoted brutto, so the shop's own brutto figure beats one computed from netto.
+    expect(products.map((p) => [p.price.amount, p.price.currency, p.price.vatMode])).toEqual([
+      [246, 'PLN', 'brutto'],
+      [150, 'PLN', 'brutto'],
+    ]);
+  });
+  it('reads stock per warehouse', () => {
+    expect(products.map((p) => [p.availabilityText, p.inStock])).toEqual([
+      ['PL: 3, NL: 10', true],
+      ['PL: Brak w magazynie, NL: 5', true],
+    ]);
+  });
+});

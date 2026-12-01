@@ -7,11 +7,11 @@ const CARD = '#js-product-list article.product-miniature';
 const text = (el: Element | null): string => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
 
 /**
- * ccsonline.biz.pl — PrestaShop B2B. Guests can open the search page but the catalogue is
- * hidden from them: every search says "Brak wyników wyszukiwania". Hence requiresLogin.
+ * ccsonline.biz.pl — PrestaShop B2B with its own card layout (".mini-name", ".mini-price").
+ * Guests can search and see product cards, but never a price. Hence requiresLogin.
+ * The shop's search knows Polish names: "wyświetlacz iphone 13" finds cards, "lcd iphone 13" none.
  *
- * Product markup below is the stock PrestaShop layout and has NOT been checked against a
- * logged-in page yet (no account at build time) — see docs/stores.md.
+ * Everything below is read from saved pages, guest and logged-in — see docs/stores.md.
  */
 export const ccsonline: StoreAdapter = {
   id: 'ccsonline',
@@ -19,36 +19,48 @@ export const ccsonline: StoreAdapter = {
   homeUrl: 'https://ccsonline.biz.pl/',
   loginUrl: 'https://ccsonline.biz.pl/logowanie',
   defaultCurrency: 'PLN',
-  defaultVatMode: 'nieznane',
+  // Cards carry no netto/brutto label; the page's own settings say "display_prices_tax_incl": true.
+  defaultVatMode: 'brutto',
   requiresLogin: true,
   selectors: {
     results: CARD,
     empty: '#product-search-no-matches',
-    loggedIn: 'a.logout, a[href*="mylogout"]',
+    loggedIn: 'a[href*="mylogout"]',
   },
   startSearch: (query) => ({
     kind: 'url',
     url: `https://ccsonline.biz.pl/szukaj?controller=search&s=${encodeURIComponent(query)}`,
   }),
-  extract: (doc, pageUrl) =>
-    [...doc.querySelectorAll(CARD)].flatMap((card): Product[] => {
-      const link = card.querySelector('.product-title a[href]');
-      const title = text(link);
+  extract(doc, pageUrl) {
+    return [...doc.querySelectorAll(CARD)].flatMap((card): Product[] => {
+      const link = card.querySelector('.mini-name a[href]');
+      const shown = text(link);
       const href = link?.getAttribute('href');
-      if (!title || !href) return [];
+      if (!shown || !href) return [];
+      // Long names are cut to "…" in the card; the picture's alt text keeps the whole name.
+      const full = card.querySelector('.product-thumbnail img')?.getAttribute('alt')?.replace(/\s+/g, ' ').trim();
+      const title = shown.endsWith('...') && full ? full : shown;
+      const sku = text(card.querySelector('.mini-ref span'));
+      const label = card.querySelector('.avail-label');
       return [
         {
           storeId: 'ccsonline',
           title,
-          // ".price" is the current price; the crossed-out one is ".regular-price".
-          price: parsePrice(text(card.querySelector('.product-price-and-shipping .price')), {
-            currency: 'PLN',
-            vatMode: 'nieznane',
+          price: parsePrice(text(card.querySelector('.mini-price')), {
+            currency: this.defaultCurrency,
+            vatMode: this.defaultVatMode,
           }),
-          availabilityText: text(card.querySelector('.product-availability')),
-          inStock: null,
+          availabilityText: text(label),
+          // Green is "Dostępny", orange "Ostatnie sztuki w magazynie", red "Produkt niedostępny".
+          inStock: label?.matches('.avail-label--green, .avail-label--orange')
+            ? true
+            : label?.matches('.avail-label--red')
+              ? false
+              : null,
           url: new URL(href, pageUrl).href,
+          ...(sku ? { sku } : {}),
         },
       ];
-    }),
+    });
+  },
 };

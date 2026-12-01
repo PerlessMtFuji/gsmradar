@@ -39,7 +39,7 @@ export interface Settings {
   compareVat: 'netto' | 'brutto';
 }
 
-export const DEFAULT_SETTINGS: Settings = { disabledStores: [], timeoutMs: 15000, compareVat: 'netto' };
+export const DEFAULT_SETTINGS: Settings = { disabledStores: [], timeoutMs: 15000, compareVat: 'brutto' };
 
 export interface StoreUpdate {
   searchId: number;
