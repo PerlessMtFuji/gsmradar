@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createLru, createThumbRegistry, withThumbnails } from '../../src/core/thumbnails';
+import { createLru, createSingleFlight, createThumbRegistry, withThumbnails } from '../../src/core/thumbnails';
 import type { StoreUpdate } from '../../src/shared/types';
 
 const MB = 'https://magboss.pl/';
@@ -71,5 +71,33 @@ describe('createLru', () => {
     expect(l.get('a')).toBe(1);
     expect(l.get('c')).toBe(3);
     expect(l.size).toBe(2);
+  });
+});
+
+describe('single flight', () => {
+  it('runs the loader once for concurrent calls with the same key', async () => {
+    const once = createSingleFlight<string>();
+    let calls = 0;
+    let release!: (v: string) => void;
+    const loader = () => { calls++; return new Promise<string>((r) => { release = r; }); };
+    const a = once('k', loader);
+    const b = once('k', loader);
+    release('img');
+    expect(await Promise.all([a, b])).toEqual(['img', 'img']);
+    expect(calls).toBe(1);
+  });
+
+  it('forgets a key once it settles, also after a rejection', async () => {
+    const once = createSingleFlight<string>();
+    let calls = 0;
+    await expect(once('k', async () => { calls++; throw new Error('x'); })).rejects.toThrow('x');
+    expect(await once('k', async () => { calls++; return 'ok'; })).toBe('ok');
+    expect(calls).toBe(2);
+  });
+
+  it('keeps different keys apart', async () => {
+    const once = createSingleFlight<string>();
+    const [a, b] = await Promise.all([once('a', async () => 'A'), once('b', async () => 'B')]);
+    expect([a, b]).toEqual(['A', 'B']);
   });
 });

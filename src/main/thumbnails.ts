@@ -1,6 +1,7 @@
 import { protocol, session } from 'electron';
 import {
   createLru,
+  createSingleFlight,
   THUMB_CACHE_SIZE,
   THUMB_MAX_BYTES,
   THUMB_SCHEME,
@@ -21,7 +22,9 @@ const notFound = (): Response => new Response(null, { status: 404 });
 /** Fetches through the store's own session (its cookies and user agent); null when it is not a usable image. */
 async function fetchThumb(storeId: string, url: string, referer: string): Promise<Thumb | null> {
   const res = await prepareStoreSession(storeId).fetch(url, {
+    // Referer is a forbidden header under the Fetch spec and may be dropped; `referrer` carries it too.
     headers: { Referer: referer },
+    referrer: referer,
     signal: AbortSignal.timeout(THUMB_TIMEOUT_MS),
   });
   const type = res.headers.get('content-type') ?? '';
@@ -37,20 +40,20 @@ async function fetchThumb(storeId: string, url: string, referer: string): Promis
 /** Serves `thumb://t/<token>` to the main window, which uses the default session. Call after `app.whenReady()`. */
 export function serveThumbnails(registry: ThumbRegistry, homeUrlOf: (storeId: string) => string): void {
   const cache = createLru<Thumb>(THUMB_CACHE_SIZE);
+  const once = createSingleFlight<Thumb | null>();
   session.defaultSession.protocol.handle(THUMB_SCHEME, async (request) => {
     try {
       const thumbUrl = request.url;
       const target = registry.resolve(thumbUrl);
       if (!target || registry.hasFailed(thumbUrl)) return notFound();
-      let thumb = cache.get(thumbUrl);
-      if (!thumb) {
-        thumb = (await fetchThumb(target.storeId, target.url, homeUrlOf(target.storeId)).catch(() => null)) ?? undefined;
-        if (!thumb) {
-          registry.markFailed(thumbUrl);
-          return notFound();
-        }
-        cache.set(thumbUrl, thumb);
-      }
+      // One store request per token, however many rows show it at once; a failure is not retried.
+      const thumb = cache.get(thumbUrl) ?? (await once(thumbUrl, async () => {
+        const got = await fetchThumb(target.storeId, target.url, homeUrlOf(target.storeId)).catch(() => null);
+        if (got) cache.set(thumbUrl, got);
+        else registry.markFailed(thumbUrl);
+        return got;
+      }));
+      if (!thumb) return notFound();
       return new Response(thumb.bytes, { headers: { 'content-type': thumb.type } });
     } catch {
       return notFound();

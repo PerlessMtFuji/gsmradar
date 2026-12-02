@@ -80,3 +80,17 @@ export function createLru<V>(max: number): Lru<V> {
     get size() { return map.size; },
   };
 }
+
+export type SingleFlight<V> = (key: string, load: () => Promise<V>) => Promise<V>;
+
+/** Concurrent calls with the same key share one `load`; the key is forgotten once it settles. */
+export function createSingleFlight<V>(): SingleFlight<V> {
+  const inflight = new Map<string, Promise<V>>();
+  return (key, load) => {
+    const running = inflight.get(key);
+    if (running) return running;
+    const p = load().finally(() => inflight.delete(key));
+    inflight.set(key, p);
+    return p;
+  };
+}
