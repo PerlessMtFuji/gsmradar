@@ -1,11 +1,28 @@
+import { classifyQuality, COLOR_FAMILIES, detectColors } from './classify';
 import { createMatcher } from './filter';
 import { convertVat } from './price';
-import type { Lexicon, Product } from './types';
+import { tokenize } from './text';
+import type { ColorFamily, Lexicon, Product, Quality, SortKey } from './types';
+
+export interface Filters {
+  /** Empty = no filter. */
+  quality: Quality[];
+  /** Empty = no filter. */
+  colors: ColorFamily[];
+  priceMin: number | null;
+  priceMax: number | null;
+  text: string;
+}
+
+export const NO_FILTERS: Filters = { quality: [], colors: [], priceMin: null, priceMax: null, text: '' };
 
 export interface Row extends Product {
   /** Amount to show and sort by; PLN prices are converted to the compared VAT mode. */
   displayAmount: number | null;
   converted: boolean;
+  /** qualityHint ?? classifyQuality(title). */
+  quality: Quality;
+  colors: ColorFamily[];
 }
 
 export interface ResultGroup {
@@ -18,8 +35,17 @@ export interface ArrangeOptions {
   query: string;
   lexicon: Lexicon;
   onlyMatching: boolean;
-  availableFirst: boolean;
   compareVat: 'netto' | 'brutto';
+  sort: SortKey;
+  availableFirst: boolean;
+  storeNames: Map<string, string>;
+  filters: Filters;
+}
+
+export interface Arranged {
+  groups: ResultGroup[];
+  hidden: { notMatching: number; filtered: number };
+  facets: { quality: Record<Quality, number>; colors: Partial<Record<ColorFamily, number>> };
 }
 
 const stockRank = (inStock: boolean | null): number => (inStock === true ? 0 : inStock === null ? 1 : 2);
@@ -29,41 +55,97 @@ const stockRank = (inStock: boolean | null): number => (inStock === true ? 0 : i
  * PLN with known VAT (converted to one mode), each foreign currency, PLN with
  * unknown VAT, and products whose price could not be read.
  */
-export function arrangeResults(products: Product[], o: ArrangeOptions): { groups: ResultGroup[]; hiddenCount: number } {
+export function arrangeResults(products: Product[], o: ArrangeOptions): Arranged {
   const matches = createMatcher(o.query, o.lexicon);
   const kept = o.onlyMatching ? products.filter((p) => matches(p.title)) : products;
+  const notMatching = products.length - kept.length;
 
-  const buckets = new Map<string, ResultGroup>();
-  const put = (key: string, label: string, row: Row) => {
-    let group = buckets.get(key);
-    if (!group) buckets.set(key, (group = { key, label, rows: [] }));
-    group.rows.push(row);
+  const textTokens = tokenize(o.filters.text);
+  const textKept =
+    textTokens.length === 0
+      ? kept
+      : kept.filter((p) => {
+          const words = tokenize(p.title);
+          return textTokens.every((t) => words.some((w) => w.startsWith(t)));
+        });
+
+  const facets: Arranged['facets'] = { quality: { oryginal: 0, uzywany: 0, zamiennik: 0, nieznana: 0 }, colors: {} };
+  const rowsBy: { key: string; label: string; row: Row }[] = [];
+  for (const p of textKept) {
+    const { amount, currency, vatMode } = p.price;
+    const quality = p.qualityHint ?? classifyQuality(p.title);
+    const colors = detectColors(p.title);
+    const extra = { quality, colors };
+    facets.quality[quality]++;
+    for (const c of colors) facets.colors[c] = (facets.colors[c] ?? 0) + 1;
+
+    if (amount === null) {
+      rowsBy.push({ key: 'no-price', label: 'Bez odczytanej ceny', row: { ...p, ...extra, displayAmount: null, converted: false } });
+    } else if (currency !== 'PLN') {
+      rowsBy.push({ key: `cur:${currency}`, label: `Ceny w ${currency}`, row: { ...p, ...extra, displayAmount: amount, converted: false } });
+    } else if (vatMode === 'nieznane') {
+      rowsBy.push({ key: 'vat-unknown', label: 'Netto/brutto? — nie wiadomo', row: { ...p, ...extra, displayAmount: amount, converted: false } });
+    } else {
+      rowsBy.push({
+        key: 'pln',
+        label: '',
+        row: { ...p, ...extra, displayAmount: convertVat(amount, vatMode, o.compareVat), converted: vatMode !== o.compareVat },
+      });
+    }
+  }
+  // Keep the facet keys in the canonical colour order, without empty families.
+  facets.colors = Object.fromEntries(COLOR_FAMILIES.filter((c) => facets.colors[c]).map((c) => [c, facets.colors[c]]));
+
+  const { quality: qf, colors: cf, priceMin, priceMax } = o.filters;
+  const priceFiltered = priceMin !== null || priceMax !== null;
+  const passes = ({ key, row }: { key: string; row: Row }): boolean => {
+    if (qf.length > 0 && !qf.includes(row.quality)) return false;
+    if (cf.length > 0 && !row.colors.some((c) => cf.includes(c))) return false;
+    if (priceFiltered) {
+      if (key !== 'pln' || row.displayAmount === null) return false;
+      if (priceMin !== null && row.displayAmount < priceMin) return false;
+      if (priceMax !== null && row.displayAmount > priceMax) return false;
+    }
+    return true;
   };
 
-  for (const p of kept) {
-    const { amount, currency, vatMode } = p.price;
-    if (amount === null) {
-      put('no-price', 'Bez odczytanej ceny', { ...p, displayAmount: null, converted: false });
-    } else if (currency !== 'PLN') {
-      put(`cur:${currency}`, `Ceny w ${currency}`, { ...p, displayAmount: amount, converted: false });
-    } else if (vatMode === 'nieznane') {
-      put('vat-unknown', 'Netto/brutto? — nie wiadomo', { ...p, displayAmount: amount, converted: false });
-    } else {
-      put('pln', '', { ...p, displayAmount: convertVat(amount, vatMode, o.compareVat), converted: vatMode !== o.compareVat });
+  const buckets = new Map<string, ResultGroup>();
+  let filtered = 0;
+  for (const entry of rowsBy) {
+    if (!passes(entry)) {
+      filtered++;
+      continue;
     }
+    let group = buckets.get(entry.key);
+    if (!group) buckets.set(entry.key, (group = { key: entry.key, label: entry.label, rows: [] }));
+    group.rows.push(entry.row);
   }
 
   const order = (key: string): string =>
     key === 'pln' ? '0' : key.startsWith('cur:') ? `1${key}` : key === 'vat-unknown' ? '2' : '3';
   const groups = [...buckets.values()].sort((a, b) => order(a.key).localeCompare(order(b.key)));
 
+  const storeName = (r: Row): string => o.storeNames.get(r.storeId) ?? r.storeId;
+  const priceAsc = (a: Row, b: Row): number => (a.displayAmount ?? 0) - (b.displayAmount ?? 0);
+  const byKey = (a: Row, b: Row): number => {
+    switch (o.sort) {
+      case 'price-desc':
+        return -priceAsc(a, b);
+      case 'store':
+        return storeName(a).localeCompare(storeName(b), 'pl') || priceAsc(a, b);
+      case 'title':
+        return a.title.localeCompare(b.title, 'pl') || priceAsc(a, b);
+      default:
+        return priceAsc(a, b);
+    }
+  };
   for (const g of groups) {
     g.rows.sort((a, b) => {
       if (o.availableFirst && stockRank(a.inStock) !== stockRank(b.inStock)) {
         return stockRank(a.inStock) - stockRank(b.inStock);
       }
-      return (a.displayAmount ?? 0) - (b.displayAmount ?? 0);
+      return byKey(a, b);
     });
   }
-  return { groups, hiddenCount: products.length - kept.length };
+  return { groups, hidden: { notMatching, filtered }, facets };
 }
