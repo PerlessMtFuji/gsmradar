@@ -69,6 +69,8 @@ export function arrangeResults(products: Product[], o: ArrangeOptions): Arranged
           return textTokens.every((t) => words.some((w) => w.startsWith(t)));
         });
 
+  const textDropped = kept.length - textKept.length;
+
   const facets: Arranged['facets'] = { quality: { oryginal: 0, uzywany: 0, zamiennik: 0, nieznana: 0 }, colors: {} };
   const rowsBy: { key: string; label: string; row: Row }[] = [];
   for (const p of textKept) {
@@ -110,7 +112,7 @@ export function arrangeResults(products: Product[], o: ArrangeOptions): Arranged
   };
 
   const buckets = new Map<string, ResultGroup>();
-  let filtered = 0;
+  let filtered = textDropped;
   for (const entry of rowsBy) {
     if (!passes(entry)) {
       filtered++;

@@ -183,12 +183,20 @@ describe('arrangeResults filters', () => {
     expect(r.hidden.filtered).toBe(1);
   });
   it('counts facets before the quality, colour and price filters', () => {
-    const r = arrangeResults(colourItems, { ...loose, filters: withFilters({ quality: ['oryginal'] }) });
-    expect(r.facets.quality.uzywany).toBeGreaterThan(0);
-    expect(r.facets.quality.oryginal).toBeGreaterThan(0);
+    const r = arrangeResults(colourItems, {
+      ...loose,
+      filters: withFilters({ quality: ['oryginal'], colors: ['szary'], priceMin: 1, priceMax: 2 }),
+    });
+    expect(r.facets.quality).toEqual({ oryginal: 1, uzywany: 1, zamiennik: 1, nieznana: 3 });
     expect(r.facets.colors.czarny).toBe(2);
     expect(r.facets.colors.szary).toBe(1);
     expect(Object.keys(r.facets.colors)).not.toContain('zloty');
+  });
+  it('counts rows removed by the text filter as filtered', () => {
+    const r = arrangeResults(colourItems, { ...loose, filters: withFilters({ text: 'zzzz' }) });
+    expect(r.groups).toEqual([]);
+    expect(r.hidden.filtered).toBe(colourItems.length);
+    expect(r.hidden.notMatching).toBe(0);
   });
   it('counts facets after the text filter', () => {
     const r = arrangeResults(colourItems, { ...loose, filters: withFilters({ text: 'klapka' }) });
