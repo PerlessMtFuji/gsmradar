@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import { join } from 'node:path';
 import { adapters } from '../adapters';
 import { isStoreUrl } from '../core/diagnostics';
+import { createThumbRegistry, withThumbnails } from '../core/thumbnails';
 import { CHANNELS, type StoreInfo } from '../shared/api';
 import type { Settings, StoreStatus } from '../shared/types';
 import { runCapture } from './capture';
@@ -10,6 +11,9 @@ import { createSearchSession } from './searchSession';
 import { lexiconPath, loadLexicon, loadSettings, saveSettings } from './settings';
 import { runSmoke } from './smoke';
 import { clearStoreSession, openStoreWindow, revealSearchWindow } from './storeWindows';
+import { registerThumbScheme, serveThumbnails } from './thumbnails';
+
+const homeUrlOf = (storeId: string): string => adapters.find((a) => a.id === storeId)?.homeUrl ?? '';
 
 function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -37,6 +41,11 @@ function registerIpc(mainWindow: BrowserWindow): void {
   const searchWindows = new Map<string, BrowserWindow>();
   const lastStatus = new Map<string, StoreStatus>();
 
+  // Image addresses never reach the renderer; it gets tokens served through the store's session.
+  const thumbs = createThumbRegistry();
+  serveThumbnails(thumbs, homeUrlOf);
+  let thumbsSearchId: number | undefined;
+
   const session = createSearchSession({
     adapters,
     makeDriver: (storeId) => {
@@ -50,7 +59,12 @@ function registerIpc(mainWindow: BrowserWindow): void {
     getSettings: () => settings,
     emit: (update) => {
       lastStatus.set(update.storeId, update.status);
-      if (!mainWindow.isDestroyed()) mainWindow.webContents.send(CHANNELS.storeUpdate, update);
+      if (update.searchId !== thumbsSearchId) {
+        thumbs.clear();
+        thumbsSearchId = update.searchId;
+      }
+      const outgoing = withThumbnails(update, thumbs, homeUrlOf(update.storeId));
+      if (!mainWindow.isDestroyed()) mainWindow.webContents.send(CHANNELS.storeUpdate, outgoing);
     },
   });
 
@@ -96,6 +110,7 @@ async function main(): Promise<void> {
     return;
   }
 
+  registerThumbScheme();
   await app.whenReady();
 
   if (captureAt !== -1) {
