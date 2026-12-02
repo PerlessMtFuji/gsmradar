@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { readFilters, renderFilters } from '../../src/renderer/filtersView';
-import { NO_FILTERS, type Arranged } from '../../src/shared/arrange';
+import { createFilterBar, readFilters, renderFilters } from '../../src/renderer/filtersView';
+import { NO_FILTERS, type Arranged, type Filters } from '../../src/shared/arrange';
 
 const facets = (colors: Arranged['facets']['colors'] = {}): Arranged['facets'] => ({
   quality: { oryginal: 12, uzywany: 2, zamiennik: 7, nieznana: 4 },
@@ -51,6 +51,13 @@ describe('renderFilters', () => {
     expect(input(el, 'priceMin').value).toBe('10');
     expect(input(el, 'text').value).toBe('lcd');
   });
+
+  it('keeps a pressed colour visible even when none of the rows has it any more', () => {
+    const el = bar(facets({ zolty: 1 }), { ...NO_FILTERS, colors: ['czarny'] });
+    const czarny = el.querySelector('button[data-color=czarny]');
+    expect(czarny?.getAttribute('aria-pressed')).toBe('true');
+    expect(text(czarny)).toBe('czarny 0');
+  });
 });
 
 describe('readFilters', () => {
@@ -72,5 +79,101 @@ describe('readFilters', () => {
 
   it('reads nothing from an empty bar', () => {
     expect(readFilters(bar())).toEqual(NO_FILTERS);
+  });
+});
+
+describe('createFilterBar', () => {
+  /** Mounts a bar wired like the app: every change re-renders with fresh counts at once. */
+  function mount(f: Arranged['facets'] = facets({ czarny: 3 })) {
+    const el = document.createElement('section');
+    document.body.replaceChildren(el);
+    const changes: Filters[] = [];
+    const filterBar = createFilterBar(el, (filters) => {
+      changes.push(filters);
+      filterBar.update(f, filters);
+    });
+    filterBar.update(f, NO_FILTERS);
+    return { el, changes, filterBar };
+  }
+  const type = (field: HTMLInputElement, value: string) => {
+    field.focus();
+    field.value = value;
+    field.setSelectionRange(value.length, value.length);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const click = (node: Element | null) => (node as HTMLElement).click();
+
+  it('keeps what is being typed, trailing space included', () => {
+    const { el, changes } = mount();
+    type(input(el, 'text'), 'lcd ');
+    expect(input(el, 'text').value).toBe('lcd ');
+    expect(document.activeElement).toBe(input(el, 'text'));
+    expect(input(el, 'text').selectionStart).toBe(4);
+    expect(changes.at(-1)?.text).toBe('lcd');
+  });
+
+  it('keeps a price typed up to the decimal comma', () => {
+    const { el, changes } = mount();
+    type(input(el, 'priceMin'), '100,');
+    expect(input(el, 'priceMin').value).toBe('100,');
+    expect(changes.at(-1)?.priceMin).toBe(100);
+    type(input(el, 'priceMax'), '-');
+    expect(input(el, 'priceMax').value).toBe('-');
+    expect(changes.at(-1)?.priceMax).toBeNull();
+  });
+
+  it('presses and releases a toggle on click', () => {
+    const { el, changes } = mount();
+    click(el.querySelector('button[data-quality=oryginal]'));
+    expect(el.querySelector('button[data-quality=oryginal]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(changes.at(-1)?.quality).toEqual(['oryginal']);
+    click(el.querySelector('button[data-quality=oryginal]'));
+    expect(el.querySelector('button[data-quality=oryginal]')?.getAttribute('aria-pressed')).toBe('false');
+    expect(changes.at(-1)?.quality).toEqual([]);
+  });
+
+  it('keeps keyboard focus on a toggle after it is redrawn', () => {
+    const { el } = mount();
+    const button = el.querySelector<HTMLButtonElement>('button[data-color=czarny]')!;
+    button.focus();
+    click(button);
+    expect(document.activeElement).toBe(el.querySelector('button[data-color=czarny]'));
+    expect(document.activeElement).not.toBe(button);
+  });
+
+  it('keeps typed text when a toggle is clicked', () => {
+    const { el, changes } = mount();
+    type(input(el, 'text'), 'lcd ');
+    click(el.querySelector('button[data-color=czarny]'));
+    expect(input(el, 'text').value).toBe('lcd ');
+    expect(changes.at(-1)).toEqual({ ...NO_FILTERS, colors: ['czarny'], text: 'lcd' });
+  });
+
+  it('updates the counts without touching the fields', () => {
+    const { el, filterBar } = mount();
+    type(input(el, 'text'), 'lcd ');
+    filterBar.update({ quality: { oryginal: 5, uzywany: 0, zamiennik: 0, nieznana: 0 }, colors: {} }, { ...NO_FILTERS, text: 'lcd' });
+    expect(text(el.querySelector('button[data-quality=oryginal]'))).toBe('Oryginał 5');
+    expect(el.querySelector('button[data-color]')).toBeNull();
+    expect(input(el, 'text').value).toBe('lcd ');
+  });
+
+  it('clears everything from its own button', () => {
+    const { el, changes } = mount();
+    click(el.querySelector('button[data-quality=zamiennik]'));
+    type(input(el, 'priceMin'), '10');
+    click(el.querySelector('button.clear-filters'));
+    expect(el.querySelector('[aria-pressed="true"]')).toBeNull();
+    expect(input(el, 'priceMin').value).toBe('');
+    expect(changes.at(-1)).toEqual(NO_FILTERS);
+  });
+
+  it('resets to no filters on request', () => {
+    const { el, filterBar } = mount();
+    click(el.querySelector('button[data-quality=zamiennik]'));
+    type(input(el, 'text'), 'lcd');
+    filterBar.reset();
+    expect(el.querySelector('[aria-pressed="true"]')).toBeNull();
+    expect(input(el, 'text').value).toBe('');
   });
 });
