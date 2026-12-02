@@ -1,0 +1,82 @@
+import { randomUUID } from 'node:crypto';
+import type { StoreUpdate } from '../shared/types';
+import { isStoreUrl } from './diagnostics';
+
+export const THUMB_SCHEME = 'thumb';
+export const THUMB_MAX_BYTES = 2 * 1024 * 1024;
+export const THUMB_TIMEOUT_MS = 10_000;
+export const THUMB_CACHE_SIZE = 300;
+
+const PREFIX = `${THUMB_SCHEME}://t/`;
+
+export interface ThumbTarget { storeId: string; url: string }
+
+export interface ThumbRegistry {
+  /** Zwraca `thumb://t/<żeton>` albo null, gdy adres nie jest http(s) ze sklepu. Ten sam (storeId,url) → ten sam żeton. */
+  register(storeId: string, homeUrl: string, url: string): string | null;
+  resolve(thumbUrl: string): ThumbTarget | undefined;
+  markFailed(thumbUrl: string): void;
+  hasFailed(thumbUrl: string): boolean;
+  clear(): void;
+}
+
+export function createThumbRegistry(newToken: () => string = () => randomUUID()): ThumbRegistry {
+  const byThumb = new Map<string, ThumbTarget>();
+  const byKey = new Map<string, string>();
+  const failed = new Set<string>();
+  return {
+    register(storeId, homeUrl, url) {
+      if (!isStoreUrl(homeUrl, url)) return null;
+      const key = `${storeId}\n${url}`;
+      const known = byKey.get(key);
+      if (known) return known;
+      const thumb = PREFIX + newToken();
+      byKey.set(key, thumb);
+      byThumb.set(thumb, { storeId, url });
+      return thumb;
+    },
+    resolve: (thumbUrl) => byThumb.get(thumbUrl),
+    markFailed(thumbUrl) {
+      if (byThumb.has(thumbUrl)) failed.add(thumbUrl);
+    },
+    hasFailed: (thumbUrl) => failed.has(thumbUrl),
+    clear() {
+      byThumb.clear();
+      byKey.clear();
+      failed.clear();
+    },
+  };
+}
+
+/** Kopia aktualizacji, w której każde imageUrl to `thumb://t/<żeton>` albo jest usunięte. */
+export function withThumbnails(update: StoreUpdate, registry: ThumbRegistry, homeUrl: string): StoreUpdate {
+  return {
+    ...update,
+    products: update.products.map((p) => {
+      const { imageUrl, ...rest } = p;
+      const thumb = imageUrl ? registry.register(update.storeId, homeUrl, imageUrl) : null;
+      return thumb ? { ...rest, imageUrl: thumb } : rest;
+    }),
+  };
+}
+
+export interface Lru<V> { get(k: string): V | undefined; set(k: string, v: V): void; readonly size: number }
+
+export function createLru<V>(max: number): Lru<V> {
+  const map = new Map<string, V>();
+  return {
+    get(k) {
+      if (!map.has(k)) return undefined;
+      const v = map.get(k) as V;
+      map.delete(k);
+      map.set(k, v);
+      return v;
+    },
+    set(k, v) {
+      map.delete(k);
+      map.set(k, v);
+      while (map.size > max) map.delete(map.keys().next().value as string);
+    },
+    get size() { return map.size; },
+  };
+}
