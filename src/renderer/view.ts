@@ -1,5 +1,6 @@
 import { statusLabel } from '../core/runner';
-import type { ResultGroup, Row } from '../shared/arrange';
+import type { Arranged, Row } from '../shared/arrange';
+import { QUALITY_BADGES } from '../shared/classify';
 import type { StoreStatus } from '../shared/types';
 
 // Shop data is only ever written through textContent / dataset — never as markup.
@@ -29,7 +30,7 @@ function availabilityText(row: Row): string {
 
 export function renderResults(
   container: HTMLElement,
-  arranged: { groups: ResultGroup[]; hiddenCount: number },
+  arranged: Arranged,
   storeNames: Map<string, string>,
   compareVat: 'netto' | 'brutto',
 ): void {
@@ -38,7 +39,7 @@ export function renderResults(
   if (arranged.groups.length > 0) {
     const table = el('table', 'results');
     const head = el('tr');
-    for (const title of ['Hurtownia', 'Nazwa', 'Cena', 'Dostępność']) head.append(el('th', undefined, title));
+    for (const title of ['', 'Hurtownia', 'Nazwa', 'Cena', 'Dostępność']) head.append(el('th', undefined, title));
     const thead = el('thead');
     thead.append(head);
     const tbody = el('tbody');
@@ -47,7 +48,7 @@ export function renderResults(
       if (group.label) {
         const heading = el('tr', 'group-heading');
         const cell = el('td', undefined, group.label);
-        cell.colSpan = 4;
+        cell.colSpan = 5;
         heading.append(cell);
         tbody.append(heading);
       }
@@ -60,9 +61,27 @@ export function renderResults(
         const price = el('td', 'price', priceText(row, group.key, compareVat));
         if (row.converted) price.title = row.price.text;
 
+        const thumb = el('td', 'thumb');
+        if (row.imageUrl) {
+          const img = el('img');
+          img.dataset['thumb'] = row.imageUrl;
+          img.width = 56;
+          img.height = 56;
+          img.alt = '';
+          thumb.append(img);
+        } else {
+          thumb.classList.add('thumb-missing');
+        }
+
+        const title = el('td', 'title');
+        const badge = QUALITY_BADGES[row.quality];
+        if (badge) title.append(el('span', `badge badge-${row.quality}`, badge), ' ');
+        title.append(row.title);
+
         tr.append(
+          thumb,
           el('td', 'store', storeNames.get(row.storeId) ?? row.storeId),
-          el('td', 'title', row.title),
+          title,
           price,
           el('td', 'availability', availabilityText(row)),
         );
@@ -73,9 +92,15 @@ export function renderResults(
     container.append(table);
   }
 
-  if (arranged.hiddenCount > 0) {
-    const note = el('p', 'hidden-note', `Ukryto ${arranged.hiddenCount} niepasujących wyników — `);
+  if (arranged.hidden.notMatching > 0) {
+    const note = el('p', 'hidden-note', `Ukryto ${arranged.hidden.notMatching} niepasujących wyników — `);
     note.append(el('button', 'show-hidden', 'pokaż'));
+    container.append(note);
+  }
+
+  if (arranged.hidden.filtered > 0) {
+    const note = el('p', 'filtered-note', `Filtry ukrywają ${arranged.hidden.filtered} — `);
+    note.append(el('button', 'clear-filters', 'wyczyść filtry'));
     container.append(note);
   }
 }

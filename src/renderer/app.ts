@@ -1,7 +1,9 @@
 import type { Api, StoreInfo } from '../shared/api';
-import { arrangeResults } from '../shared/arrange';
-import { DEFAULT_SETTINGS, type Lexicon, type Product, type Settings, type StoreStatus } from '../shared/types';
+import { arrangeResults, NO_FILTERS, type Filters } from '../shared/arrange';
+import { DEFAULT_SETTINGS, type Lexicon, type Product, type Settings, type SortKey, type StoreStatus } from '../shared/types';
+import { readFilters, renderFilters } from './filtersView';
 import { readSettings, renderSettings } from './settingsView';
+import { observeThumbs } from './thumbs';
 import { renderResults, renderStatusBar } from './view';
 
 declare global {
@@ -16,6 +18,8 @@ const form = $<HTMLFormElement>('search-form');
 const queryInput = $<HTMLInputElement>('query');
 const onlyMatching = $<HTMLInputElement>('only-matching');
 const availableFirst = $<HTMLInputElement>('available-first');
+const sortSelect = $<HTMLSelectElement>('sort');
+const filtersBar = $('filters');
 const statusBar = $('status-bar');
 const results = $('results');
 const settingsPanel = $('settings');
@@ -25,6 +29,8 @@ let stores: StoreInfo[] = [];
 let storeNames = new Map<string, string>();
 let settings: Settings = DEFAULT_SETTINGS;
 let lexicon: Lexicon = { synonyms: [], variants: [] };
+/** Narrows the current results only; every new search starts unfiltered. */
+let filters: Filters = NO_FILTERS;
 
 let currentSearchId = 0;
 let currentQuery = '';
@@ -39,10 +45,27 @@ function render(): void {
     query: currentQuery,
     lexicon,
     onlyMatching: onlyMatching.checked,
-    availableFirst: availableFirst.checked,
     compareVat: settings.compareVat,
+    sort: settings.sort,
+    availableFirst: settings.availableFirst,
+    storeNames,
+    filters,
   });
+  renderFilterBar(arranged.facets);
   renderResults(results, arranged, storeNames, settings.compareVat);
+  observeThumbs(results);
+}
+
+/** Re-renders the filter bar (its counts change) without losing the field the user is typing in. */
+function renderFilterBar(facets: Parameters<typeof renderFilters>[1]): void {
+  const active = document.activeElement;
+  const typing = active instanceof HTMLInputElement && filtersBar.contains(active) ? active : null;
+  const caret = typing ? { name: typing.name, start: typing.selectionStart, end: typing.selectionEnd } : null;
+  renderFilters(filtersBar, facets, filters);
+  if (!caret) return;
+  const field = filtersBar.querySelector<HTMLInputElement>(`input[name=${caret.name}]`);
+  field?.focus();
+  if (field && caret.start !== null) field.setSelectionRange(caret.start, caret.end);
 }
 
 async function search(): Promise<void> {
@@ -52,6 +75,7 @@ async function search(): Promise<void> {
   statuses.clear();
   productsByStore.clear();
   currentQuery = query;
+  filters = NO_FILTERS;
   // Updates may arrive before the id resolves; 0 never matches a real search.
   currentSearchId = 0;
   const pending = window.api.search(query);
@@ -79,12 +103,46 @@ form.addEventListener('submit', (event) => {
   void search();
 });
 onlyMatching.addEventListener('change', render);
-availableFirst.addEventListener('change', render);
+
+// Sort order and "available first" are remembered between runs.
+async function saveSort(): Promise<void> {
+  settings = await window.api.setSettings({
+    ...settings,
+    sort: sortSelect.value as SortKey,
+    availableFirst: availableFirst.checked,
+  });
+  render();
+}
+sortSelect.addEventListener('change', () => void saveSort());
+availableFirst.addEventListener('change', () => void saveSort());
+
+filtersBar.addEventListener('input', () => {
+  filters = readFilters(filtersBar);
+  render();
+});
+
+filtersBar.addEventListener('click', (event) => {
+  const target = event.target as HTMLElement;
+  const toggle = target.closest<HTMLButtonElement>('button[aria-pressed]');
+  if (toggle) {
+    toggle.setAttribute('aria-pressed', String(toggle.getAttribute('aria-pressed') !== 'true'));
+    filters = readFilters(filtersBar);
+    render();
+  } else if (target.closest('.clear-filters')) {
+    filters = NO_FILTERS;
+    render();
+  }
+});
 
 results.addEventListener('click', (event) => {
   const target = event.target as HTMLElement;
   if (target.closest('.show-hidden')) {
     onlyMatching.checked = false;
+    render();
+    return;
+  }
+  if (target.closest('.clear-filters')) {
+    filters = NO_FILTERS;
     render();
     return;
   }
@@ -120,6 +178,8 @@ async function init(): Promise<void> {
     window.api.getLexicon(),
   ]);
   storeNames = new Map(stores.map((s) => [s.id, s.name]));
+  sortSelect.value = settings.sort;
+  availableFirst.checked = settings.availableFirst;
   window.api.onStoreUpdate(apply);
   render();
   queryInput.focus();

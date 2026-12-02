@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { renderResults, renderStatusBar } from '../../src/renderer/view';
-import type { ResultGroup, Row } from '../../src/shared/arrange';
+import type { Arranged, ResultGroup, Row } from '../../src/shared/arrange';
 import type { StoreStatus } from '../../src/shared/types';
 
 function row(over: Partial<Row> = {}): Row {
@@ -14,15 +14,23 @@ function row(over: Partial<Row> = {}): Row {
     url: 'https://gsmok.pl/p/1',
     displayAmount: 129,
     converted: false,
+    quality: 'nieznana',
+    colors: [],
     ...over,
   };
 }
 
 const names = new Map([['gsmok', 'GSMOK']]);
 const group = (key: string, label: string, rows: Row[]): ResultGroup => ({ key, label, rows });
-const render = (groups: ResultGroup[], hiddenCount = 0) => {
+const facets: Arranged['facets'] = { quality: { oryginal: 0, uzywany: 0, zamiennik: 0, nieznana: 0 }, colors: {} };
+const arranged = (groups: ResultGroup[], notMatching = 0, filtered = 0): Arranged => ({
+  groups,
+  hidden: { notMatching, filtered },
+  facets,
+});
+const render = (groups: ResultGroup[], notMatching = 0, filtered = 0) => {
   const el = document.createElement('div');
-  renderResults(el, { groups, hiddenCount }, names, 'netto');
+  renderResults(el, arranged(groups, notMatching, filtered), names, 'netto');
   return el;
 };
 const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
@@ -31,13 +39,13 @@ describe('renderResults', () => {
   it('shows a product title as text, never as markup', () => {
     const title = '<img src=x onerror=alert(1)> LCD & iPhone';
     const el = render([group('pln', '', [row({ title })])]);
-    expect(el.querySelector('img')).toBeNull();
+    expect(el.querySelector('td.title img')).toBeNull();
     expect(el.textContent).toContain(title);
   });
 
   it('shows store name, title, price with VAT mode and availability', () => {
     const cells = [...render([group('pln', '', [row()])]).querySelectorAll('tbody tr.result td')].map(text);
-    expect(cells).toEqual(['GSMOK', 'LCD iPhone 13', '129,00 zł netto', 'Dostępny']);
+    expect(cells).toEqual(['', 'GSMOK', 'LCD iPhone 13', '129,00 zł netto', 'Dostępny']);
   });
 
   it('marks each row with where it leads', () => {
@@ -102,9 +110,57 @@ describe('renderResults', () => {
 
   it('replaces what was rendered before', () => {
     const el = document.createElement('div');
-    renderResults(el, { groups: [group('pln', '', [row(), row()])], hiddenCount: 0 }, names, 'netto');
-    renderResults(el, { groups: [group('pln', '', [row()])], hiddenCount: 0 }, names, 'netto');
+    renderResults(el, arranged([group('pln', '', [row(), row()])]), names, 'netto');
+    renderResults(el, arranged([group('pln', '', [row()])]), names, 'netto');
     expect(el.querySelectorAll('tr.result').length).toBe(1);
+  });
+
+  it('has a thumbnail column before the store', () => {
+    const el = render([group('pln', '', [row()])]);
+    expect([...el.querySelectorAll('thead th')].map(text)).toEqual(['', 'Hurtownia', 'Nazwa', 'Cena', 'Dostępność']);
+  });
+
+  it('spans group headings over all five columns', () => {
+    const el = render([group('no-price', 'Bez odczytanej ceny', [row()])]);
+    expect(el.querySelector<HTMLTableCellElement>('tr.group-heading td')?.colSpan).toBe(5);
+  });
+
+  it('leaves the thumbnail source for later and only stores where it comes from', () => {
+    const el = render([group('pln', '', [row({ imageUrl: 'thumb://t/abc' })])]);
+    const img = el.querySelector<HTMLImageElement>('td.thumb img');
+    expect(img?.dataset['thumb']).toBe('thumb://t/abc');
+    expect(img?.hasAttribute('src')).toBe(false);
+    expect(img?.getAttribute('width')).toBe('56');
+    expect(img?.getAttribute('height')).toBe('56');
+    expect(img?.getAttribute('alt')).toBe('');
+  });
+
+  it('marks a row without a picture', () => {
+    const el = render([group('pln', '', [row()])]);
+    expect(el.querySelector('td.thumb.thumb-missing')).not.toBeNull();
+    expect(el.querySelector('td.thumb img')).toBeNull();
+  });
+
+  it('puts a quality badge before the title', () => {
+    const el = render([group('pln', '', [row({ quality: 'oryginal' })])]);
+    const badge = el.querySelector('td.title .badge.badge-oryginal');
+    expect(text(badge)).toBe('ORYG');
+    expect(el.querySelector('td.title')?.firstElementChild).toBe(badge);
+  });
+
+  it('shows no badge when the quality is unknown', () => {
+    expect(render([group('pln', '', [row()])]).querySelector('.badge')).toBeNull();
+  });
+
+  it('says how many rows the filters hide even when none are left', () => {
+    const el = render([], 0, 3);
+    expect(el.querySelector('table')).toBeNull();
+    expect(text(el.querySelector('.filtered-note'))).toContain('Filtry ukrywają 3');
+    expect(el.querySelector('.filtered-note button.clear-filters')).not.toBeNull();
+  });
+
+  it('shows no filtered note when filters hide nothing', () => {
+    expect(render([group('pln', '', [row()])]).querySelector('.filtered-note')).toBeNull();
   });
 });
 

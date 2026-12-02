@@ -2,7 +2,7 @@
 <html lang="pl">
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' thumb:" />
     <title>Wycena Części</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
@@ -14,10 +14,19 @@
         <button type="button" id="settings-toggle" title="Ustawienia" aria-label="Ustawienia">⚙</button>
       </form>
       <div class="options">
+        <label>
+          Sortuj:
+          <select id="sort">
+            <option value="price-asc">Cena rosnąco</option>
+            <option value="price-desc">Cena malejąco</option>
+            <option value="store">Hurtownia</option>
+            <option value="title">Nazwa</option>
+          </select>
+        </label>
         <label><input type="checkbox" id="only-matching" checked /> tylko pasujące</label>
         <label><input type="checkbox" id="available-first" checked /> dostępne najpierw</label>
-        <span class="sort-note">Sortowanie: cena rosnąco</span>
       </div>
+      <section id="filters" aria-label="Filtry"></section>
       <section id="settings" hidden></section>
       <nav id="status-bar" aria-label="Hurtownie"></nav>
     </header>
