@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mobilesentrix } from '../../src/adapters/mobilesentrix';
+import { mobilesentrix, qualityFromBadge } from '../../src/adapters/mobilesentrix';
 import { adapterContract, loadFixture } from './contract';
 
 const RESULTS = 'tests/fixtures/mobilesentrix/lcd-iphone-13.html';
@@ -67,5 +67,19 @@ describe('mobilesentrix thumbnails and quality', () => {
     expect(count('uzywany')).toBe(4);
     expect(count('zamiennik')).toBe(10);
     expect(count(undefined)).toBe(15);
+  });
+});
+
+describe('qualityFromBadge', () => {
+  it('reads a refurbished badge as used even when it also says genuine', () => {
+    expect(qualityFromBadge('Quality - Genuine Refurbished')).toBe('uzywany');
+    expect(qualityFromBadge('Quality - Pulled')).toBe('uzywany');
+    expect(qualityFromBadge('Quality - Used')).toBe('uzywany');
+  });
+  it('maps the other badges', () => {
+    expect(qualityFromBadge('Quality - Genuine')).toBe('oryginal');
+    expect(qualityFromBadge('Quality - Service Pack')).toBe('oryginal');
+    expect(qualityFromBadge('Quality - Aftermarket')).toBe('zamiennik');
+    expect(qualityFromBadge('Quality - Whatever')).toBeUndefined();
   });
 });

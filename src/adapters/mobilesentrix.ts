@@ -7,9 +7,10 @@ import type { Product, Quality } from '../shared/types';
 const CARD = '.category-products .products-grid > li.item';
 
 /** "Quality - X" badge text to a quality; other values (and unknown badges) give none. */
-function qualityFromBadge(alt: string): Quality | undefined {
+export function qualityFromBadge(alt: string): Quality | undefined {
+  // Used first: "Genuine Refurbished" is a used part.
+  if (/refurbished|pulled|used/i.test(alt)) return 'uzywany';
   if (/genuine|service pack/i.test(alt)) return 'oryginal';
-  if (/refurbished/i.test(alt)) return 'uzywany';
   if (/aftermarket/i.test(alt)) return 'zamiennik';
   return undefined;
 }

@@ -3,7 +3,7 @@ import { arrangeResults, NO_FILTERS, type Filters } from '../shared/arrange';
 import { DEFAULT_SETTINGS, type Lexicon, type Product, type Settings, type SortKey, type StoreStatus } from '../shared/types';
 import { createFilterBar } from './filtersView';
 import { readSettings, renderSettings } from './settingsView';
-import { observeThumbs } from './thumbs';
+import { observeThumbs, resetThumbCache } from './thumbs';
 import { renderResults, renderStatusBar } from './view';
 
 declare global {
@@ -68,6 +68,7 @@ async function search(): Promise<void> {
   currentQuery = query;
   filters = NO_FILTERS;
   filtersBar.reset();
+  resetThumbCache();
   // Updates may arrive before the id resolves; 0 never matches a real search.
   currentSearchId = 0;
   const pending = window.api.search(query);

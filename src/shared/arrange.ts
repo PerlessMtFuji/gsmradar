@@ -20,7 +20,7 @@ export interface Row extends Product {
   /** Amount to show and sort by; PLN prices are converted to the compared VAT mode. */
   displayAmount: number | null;
   converted: boolean;
-  /** qualityHint ?? classifyQuality(title). */
+  /** A used title wins; otherwise qualityHint ?? classifyQuality(title). */
   quality: Quality;
   colors: ColorFamily[];
 }
@@ -75,7 +75,8 @@ export function arrangeResults(products: Product[], o: ArrangeOptions): Arranged
   const rowsBy: { key: string; label: string; row: Row }[] = [];
   for (const p of textKept) {
     const { amount, currency, vatMode } = p.price;
-    const quality = p.qualityHint ?? classifyQuality(p.title);
+    const fromTitle = classifyQuality(p.title);
+    const quality = fromTitle === 'uzywany' ? 'uzywany' : (p.qualityHint ?? fromTitle);
     const colors = detectColors(p.title);
     const extra = { quality, colors };
     facets.quality[quality]++;

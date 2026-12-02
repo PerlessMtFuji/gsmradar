@@ -177,3 +177,27 @@ describe('createFilterBar', () => {
     expect(input(el, 'text').value).toBe('');
   });
 });
+
+describe('price fields', () => {
+  const read = (v: string) => {
+    const el = bar();
+    input(el, 'priceMin').value = v;
+    return readFilters(el).priceMin;
+  };
+  it('parses spaces and thousands separators', () => {
+    expect(read('1 200')).toBe(1200);
+    expect(read('1 200,50')).toBe(1200.5);
+    expect(read('1.200,50')).toBe(1200.5);
+    expect(read('12,5')).toBe(12.5);
+    expect(read('12.5')).toBe(12.5);
+    expect(read('abc')).toBeNull();
+  });
+  it('shows the currency after the range and one price caption', () => {
+    const el = bar();
+    const group = input(el, 'priceMax').parentElement!;
+    expect(text(group)).toContain('zł');
+    expect(group.contains(input(el, 'priceMin'))).toBe(true);
+    expect(text(group)).toContain('Cena:');
+    expect(group.contains(input(el, 'text'))).toBe(false);
+  });
+});

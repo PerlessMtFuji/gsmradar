@@ -3,7 +3,7 @@ import type { ColorFamily, Quality } from './types';
 
 const USED = /\b(?:demont\w*|odnowion\w*|refurbished|wymienion\w* szyb\w*|grade [abc]|outlet|assembled)\b/;
 // Features of replacements that pass for the word "original".
-const FAKE_ORIGINAL = /\b(?:oryginaln\w* notch|org material)\b/;
+const FAKE_ORIGINAL = /\b(?:oryginaln\w* notch|org material|non oem|oem quality)\b/;
 const ORIGINAL = /\b(?:oryg\w*|ory|org|ori|original\w*|genuine|oem|service pack)\b/;
 // Part numbers are matched on the raw title, before normalize() removes the hyphens.
 const ORIGINAL_PART_NUMBER = [/\bGH8\d-\d{5}[A-Z]?\b/i, /\b5D68C\d+/i, /\b661-\d{5}\b/];

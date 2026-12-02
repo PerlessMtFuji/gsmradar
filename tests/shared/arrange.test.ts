@@ -153,6 +153,10 @@ describe('arrangeResults filters', () => {
     const row = r.groups[0]?.rows.find((x) => x.title.endsWith('Genuine'));
     expect(row?.quality).toBe('zamiennik');
   });
+  it('lets a used title win over an original hint', () => {
+    const items = [p('LCD iPhone 13 (Refurbished)', 90, 'PLN', 'netto', true, { qualityHint: 'oryginal' })];
+    expect(arrangeResults(items, loose).groups[0]?.rows[0]?.quality).toBe('uzywany');
+  });
   it('filters by colour, hiding rows with no recognised colour', () => {
     expect(titles({ filters: withFilters({ colors: ['czarny'] }) }).sort()).toEqual([
       'KLAPKA iPhone 13 CZARNA',

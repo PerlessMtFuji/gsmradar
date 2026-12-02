@@ -8,6 +8,7 @@ import {
   THUMB_TIMEOUT_MS,
   type ThumbRegistry,
 } from '../core/thumbnails';
+import { isStoreUrl } from '../core/diagnostics';
 import { prepareStoreSession } from './electronDriver';
 
 interface Thumb { bytes: ArrayBuffer; type: string }
@@ -20,13 +21,18 @@ export function registerThumbScheme(): void {
 const notFound = (): Response => new Response(null, { status: 404 });
 
 /** Fetches through the store's own session (its cookies and user agent); null when it is not a usable image. */
-async function fetchThumb(storeId: string, url: string, referer: string): Promise<Thumb | null> {
+async function fetchThumb(storeId: string, url: string, referer: string, homeUrl: string): Promise<Thumb | null> {
   const res = await prepareStoreSession(storeId).fetch(url, {
     // Referer is a forbidden header under the Fetch spec and may be dropped; `referrer` carries it too.
     headers: { Referer: referer },
     referrer: referer,
     signal: AbortSignal.timeout(THUMB_TIMEOUT_MS),
   });
+  // A redirect must not lead out of the store.
+  if (res.url && !isStoreUrl(homeUrl, res.url)) {
+    void res.body?.cancel().catch(() => undefined);
+    return null;
+  }
   const type = res.headers.get('content-type') ?? '';
   const declared = Number(res.headers.get('content-length') ?? 0);
   if (!res.ok || !type.startsWith('image/') || declared > THUMB_MAX_BYTES) {
@@ -48,7 +54,7 @@ export function serveThumbnails(registry: ThumbRegistry, homeUrlOf: (storeId: st
       if (!target || registry.hasFailed(thumbUrl)) return notFound();
       // One store request per token, however many rows show it at once; a failure is not retried.
       const thumb = cache.get(thumbUrl) ?? (await once(thumbUrl, async () => {
-        const got = await fetchThumb(target.storeId, target.url, homeUrlOf(target.storeId)).catch(() => null);
+        const got = await fetchThumb(target.storeId, target.url, homeUrlOf(target.storeId), homeUrlOf(target.storeId)).catch(() => null);
         if (got) cache.set(thumbUrl, got);
         else registry.markFailed(thumbUrl);
         return got;

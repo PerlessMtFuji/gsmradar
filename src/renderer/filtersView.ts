@@ -18,13 +18,17 @@ function toggle(attr: 'quality' | 'color', value: string, label: string, count: 
   return button;
 }
 
-function row(caption: string, kind: 'toggles' | 'fields', ...children: HTMLElement[]): HTMLDivElement {
-  const div = document.createElement('div');
-  div.className = `filter-row filter-${kind}`;
+function caption(text: string): HTMLSpanElement {
   const span = document.createElement('span');
   span.className = 'filter-caption';
-  span.textContent = caption;
-  div.append(span, ...children);
+  span.textContent = text;
+  return span;
+}
+
+function row(label: string, kind: 'toggles' | 'fields', ...children: (HTMLElement | string)[]): HTMLDivElement {
+  const div = document.createElement('div');
+  div.className = `filter-row filter-${kind}`;
+  div.append(...(label ? [caption(label)] : []), ...children);
   return div;
 }
 
@@ -74,7 +78,16 @@ function fieldsRow(filters: Filters): HTMLElement {
   clear.type = 'button';
   clear.className = 'clear-filters';
   clear.textContent = 'Wyczyść filtry';
-  return row('Cena:', 'fields', priceField('priceMin', 'od', filters.priceMin), priceField('priceMax', 'do', filters.priceMax), text, clear);
+  const prices = document.createElement('span');
+  prices.className = 'filter-prices';
+  prices.append(
+    caption('Cena:'),
+    priceField('priceMin', 'od', filters.priceMin),
+    ' – ',
+    priceField('priceMax', 'do', filters.priceMax),
+    ' zł',
+  );
+  return row('', 'fields', prices, text, clear);
 }
 
 export function renderFilters(container: HTMLElement, facets: Arranged['facets'], filters: Filters): void {
@@ -138,8 +151,10 @@ export function createFilterBar(container: HTMLElement, onChange: (filters: Filt
 }
 
 function readPrice(container: HTMLElement, name: string): number | null {
-  const raw = container.querySelector<HTMLInputElement>(`input[name=${name}]`)?.value.trim().replace(',', '.') ?? '';
+  let raw = container.querySelector<HTMLInputElement>(`input[name=${name}]`)?.value.replace(/[\s\u00a0]+/g, '') ?? '';
   if (raw === '') return null;
+  // "1.200,50": the dot is a thousands separator when a comma is present too.
+  raw = raw.includes('.') && raw.includes(',') ? raw.replace(/\./g, '').replace(',', '.') : raw.replace(',', '.');
   const value = Number(raw);
   return Number.isFinite(value) ? value : null;
 }

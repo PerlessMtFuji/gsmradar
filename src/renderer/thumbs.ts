@@ -1,4 +1,13 @@
 let current: IntersectionObserver | null = null;
+// Thumbnails that already loaded / failed, so a re-render does not blank them again.
+const loaded = new Set<string>();
+const failed = new Set<string>();
+
+/** Forget what loaded or failed; a new search starts from scratch. */
+export function resetThumbCache(): void {
+  loaded.clear();
+  failed.clear();
+}
 
 /**
  * Loads thumbnails only when their row comes near the visible part of `root`
@@ -26,7 +35,25 @@ export function observeThumbs(root: HTMLElement): void {
   current = observer;
 
   for (const img of root.querySelectorAll<HTMLImageElement>('img[data-thumb]:not([src])')) {
-    img.addEventListener('error', () => img.closest('td.thumb')?.classList.add('thumb-missing'), { once: true });
+    const src = img.dataset['thumb'];
+    if (!src) continue;
+    if (loaded.has(src)) {
+      img.src = src;
+      continue;
+    }
+    if (failed.has(src)) {
+      img.closest('td.thumb')?.classList.add('thumb-missing');
+      continue;
+    }
+    img.addEventListener('load', () => loaded.add(src), { once: true });
+    img.addEventListener(
+      'error',
+      () => {
+        failed.add(src);
+        img.closest('td.thumb')?.classList.add('thumb-missing');
+      },
+      { once: true },
+    );
     observer.observe(img);
   }
 }

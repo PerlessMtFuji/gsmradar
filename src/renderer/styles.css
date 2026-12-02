@@ -272,6 +272,12 @@ button.show-hidden {
   align-items: center;
 }
 
+#filters .filter-prices {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 #filters .filter-caption {
   color: var(--muted);
   min-width: 52px;
@@ -395,7 +401,7 @@ td.thumb:not(.thumb-missing):hover::after {
   padding: 10px;
 }
 
-button.clear-filters {
+#results button.clear-filters {
   border: 0;
   background: none;
   color: var(--accent);

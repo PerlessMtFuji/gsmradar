@@ -40,6 +40,9 @@ const quality: [string, Quality][] = [
   ['Back Cover Glass With Camera Lens For Samsung Galaxy S21 5G (No Logo) (Aftermarket Plus) (Phantom Gray)', 'zamiennik'],
   ['Display Moshi (In-cell FHD), For iPhone 13', 'zamiennik'],
   ['BATERIA SAMSUNG A520 J530 EB-BA520ABE PREMIUM', 'zamiennik'],
+  ['Display Non-OEM, For iPhone 13', 'zamiennik'],
+  ['Display OEM Quality, For iPhone 13', 'zamiennik'],
+  ['Display (Non OEM) For iPhone 13', 'zamiennik'],
   // nieznana
   ['GŁOŚNIK SAMSUNG A320 A520', 'nieznana'],
   ['Taśma montażowa LCD iPhone 13 mini', 'nieznana'],
