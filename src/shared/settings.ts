@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, type Lexicon, type Settings } from './types';
+import { DEFAULT_SETTINGS, SORT_KEYS, type Lexicon, type Settings, type SortKey } from './types';
 
 export const MIN_TIMEOUT_MS = 5000;
 export const MAX_TIMEOUT_MS = 60000;
@@ -13,6 +13,8 @@ export function sanitizeSettings(raw: unknown): Settings {
     disabledStores: isStringArray(r['disabledStores']) ? r['disabledStores'] : DEFAULT_SETTINGS.disabledStores,
     timeoutMs: Math.min(MAX_TIMEOUT_MS, Math.max(MIN_TIMEOUT_MS, timeout)),
     compareVat: r['compareVat'] === 'netto' || r['compareVat'] === 'brutto' ? r['compareVat'] : DEFAULT_SETTINGS.compareVat,
+    sort: SORT_KEYS.includes(r['sort'] as SortKey) ? (r['sort'] as SortKey) : DEFAULT_SETTINGS.sort,
+    availableFirst: typeof r['availableFirst'] === 'boolean' ? r['availableFirst'] : DEFAULT_SETTINGS.availableFirst,
   };
 }
 

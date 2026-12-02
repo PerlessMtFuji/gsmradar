@@ -22,7 +22,18 @@ describe('sanitizeSettings', () => {
       disabledStores: ['gsmok'],
       timeoutMs: 20000,
       compareVat: 'brutto',
+      sort: 'price-asc',
+      availableFirst: true,
     });
+  });
+  it('defaults the sort to cheapest first with available offers on top', () => {
+    expect(sanitizeSettings({})).toMatchObject({ sort: 'price-asc', availableFirst: true });
+  });
+  it('keeps a valid sort and availableFirst', () => {
+    expect(sanitizeSettings({ sort: 'price-desc', availableFirst: false })).toMatchObject({ sort: 'price-desc', availableFirst: false });
+  });
+  it('replaces an unknown sort and a non-boolean availableFirst with defaults', () => {
+    expect(sanitizeSettings({ sort: 'cheapest', availableFirst: 'yes' })).toMatchObject({ sort: 'price-asc', availableFirst: true });
   });
 });
 

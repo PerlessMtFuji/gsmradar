@@ -37,13 +37,24 @@ export interface Lexicon {
   variants: string[];
 }
 
+export type SortKey = 'price-asc' | 'price-desc' | 'store' | 'title';
+export const SORT_KEYS: readonly SortKey[] = ['price-asc', 'price-desc', 'store', 'title'];
+
 export interface Settings {
   disabledStores: string[];
   timeoutMs: number;
   compareVat: 'netto' | 'brutto';
+  sort: SortKey;
+  availableFirst: boolean;
 }
 
-export const DEFAULT_SETTINGS: Settings = { disabledStores: [], timeoutMs: 15000, compareVat: 'brutto' };
+export const DEFAULT_SETTINGS: Settings = {
+  disabledStores: [],
+  timeoutMs: 15000,
+  compareVat: 'brutto',
+  sort: 'price-asc',
+  availableFirst: true,
+};
 
 export interface StoreUpdate {
   searchId: number;

@@ -47,11 +47,12 @@ export function renderSettings(container: HTMLElement, stores: StoreInfo[], sett
   container.replaceChildren(storeSet, vatSet, otherSet);
 }
 
-/** Reads the panel back into valid settings; out-of-range or empty values fall to the nearest valid one. */
-export function readSettings(container: HTMLElement): Settings {
+/** Reads the panel back into valid settings (fields the panel does not show come from `base`); out-of-range or empty values fall to the nearest valid one. */
+export function readSettings(container: HTMLElement, base: Settings): Settings {
   const stores = [...container.querySelectorAll<HTMLInputElement>('input[name=store]')];
   const seconds = Number.parseFloat(container.querySelector<HTMLInputElement>('input[name=timeout]')?.value ?? '');
   return sanitizeSettings({
+    ...base,
     disabledStores: stores.filter((s) => !s.checked).map((s) => s.value),
     timeoutMs: Number.isFinite(seconds) ? seconds * 1000 : undefined,
     compareVat: container.querySelector<HTMLInputElement>('input[name=compareVat]:checked')?.value,

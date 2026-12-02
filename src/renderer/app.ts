@@ -105,7 +105,7 @@ settingsToggle.addEventListener('click', () => {
 
 // Every change is saved at once; the VAT mode re-sorts the list that is already on screen.
 settingsPanel.addEventListener('change', async () => {
-  settings = await window.api.setSettings(readSettings(settingsPanel));
+  settings = await window.api.setSettings(readSettings(settingsPanel, settings));
   render();
 });
 
