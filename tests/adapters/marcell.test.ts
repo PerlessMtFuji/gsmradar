@@ -50,3 +50,10 @@ describe('marcell adapter', () => {
     expect(doc.querySelector(marcell.selectors.loggedIn)).toBeNull();
   });
 });
+
+describe('marcell thumbnails', () => {
+  const products = marcell.extract(loadFixture(RESULTS, marcell.homeUrl), marcell.homeUrl);
+  it('reads the product picture, not the add-to-cart icon', () => {
+    expect(products[0]!.imageUrl).toBe('https://mar-cell.pl/3514691-home_default/lcd-iphone-13-2021-black-hard-oled.jpg');
+  });
+});

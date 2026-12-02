@@ -92,3 +92,12 @@ describe('magboss adapter, logged in', () => {
     ]);
   });
 });
+
+describe('magboss thumbnails', () => {
+  const products = magboss.extract(loadFixture(RESULTS, magboss.homeUrl), magboss.homeUrl);
+  it('reads a 128w variant from the srcset, not the 3840w src', () => {
+    const url = products[0]!.imageUrl!;
+    expect(url.startsWith('https://magboss.pl/_next/image?url=')).toBe(true);
+    expect(url.endsWith('&w=128&q=75')).toBe(true);
+  });
+});

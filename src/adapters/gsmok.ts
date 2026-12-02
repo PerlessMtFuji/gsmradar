@@ -1,4 +1,5 @@
 import type { StoreAdapter } from '../core/adapter';
+import { imageFromImg } from './image';
 import { parsePrice } from '../shared/price';
 import type { Product } from '../shared/types';
 
@@ -40,6 +41,7 @@ export const gsmok: StoreAdapter = {
       // Cards show no stock label when available; only data-availability says so ("1"/"0").
       const availability = card.dataset.availability;
       const sku = card.dataset.product;
+      const imageUrl = imageFromImg(card.querySelector('img.p-2'), pageUrl);
       return [
         {
           storeId: 'gsmok',
@@ -50,6 +52,7 @@ export const gsmok: StoreAdapter = {
           inStock: availability === '1' ? true : availability === '0' ? false : null,
           url: new URL(href, pageUrl).href,
           ...(sku ? { sku } : {}),
+          ...(imageUrl ? { imageUrl } : {}),
         },
       ];
     }),

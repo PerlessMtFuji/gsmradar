@@ -75,3 +75,15 @@ describe('ccsonline adapter, logged in', () => {
     expect(products[0]?.sku).toBe('X-5D68C24470');
   });
 });
+
+describe('ccsonline thumbnails', () => {
+  const products = ccsonline.extract(
+    loadFixture('tests/fixtures/ccsonline/logged-in-results.html', ccsonline.homeUrl),
+    ccsonline.homeUrl,
+  );
+  it('reads the product picture', () => {
+    expect(products[0]!.imageUrl).toBe(
+      'https://ccsonline.biz.pl/134278-home_default/xt2401-1-modul-lcd-peach-fuzz-5d68c24470-5d68c24485-motorola-edge-50-ultra.jpg',
+    );
+  });
+});

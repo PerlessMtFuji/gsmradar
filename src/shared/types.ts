@@ -16,6 +16,10 @@ export interface Product {
   inStock: boolean | null;
   url: string;
   sku?: string;
+  /** Absolute http(s) address of the card thumbnail; absent = no thumbnail. */
+  imageUrl?: string;
+  /** Explicit quality label from the card; takes precedence over classifyQuality. */
+  qualityHint?: Quality;
 }
 
 export type StoreStatus =

@@ -54,3 +54,15 @@ describe('gsmok adapter', () => {
     expect(doc.querySelector(gsmok.selectors.empty)).toBeNull();
   });
 });
+
+describe('gsmok thumbnails', () => {
+  const products = gsmok.extract(loadFixture(RESULTS, gsmok.homeUrl), gsmok.homeUrl);
+  it('reads the product picture', () => {
+    expect(products[0]!.imageUrl?.startsWith('https://gsmok.pl/pliki_opis/duze_plytka-clone-dz03')).toBe(true);
+  });
+  it('gives no picture for the "brak-zdjecia" placeholder', () => {
+    const p = products.find((x) => x.title === 'WYŚWIETLACZ LCD DO APPLE IPHONE 13 661-21988 ORYGINAŁ SERVICE PACK')!;
+    expect(p).toBeDefined();
+    expect(p.imageUrl).toBeUndefined();
+  });
+});

@@ -98,3 +98,19 @@ describe('mobileparts adapter, logged in', () => {
     ]);
   });
 });
+
+describe('mobileparts thumbnails', () => {
+  it('reads the background picture of the media link (guest list)', () => {
+    const products = mobileparts.extract(loadFixture(RESULTS, mobileparts.homeUrl), mobileparts.homeUrl);
+    expect(
+      products[0]!.imageUrl?.startsWith('https://images.mobileparts.shop/v7/Images/Part/1927/1926103/661-21988-SP.jpg'),
+    ).toBe(true);
+  });
+  it('reads it on the logged-in page too', () => {
+    const products = mobileparts.extract(
+      loadFixture('tests/fixtures/mobileparts/logged-in-results.html', mobileparts.homeUrl),
+      mobileparts.homeUrl,
+    );
+    expect(products[0]!.imageUrl?.startsWith('https://images.mobileparts.shop/v7/Images/Part/1298/1297340/')).toBe(true);
+  });
+});

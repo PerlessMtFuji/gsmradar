@@ -1,4 +1,5 @@
 import type { StoreAdapter } from '../core/adapter';
+import { imageFromImg } from './image';
 import { parsePrice } from '../shared/price';
 import type { Product } from '../shared/types';
 
@@ -48,6 +49,7 @@ export const marcell: StoreAdapter = {
       else if (Number.isFinite(qty)) inStock = qty > 0;
 
       const sku = text(card.querySelector('.produktsymbol'));
+      const imageUrl = imageFromImg(card.querySelector('img'), pageUrl);
       products.push({
         storeId: this.id,
         title: text(link),
@@ -57,6 +59,7 @@ export const marcell: StoreAdapter = {
         inStock,
         url: new URL(href, pageUrl).href,
         ...(sku ? { sku } : {}),
+        ...(imageUrl ? { imageUrl } : {}),
       });
     }
     return products;

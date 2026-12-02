@@ -1,4 +1,5 @@
 import type { StoreAdapter } from '../core/adapter';
+import { imageFromBackground } from './image';
 import { parsePrice } from '../shared/price';
 import type { Product } from '../shared/types';
 
@@ -78,6 +79,7 @@ export const mobileparts: StoreAdapter = {
       if (!title || !href) return [];
 
       const sku = text(number);
+      const imageUrl = imageFromBackground(card.querySelector('a.article-media'), pageUrl);
       return [
         {
           storeId: 'mobileparts',
@@ -87,6 +89,7 @@ export const mobileparts: StoreAdapter = {
           // Hrefs hold Polish letters and apostrophes; URL() resolves and encodes them.
           url: new URL(href, pageUrl).href,
           ...(sku ? { sku } : {}),
+          ...(imageUrl ? { imageUrl } : {}),
         },
       ];
     }),

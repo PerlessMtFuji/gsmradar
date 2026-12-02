@@ -1,4 +1,5 @@
 import type { StoreAdapter } from '../core/adapter';
+import { imageFromImg } from './image';
 import { parsePrice } from '../shared/price';
 import type { Product } from '../shared/types';
 
@@ -53,6 +54,8 @@ export const magboss: StoreAdapter = {
       // The detail list holds "ID: 61594" and sometimes "EAN: …" / "PID: …".
       const sku = [...card.querySelectorAll('li')].map((li) => /^ID:\s*(\d+)$/.exec(text(li))?.[1]).find(Boolean);
 
+      const imageUrl = imageFromImg(card.querySelector('img'), pageUrl);
+
       return [
         {
           storeId: 'magboss',
@@ -62,6 +65,7 @@ export const magboss: StoreAdapter = {
           inStock: bar ? true : /niedostępn/i.test(availabilityText) ? false : null,
           url: new URL(href, pageUrl).href,
           ...(sku ? { sku } : {}),
+          ...(imageUrl ? { imageUrl } : {}),
         },
       ];
     }),

@@ -52,3 +52,20 @@ describe('mobilesentrix adapter', () => {
     expect(loadFixture(EMPTY, mobilesentrix.homeUrl).querySelector(mobilesentrix.selectors.loggedIn)).toBeNull();
   });
 });
+
+describe('mobilesentrix thumbnails and quality', () => {
+  const products = mobilesentrix.extract(loadFixture(RESULTS, mobilesentrix.homeUrl), mobilesentrix.homeUrl);
+  it('reads the product picture, not the badge', () => {
+    expect(products[0]!.imageUrl).toBe(
+      'https://static.mobilesentrix.eu/catalog/product/small_image/1/7/1781711608-6a32c2f87bfdc.webp',
+    );
+  });
+  it('reads the explicit quality badge', () => {
+    expect(products[0]!.qualityHint).toBe('zamiennik');
+    const count = (q: string | undefined) => products.filter((p) => p.qualityHint === q).length;
+    expect(count('oryginal')).toBe(8);
+    expect(count('uzywany')).toBe(4);
+    expect(count('zamiennik')).toBe(10);
+    expect(count(undefined)).toBe(15);
+  });
+});

@@ -27,6 +27,7 @@ export function adapterContract(a: StoreAdapter, fixtures: { results: string; em
       expect(p.title).toBe(p.title.trim());
       expect(new URL(p.url).hostname).toContain(host);
       expect(p.price.text).toBe(p.price.text.trim());
+      if (p.imageUrl !== undefined) expect(['http:', 'https:']).toContain(new URL(p.imageUrl).protocol);
     }
   });
 

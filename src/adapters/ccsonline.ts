@@ -1,4 +1,5 @@
 import type { StoreAdapter } from '../core/adapter';
+import { imageFromImg } from './image';
 import { parsePrice } from '../shared/price';
 import type { Product } from '../shared/types';
 
@@ -42,6 +43,7 @@ export const ccsonline: StoreAdapter = {
       const title = shown.endsWith('...') && full ? full : shown;
       const sku = text(card.querySelector('.mini-ref span'));
       const label = card.querySelector('.avail-label');
+      const imageUrl = imageFromImg(card.querySelector('.product-thumbnail img'), pageUrl);
       return [
         {
           storeId: 'ccsonline',
@@ -59,6 +61,7 @@ export const ccsonline: StoreAdapter = {
               : null,
           url: new URL(href, pageUrl).href,
           ...(sku ? { sku } : {}),
+          ...(imageUrl ? { imageUrl } : {}),
         },
       ];
     });
