@@ -2,6 +2,9 @@ import { app } from 'electron';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import defaultLexicon from '../../resources/lexicon.default.json';
+import { JSDOM } from 'jsdom';
+import { sanitizeRecipes } from '../core/recipeStore';
+import type { StoreRecipe } from '../shared/recipe';
 import { sanitizeLexicon, sanitizeSettings } from '../shared/settings';
 import type { Lexicon, Settings } from '../shared/types';
 
@@ -28,6 +31,26 @@ export function saveSettings(s: Settings): Settings {
   const clean = sanitizeSettings(s);
   writeJson(dataFile('settings.json'), clean);
   return clean;
+}
+
+const probe = new JSDOM('').window.document;
+/** A selector is usable when `querySelector` accepts it. */
+function isSelector(s: string): boolean {
+  try {
+    probe.querySelector(s);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Stores the user taught the program; invalid entries are skipped so the program still starts. */
+export function loadRecipes(): StoreRecipe[] {
+  return sanitizeRecipes(readJson(dataFile('stores.json')), isSelector);
+}
+
+export function saveRecipes(r: StoreRecipe[]): void {
+  writeJson(dataFile('stores.json'), r);
 }
 
 /** Path of the user-editable lexicon; created from the built-in one on first use. */

@@ -1,6 +1,52 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { loadRecipes, saveRecipes } from '../../src/main/settings';
+import type { StoreRecipe } from '../../src/shared/recipe';
 import { sanitizeLexicon, sanitizeSettings } from '../../src/shared/settings';
 import { DEFAULT_SETTINGS } from '../../src/shared/types';
+
+const userData = vi.hoisted(() => ({ dir: '' }));
+vi.mock('electron', () => ({ app: { getPath: () => userData.dir } }));
+userData.dir = mkdtempSync(join(tmpdir(), 'wycena-settings-'));
+afterAll(() => rmSync(userData.dir, { recursive: true, force: true }));
+
+const sample: StoreRecipe = {
+  version: 1,
+  id: 'u-sklep-gsm-pl',
+  name: 'Sklep GSM',
+  homeUrl: 'https://www.sklep-gsm.pl/',
+  loginUrl: 'https://www.sklep-gsm.pl/login',
+  taughtAt: '2026-12-09T10:00:00.000Z',
+  currency: 'PLN',
+  vatMode: 'netto',
+  search: { kind: 'url', template: 'https://www.sklep-gsm.pl/szukaj?q={query}' },
+  card: '.product',
+  fields: { title: { selector: '.name' }, url: { selector: 'a', attr: 'href' }, price: { selector: '.price' } },
+  empty: { unsure: true },
+  login: { mode: 'none' },
+  priceRate: 1,
+};
+
+describe('loadRecipes / saveRecipes', () => {
+  it('returns an empty list when stores.json does not exist', () => {
+    expect(loadRecipes()).toEqual([]);
+  });
+  it('returns an empty list for garbage in the file', () => {
+    writeFileSync(join(userData.dir, 'stores.json'), '{ not json', 'utf8');
+    expect(loadRecipes()).toEqual([]);
+    writeFileSync(join(userData.dir, 'stores.json'), '"x"', 'utf8');
+    expect(loadRecipes()).toEqual([]);
+  });
+  it('writes and reads back, skipping a bad entry', () => {
+    saveRecipes([sample]);
+    expect(JSON.parse(readFileSync(join(userData.dir, 'stores.json'), 'utf8'))).toEqual([sample]);
+    expect(loadRecipes()).toEqual([sample]);
+    writeFileSync(join(userData.dir, 'stores.json'), JSON.stringify([{ ...sample, card: '..' }, sample]), 'utf8');
+    expect(loadRecipes()).toEqual([sample]);
+  });
+});
 
 describe('sanitizeSettings', () => {
   it('falls back to defaults when nothing is stored', () => {

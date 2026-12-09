@@ -1,0 +1,214 @@
+import { JSDOM } from 'jsdom';
+import { describe, expect, it, vi } from 'vitest';
+import type { StoreAdapter } from '../../src/core/adapter';
+import { createStoreRegistry, recipeIdForHost, sanitizeRecipes } from '../../src/core/recipeStore';
+import type { StoreRecipe } from '../../src/shared/recipe';
+
+const recipe = (over: Partial<StoreRecipe> = {}): StoreRecipe => ({
+  version: 1,
+  id: 'u-sklep-gsm-pl',
+  name: 'Sklep GSM',
+  homeUrl: 'https://www.sklep-gsm.pl/',
+  loginUrl: 'https://www.sklep-gsm.pl/login',
+  taughtAt: '2026-12-09T10:00:00.000Z',
+  currency: 'PLN',
+  vatMode: 'netto',
+  search: { kind: 'url', template: 'https://www.sklep-gsm.pl/szukaj?q={query}' },
+  card: '.product',
+  fields: {
+    title: { selector: '.name' },
+    url: { selector: 'a', attr: 'href' },
+    price: { selector: '.price' },
+    availability: { selector: '' },
+    image: { selector: 'img', from: 'img' },
+    sku: { selector: '.sku' },
+  },
+  empty: { selector: '.no-results' },
+  login: { mode: 'detected', selector: '.logout', requiresLogin: false },
+  priceRate: 0.9,
+  ...over,
+});
+
+const emptyDoc = new JSDOM('').window.document;
+const ok = (s: string): boolean => {
+  try {
+    emptyDoc.querySelector(s);
+    return true;
+  } catch {
+    return false;
+  }
+};
+// Selector check without a DOM: anything but this marker counts as usable.
+const usable = (s: string): boolean => s !== '!!bad!!';
+
+describe('recipeIdForHost', () => {
+  it('drops www and turns dots into hyphens', () => {
+    expect(recipeIdForHost('https://www.sklep-gsm.pl/x')).toBe('u-sklep-gsm-pl');
+    expect(recipeIdForHost('https://hurt.example.com')).toBe('u-hurt-example-com');
+  });
+});
+
+describe('sanitizeRecipes', () => {
+  it('returns nothing for input that is not a list', () => {
+    expect(sanitizeRecipes(undefined, usable)).toEqual([]);
+    expect(sanitizeRecipes({}, usable)).toEqual([]);
+    expect(sanitizeRecipes('x', usable)).toEqual([]);
+    expect(sanitizeRecipes([null, 5, 'x'], usable)).toEqual([]);
+  });
+  it('keeps a good entry and skips a bad one beside it', () => {
+    const bad = recipe({ id: 'u-other-pl', homeUrl: 'http://other.pl/' });
+    expect(sanitizeRecipes([bad, recipe()], usable)).toEqual([recipe()]);
+  });
+  it('keeps an entry without optional fields and with other search/login/empty shapes', () => {
+    const r = recipe({
+      search: { kind: 'form', url: 'https://sklep-gsm.pl/', inputSelector: 'input[name=q]' },
+      fields: { title: { selector: '.name' }, url: { selector: '' }, price: { selector: '.price' } },
+      empty: { unsure: true },
+      login: { mode: 'unknown' },
+    });
+    expect(sanitizeRecipes([r], usable)).toEqual([r]);
+    expect(sanitizeRecipes([recipe({ login: { mode: 'none' } })], usable)).toHaveLength(1);
+  });
+  it('treats the empty field selector (the card itself) as valid even when isSelector says no', () => {
+    expect(sanitizeRecipes([recipe()], (s) => s !== '')).toHaveLength(1);
+  });
+
+  it.each<[string, unknown]>([
+    ['version', recipe({ version: 2 as never })],
+    ['http homeUrl', recipe({ homeUrl: 'http://www.sklep-gsm.pl/' })],
+    ['unparsable homeUrl', recipe({ homeUrl: 'nie url' })],
+    ['id not from host', recipe({ id: 'u-inny-pl' })],
+    ['template off host', recipe({ search: { kind: 'url', template: 'https://evil.pl/?q={query}' } })],
+    ['template http', recipe({ search: { kind: 'url', template: 'http://www.sklep-gsm.pl/?q={query}' } })],
+    ['template without query', recipe({ search: { kind: 'url', template: 'https://www.sklep-gsm.pl/?q=' } })],
+    ['template with two queries', recipe({ search: { kind: 'url', template: 'https://www.sklep-gsm.pl/{query}?q={query}' } })],
+    ['form url off host', recipe({ search: { kind: 'form', url: 'https://evil.pl/', inputSelector: 'input' } })],
+    ['loginUrl off host', recipe({ loginUrl: 'https://evil.pl/login' })],
+    ['loginUrl http', recipe({ loginUrl: 'http://www.sklep-gsm.pl/login' })],
+    ['bad card selector', recipe({ card: '!!bad!!' })],
+    ['empty card selector', recipe({ card: '' })],
+    ['bad field selector', recipe({ fields: { ...recipe().fields, price: { selector: '!!bad!!' } } })],
+    ['bad optional field selector', recipe({ fields: { ...recipe().fields, sku: { selector: '!!bad!!' } } })],
+    ['bad image selector', recipe({ fields: { ...recipe().fields, image: { selector: '!!bad!!', from: 'img' } } })],
+    ['unknown image mode', recipe({ fields: { ...recipe().fields, image: { selector: 'img', from: 'css' as never } } })],
+    ['bad input selector', recipe({ search: { kind: 'form', url: 'https://www.sklep-gsm.pl/', inputSelector: '!!bad!!' } })],
+    ['empty input selector', recipe({ search: { kind: 'form', url: 'https://www.sklep-gsm.pl/', inputSelector: '' } })],
+    ['bad submit selector', recipe({ search: { kind: 'form', url: 'https://www.sklep-gsm.pl/', inputSelector: 'input', submitSelector: '!!bad!!' } })],
+    ['bad empty selector', recipe({ empty: { selector: '!!bad!!' } })],
+    ['empty empty selector', recipe({ empty: { selector: '' } })],
+    ['bad login selector', recipe({ login: { mode: 'detected', selector: '!!bad!!', requiresLogin: false } })],
+    ['empty login selector', recipe({ login: { mode: 'detected', selector: '', requiresLogin: false } })],
+    ['unknown login mode', recipe({ login: { mode: 'magic' } as never })],
+    ['long selector', recipe({ card: 'a'.repeat(501) })],
+    ['long attr', recipe({ fields: { ...recipe().fields, url: { selector: 'a', attr: 'h'.repeat(501) } } })],
+    ['long name', recipe({ name: 'n'.repeat(81) })],
+    ['empty name', recipe({ name: '' })],
+    ['long taughtAt', recipe({ taughtAt: 't'.repeat(501) })],
+    ['priceRate above 1', recipe({ priceRate: 1.1 })],
+    ['priceRate below 0', recipe({ priceRate: -0.1 })],
+    ['priceRate NaN', recipe({ priceRate: Number.NaN })],
+    ['unknown currency', recipe({ currency: 'CHF' as never })],
+    ['unknown vat mode', recipe({ vatMode: 'gross' as never })],
+    ['missing fields', { ...recipe(), fields: undefined }],
+  ])('skips an entry with a bad %s', (_name, entry) => {
+    expect(sanitizeRecipes([entry], usable)).toEqual([]);
+  });
+
+  it('accepts a name of exactly 80 and a selector of exactly 500 characters', () => {
+    const r = recipe({ name: 'n'.repeat(80), card: 'a'.repeat(500) });
+    expect(sanitizeRecipes([r], usable)).toEqual([r]);
+  });
+  it('keeps the first of two entries with the same id', () => {
+    const second = recipe({ name: 'Drugi' });
+    expect(sanitizeRecipes([recipe(), second], usable)).toEqual([recipe()]);
+  });
+  it('drops unknown extra fields, also in nested objects', () => {
+    const dirty = {
+      ...recipe(),
+      evil: 'x',
+      search: { kind: 'url', template: 'https://www.sklep-gsm.pl/?q={query}', extra: 1 },
+      fields: { ...recipe().fields, title: { selector: '.name', onclick: 'alert(1)' } },
+      empty: { selector: '.e', x: 1 },
+      login: { mode: 'detected', selector: '.l', requiresLogin: true, y: 2 },
+    };
+    const [out] = sanitizeRecipes([dirty], usable);
+    expect(out).toBeDefined();
+    expect(out).not.toHaveProperty('evil');
+    expect(out!.search).toEqual({ kind: 'url', template: 'https://www.sklep-gsm.pl/?q={query}' });
+    expect(out!.fields.title).toEqual({ selector: '.name' });
+    expect(out!.empty).toEqual({ selector: '.e' });
+    expect(out!.login).toEqual({ mode: 'detected', selector: '.l', requiresLogin: true });
+  });
+  it('works with a real querySelector as the selector check', () => {
+    expect(sanitizeRecipes([recipe({ card: '..' })], ok)).toEqual([]);
+  });
+});
+
+const fakeAdapter = (id: string, homeUrl: string): StoreAdapter => ({
+  id,
+  name: id,
+  homeUrl,
+  loginUrl: homeUrl,
+  defaultCurrency: 'PLN',
+  defaultVatMode: 'netto',
+  requiresLogin: false,
+  selectors: { results: '.x', loggedIn: '.y' },
+  startSearch: (query) => ({ kind: 'url', url: `${homeUrl}?q=${query}` }),
+  extract: () => [],
+});
+
+describe('createStoreRegistry', () => {
+  const builtIn = [fakeAdapter('gsmok', 'https://www.gsmok.pl/')];
+  const make = (initial: StoreRecipe[] = []) => {
+    const save = vi.fn();
+    const registry = createStoreRegistry({ builtIn, load: () => initial, save });
+    return { registry, save };
+  };
+
+  it('lists built-in stores first, then the user ones', () => {
+    const { registry } = make([recipe()]);
+    expect(registry.all().map((a) => a.id)).toEqual(['gsmok', 'u-sklep-gsm-pl']);
+  });
+  it('finds a user store as a user-added adapter and its recipe', () => {
+    const { registry } = make([recipe()]);
+    expect(registry.find('u-sklep-gsm-pl')?.userAdded).toBe(true);
+    expect(registry.find('gsmok')?.userAdded).toBeUndefined();
+    expect(registry.find('nope')).toBeUndefined();
+    expect(registry.recipe('u-sklep-gsm-pl')).toEqual(recipe());
+    expect(registry.recipe('gsmok')).toBeUndefined();
+  });
+  it('upsert saves the whole list, adds the store and calls onChange', () => {
+    const { registry, save } = make();
+    const cb = vi.fn();
+    registry.onChange(cb);
+    registry.upsert(recipe());
+    expect(save).toHaveBeenCalledWith([recipe()]);
+    expect(registry.all().map((a) => a.id)).toEqual(['gsmok', 'u-sklep-gsm-pl']);
+    expect(cb).toHaveBeenCalledTimes(1);
+  });
+  it('upsert replaces the entry with the same id', () => {
+    const { registry, save } = make([recipe()]);
+    registry.upsert(recipe({ name: 'Nowa nazwa' }));
+    expect(save).toHaveBeenLastCalledWith([recipe({ name: 'Nowa nazwa' })]);
+    expect(registry.all()).toHaveLength(2);
+    expect(registry.find('u-sklep-gsm-pl')?.name).toBe('Nowa nazwa');
+  });
+  it('remove saves without the store and calls onChange', () => {
+    const other = recipe({ id: 'u-inny-pl', homeUrl: 'https://inny.pl/', loginUrl: 'https://inny.pl/l', search: { kind: 'url', template: 'https://inny.pl/?q={query}' } });
+    const { registry, save } = make([recipe(), other]);
+    const cb = vi.fn();
+    registry.onChange(cb);
+    registry.remove('u-sklep-gsm-pl');
+    expect(save).toHaveBeenCalledWith([other]);
+    expect(registry.find('u-sklep-gsm-pl')).toBeUndefined();
+    expect(cb).toHaveBeenCalledTimes(1);
+  });
+  it('hasHost covers built-in and added stores, ignoring www', () => {
+    const { registry } = make([recipe()]);
+    expect(registry.hasHost('https://www.gsmok.pl/abc')).toBe(true);
+    expect(registry.hasHost('https://gsmok.pl/abc')).toBe(true);
+    expect(registry.hasHost('https://sklep-gsm.pl/')).toBe(true);
+    expect(registry.hasHost('https://obca.pl/')).toBe(false);
+    expect(registry.hasHost('nie url')).toBe(false);
+  });
+});
