@@ -145,6 +145,34 @@ describe('createSearchSession', () => {
     ]);
   });
 
+  it('stops one store on request and emits nothing more for it, while the others finish', async () => {
+    const { session, updates } = setup(DEFAULT_SETTINGS, () => 8);
+    const id = session.search('lcd');
+    await vi.advanceTimersByTimeAsync(300);
+    session.cancel('a');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(updates.filter((u) => u.storeId === 'a').map((u) => u.status.kind)).toEqual(['searching']);
+    expect(updates.filter((u) => u.storeId === 'b').map((u) => [u.searchId, u.status.kind])).toEqual([
+      [id, 'searching'],
+      [id, 'ok'],
+    ]);
+  });
+
+  it('lets the same search run again after its only running store was stopped', async () => {
+    const { session, made } = setup(DEFAULT_SETTINGS, () => 8, [adapter('a')]);
+    const first = session.search('lcd');
+    await vi.advanceTimersByTimeAsync(300);
+    session.cancel('a');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(session.search('lcd')).toBeGreaterThan(first);
+    expect(made).toEqual(['a', 'a']);
+  });
+
+  it('ignores stopping a store that is not searching', () => {
+    const { session } = setup();
+    expect(() => session.cancel('zzz')).not.toThrow();
+  });
+
   it('hands out increasing search ids', () => {
     const { session } = setup();
     const first = session.search('a');

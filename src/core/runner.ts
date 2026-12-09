@@ -26,7 +26,13 @@ export interface RunOptions {
   parse: (html: string, url: string) => Document;
 }
 
-const UNRECOGNIZED: StoreStatus = { kind: 'error', message: 'nie rozpoznano strony' };
+const UNRECOGNIZED_MESSAGE = 'nie rozpoznano strony';
+const UNRECOGNIZED: StoreStatus = { kind: 'error', message: UNRECOGNIZED_MESSAGE };
+
+/** Whether the store's last search says its reading no longer fits the page (for a user's store: teach it again). */
+export function readingInDoubt(s: StoreStatus | undefined): boolean {
+  return (s?.kind === 'error' && s.message === UNRECOGNIZED_MESSAGE) || (s?.kind === 'ok' && s.priceDoubt === true);
+}
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {

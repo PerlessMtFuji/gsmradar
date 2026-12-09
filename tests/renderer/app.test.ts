@@ -40,6 +40,9 @@ async function start(): Promise<void> {
     openStore: vi.fn(async () => undefined),
     clearSession: vi.fn(async () => undefined),
     openLexiconFile: vi.fn(async () => undefined),
+    addStore: vi.fn(async () => undefined),
+    reteachStore: vi.fn(async () => undefined),
+    removeStore: vi.fn(async () => undefined),
   };
   (window as unknown as { api: unknown }).api = api;
   vi.resetModules();
@@ -172,5 +175,59 @@ describe('main window with a store added by the user', () => {
     expect(chips().map((c) => c.dataset['storeId'])).toEqual(['gsmok', 'u-nowa-pl', 'u-inna-pl']);
     expect(chips().map((c) => c.dataset['status'])).toEqual(['ok', 'ok', 'idle']);
     expect(rowStores().sort()).toEqual(['gsmok', 'u-nowa-pl']);
+  });
+});
+
+describe('settings panel store management', () => {
+  const own: StoreInfo = { id: 'u-nowa-pl', name: 'Nowa', userAdded: true };
+  const openSettings = () => $('#settings-toggle').click();
+
+  beforeEach(async () => {
+    initialStores = [{ id: 'gsmok', name: 'GSMOK', userAdded: false }, own];
+    await start();
+    initialStores = [{ id: 'gsmok', name: 'GSMOK', userAdded: false }];
+    openSettings();
+  });
+
+  it('adds a store from the settings panel', () => {
+    $('#settings button.add-store').click();
+    expect(api.addStore).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-teaches the clicked own store', () => {
+    $('#settings button.reteach-store[data-store-id="u-nowa-pl"]').click();
+    expect(api.reteachStore).toHaveBeenCalledWith('u-nowa-pl');
+    expect(api.removeStore).not.toHaveBeenCalled();
+  });
+
+  it('asks to remove the clicked own store', () => {
+    $('#settings button.remove-store[data-store-id="u-nowa-pl"]').click();
+    expect(api.removeStore).toHaveBeenCalledWith('u-nowa-pl');
+    expect(api.reteachStore).not.toHaveBeenCalled();
+  });
+
+  it('does not save settings when a store button is clicked', async () => {
+    $('#settings button.remove-store').click();
+    await flush();
+    expect(api.setSettings).not.toHaveBeenCalled();
+  });
+
+  it('forgets that a removed store was switched off, so later saves do not carry it', async () => {
+    $<HTMLInputElement>('#settings input[name=store][value="u-nowa-pl"]').click();
+    await flush();
+    expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ disabledStores: ['u-nowa-pl'] }));
+
+    changeStores([{ id: 'gsmok', name: 'GSMOK', userAdded: false }]);
+    const sort = $<HTMLSelectElement>('#sort');
+    sort.value = 'price-desc';
+    sort.dispatchEvent(new Event('change'));
+    await flush();
+    expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'price-desc', disabledStores: [] }));
+  });
+
+  it('redraws the open panel when the store list changes', () => {
+    changeStores([{ id: 'gsmok', name: 'GSMOK', userAdded: false }, { id: 'u-inna-pl', name: 'Inna', userAdded: true }]);
+    const ids = [...document.querySelectorAll<HTMLElement>('#settings button.remove-store')].map((b) => b.dataset['storeId']);
+    expect(ids).toEqual(['u-inna-pl']);
   });
 });

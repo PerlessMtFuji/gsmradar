@@ -16,6 +16,9 @@ const api: Api = {
   openStore: (storeId, url) => ipcRenderer.invoke(CHANNELS.openStore, storeId, url),
   clearSession: (storeId) => ipcRenderer.invoke(CHANNELS.clearSession, storeId),
   openLexiconFile: () => ipcRenderer.invoke(CHANNELS.openLexiconFile),
+  addStore: () => ipcRenderer.invoke(CHANNELS.addStore),
+  reteachStore: (storeId) => ipcRenderer.invoke(CHANNELS.reteachStore, storeId),
+  removeStore: (storeId) => ipcRenderer.invoke(CHANNELS.removeStore, storeId),
 };
 
 contextBridge.exposeInMainWorld('api', api);

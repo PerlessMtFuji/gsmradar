@@ -147,7 +147,15 @@ settingsPanel.addEventListener('change', async () => {
 });
 
 settingsPanel.addEventListener('click', (event) => {
-  if ((event.target as HTMLElement).closest('.edit-lexicon')) void window.api.openLexiconFile();
+  const target = event.target as HTMLElement;
+  if (target.closest('.edit-lexicon')) void window.api.openLexiconFile();
+  else if (target.closest('.add-store')) void window.api.addStore();
+  else {
+    const reteach = target.closest<HTMLElement>('button.reteach-store')?.dataset['storeId'];
+    const remove = target.closest<HTMLElement>('button.remove-store')?.dataset['storeId'];
+    if (reteach) void window.api.reteachStore(reteach);
+    else if (remove) void window.api.removeStore(remove);
+  }
 });
 
 function setStores(next: StoreInfo[]): void {
@@ -164,6 +172,8 @@ function storesChanged(next: StoreInfo[]): void {
     statuses.delete(storeId);
     productsByStore.delete(storeId);
   }
+  // The main process drops a removed store from the saved settings; the copy here follows.
+  settings = { ...settings, disabledStores: settings.disabledStores.filter((id) => storeNames.has(id)) };
   if (!settingsPanel.hidden) renderSettings(settingsPanel, stores, settings);
   render();
 }

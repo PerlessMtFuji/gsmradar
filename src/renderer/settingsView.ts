@@ -24,12 +24,34 @@ function input(type: string, attrs: Partial<HTMLInputElement>): HTMLInputElement
   return node;
 }
 
-export function renderSettings(container: HTMLElement, stores: Pick<StoreInfo, 'id' | 'name'>[], settings: Settings): void {
+function button(className: string, text: string, storeId?: string): HTMLButtonElement {
+  const node = document.createElement('button');
+  node.type = 'button';
+  node.className = className;
+  node.textContent = text;
+  if (storeId !== undefined) node.dataset['storeId'] = storeId;
+  return node;
+}
+
+/** One store's entry: its checkbox, and for a store the user added the marker plus re-teach and remove. */
+function storeEntry(store: StoreInfo, checked: boolean): HTMLElement {
+  const label = labelled(input('checkbox', { name: 'store', value: store.id, checked }), store.name);
+  if (!store.userAdded) return label;
+  const marker = document.createElement('span');
+  marker.className = 'own-store';
+  marker.textContent = 'własna';
+  label.append(' ', marker);
+  // The buttons stay outside the label, so clicking them never toggles the checkbox.
+  const entry = document.createElement('span');
+  entry.className = 'store-entry';
+  entry.append(label, button('reteach-store', 'Naucz od nowa', store.id), button('remove-store', 'Usuń', store.id));
+  return entry;
+}
+
+export function renderSettings(container: HTMLElement, stores: StoreInfo[], settings: Settings): void {
   const storeSet = fieldset('Przeszukiwane hurtownie');
-  for (const store of stores) {
-    const checked = !settings.disabledStores.includes(store.id);
-    storeSet.append(labelled(input('checkbox', { name: 'store', value: store.id, checked }), store.name));
-  }
+  for (const store of stores) storeSet.append(storeEntry(store, !settings.disabledStores.includes(store.id)));
+  storeSet.append(button('add-store', 'Dodaj hurtownię'));
 
   const vatSet = fieldset('Porównuj ceny');
   for (const mode of ['netto', 'brutto'] as const) {
@@ -38,10 +60,7 @@ export function renderSettings(container: HTMLElement, stores: Pick<StoreInfo, '
 
   const otherSet = fieldset('Pozostałe');
   const timeout = input('number', { name: 'timeout', min: '5', max: '60', value: String(Math.round(settings.timeoutMs / 1000)) });
-  const lexicon = document.createElement('button');
-  lexicon.type = 'button';
-  lexicon.className = 'edit-lexicon';
-  lexicon.textContent = 'Edytuj synonimy';
+  const lexicon = button('edit-lexicon', 'Edytuj synonimy');
   otherSet.append(labelled(timeout, 'Limit czasu na hurtownię (s):', true), lexicon);
 
   container.replaceChildren(storeSet, vatSet, otherSet);

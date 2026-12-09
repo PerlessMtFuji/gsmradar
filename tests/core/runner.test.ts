@@ -1,7 +1,7 @@
 import { JSDOM } from 'jsdom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SearchStart, StoreAdapter } from '../../src/core/adapter';
-import { type PageDriver, runStoreSearch, statusLabel } from '../../src/core/runner';
+import { type PageDriver, readingInDoubt, runStoreSearch, statusLabel } from '../../src/core/runner';
 import { parsePrice } from '../../src/shared/price';
 
 const adapter: StoreAdapter = {
@@ -305,6 +305,20 @@ describe('runStoreSearch for user-added stores', () => {
     void _r;
     const out = await settle(run(new FakeDriver({ hits: ['.p'], html: ten }), a));
     expect(out?.status).toEqual({ kind: 'ok', count: 10, guest: true });
+  });
+});
+
+describe('readingInDoubt', () => {
+  it('is true for an unrecognised page and for a doubtful price reading', () => {
+    expect(readingInDoubt({ kind: 'error', message: 'nie rozpoznano strony' })).toBe(true);
+    expect(readingInDoubt({ kind: 'ok', count: 3, guest: false, priceDoubt: true })).toBe(true);
+  });
+  it('is false for every other state', () => {
+    expect(readingInDoubt(undefined)).toBe(false);
+    expect(readingInDoubt({ kind: 'error', message: 'coś innego' })).toBe(false);
+    expect(readingInDoubt({ kind: 'ok', count: 3, guest: false })).toBe(false);
+    expect(readingInDoubt({ kind: 'login' })).toBe(false);
+    expect(readingInDoubt({ kind: 'timeout' })).toBe(false);
   });
 });
 

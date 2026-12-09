@@ -233,6 +233,12 @@ button.show-hidden {
   align-items: center;
 }
 
+#settings .store-entry {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
 #settings legend {
   font-weight: 600;
   padding: 0;

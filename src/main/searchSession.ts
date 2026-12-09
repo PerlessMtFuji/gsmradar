@@ -11,24 +11,34 @@ export interface SearchSessionDeps {
   emit: (u: StoreUpdate) => void;
 }
 
+export interface SearchSession {
+  search(query: string): number;
+  /** Stops the store's part of the running search (a removed store); nothing more is emitted for it. */
+  cancel(storeId: string): void;
+}
+
 /**
  * Runs searches across all stores in parallel. Starting a new search cancels the
  * one in flight, and nothing from a cancelled search is emitted afterwards.
  */
-export function createSearchSession(deps: SearchSessionDeps): { search(query: string): number } {
+export function createSearchSession(deps: SearchSessionDeps): SearchSession {
   let lastId = 0;
-  let current: AbortController | undefined;
+  /** The running search's stores, each with its own stop switch. */
+  let current = new Map<string, AbortController>();
   let currentQuery: string | undefined;
   let running = 0;
 
   return {
+    cancel(storeId) {
+      current.get(storeId)?.abort();
+    },
     search(query) {
       // Enter held down or an impatient second click must not send the shops the same request again.
       if (query === currentQuery && running > 0) return lastId;
       currentQuery = query;
       running = 0;
-      current?.abort();
-      const controller = (current = new AbortController());
+      for (const controller of current.values()) controller.abort();
+      const mine = (current = new Map());
       const searchId = ++lastId;
       const settings = deps.getSettings();
 
@@ -49,14 +59,17 @@ export function createSearchSession(deps: SearchSessionDeps): { search(query: st
           continue;
         }
         running += 1;
+        const controller = new AbortController();
+        mine.set(storeId, controller);
         void runStoreSearch(adapter, query, driver, {
           timeoutMs: settings.timeoutMs,
           signal: controller.signal,
           parse: deps.parse,
         }).then((outcome) => {
-          if (controller.signal.aborted) return;
+          // A newer search has taken over; its own count started from zero.
+          if (current !== mine) return;
           running -= 1;
-          if (outcome) deps.emit({ searchId, storeId, ...outcome });
+          if (outcome && !controller.signal.aborted) deps.emit({ searchId, storeId, ...outcome });
         });
       }
       return searchId;

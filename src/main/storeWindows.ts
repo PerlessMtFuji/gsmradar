@@ -83,6 +83,13 @@ export function openStoreWindow(a: StoreAdapter, url?: string): BrowserWindow {
   return win;
 }
 
+/** Closes the store's own window, if open (the store is being removed). */
+export function closeStoreWindow(storeId: string): void {
+  const win = windows.get(storeId);
+  windows.delete(storeId);
+  if (win && !win.isDestroyed()) win.destroy();
+}
+
 /** Turns a hidden search page into a window the user can act in (to pass a bot check). */
 export function revealSearchWindow(a: StoreAdapter, win: BrowserWindow): void {
   win.setTitle(`${a.name} — weryfikacja`);

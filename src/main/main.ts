@@ -1,8 +1,9 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { join } from 'node:path';
 import { adapters } from '../adapters';
 import { isStoreUrl } from '../core/diagnostics';
 import { createStoreRegistry, type StoreRegistry } from '../core/recipeStore';
+import { readingInDoubt } from '../core/runner';
 import { createThumbRegistry, withThumbnails } from '../core/thumbnails';
 import { CHANNELS, type StoreInfo } from '../shared/api';
 import type { Settings, StoreStatus } from '../shared/types';
@@ -11,7 +12,8 @@ import { createElectronDriver, parseHtml } from './electronDriver';
 import { createSearchSession } from './searchSession';
 import { lexiconPath, loadLexicon, loadRecipes, loadSettings, saveRecipes, saveSettings } from './settings';
 import { runSmoke } from './smoke';
-import { clearStoreSession, openStoreWindow, revealSearchWindow } from './storeWindows';
+import { clearStoreSession, closeStoreWindow, openStoreWindow, revealSearchWindow } from './storeWindows';
+import { openTeachWindow } from './teachWindow';
 import { registerThumbScheme, serveThumbnails } from './thumbnails';
 
 const storeInfos = (registry: StoreRegistry): StoreInfo[] =>
@@ -38,6 +40,7 @@ function createMainWindow(): BrowserWindow {
 
 function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry): void {
   let settings = loadSettings();
+  const teachDeps = { registry, getSettings: () => settings };
   const homeUrlOf = (storeId: string): string => registry.find(storeId)?.homeUrl ?? '';
 
   registry.onChange(() => {
@@ -95,12 +98,54 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry): void {
       if (isStoreUrl(adapter.homeUrl, url)) openStoreWindow(adapter, url);
       return;
     }
+    // A store the user added whose reading no longer fits its page goes straight to teaching it again.
+    if (registry.recipe(adapter.id) && readingInDoubt(lastStatus.get(adapter.id))) {
+      openTeachWindow(teachDeps, { kind: 'reteach', id: adapter.id });
+      return;
+    }
     const status = lastStatus.get(adapter.id)?.kind;
     const searchWindow = searchWindows.get(adapter.id);
     if (status === 'challenge' && searchWindow && !searchWindow.isDestroyed()) {
       revealSearchWindow(adapter, searchWindow);
     } else {
       openStoreWindow(adapter, status === 'login' ? adapter.loginUrl : undefined);
+    }
+  });
+
+  // Only stores the user added can be taught again or removed; built-in ones are ignored.
+  const ownStoreId = (storeId: unknown): string | undefined =>
+    typeof storeId === 'string' && registry.recipe(storeId) ? storeId : undefined;
+
+  ipcMain.handle(CHANNELS.addStore, () => openTeachWindow(teachDeps, { kind: 'new' }));
+  ipcMain.handle(CHANNELS.reteachStore, (_e, storeId: unknown) => {
+    const id = ownStoreId(storeId);
+    if (id) openTeachWindow(teachDeps, { kind: 'reteach', id });
+  });
+  ipcMain.handle(CHANNELS.removeStore, async (_e, storeId: unknown) => {
+    const id = ownStoreId(storeId);
+    const recipe = id ? registry.recipe(id) : undefined;
+    if (!id || !recipe) return;
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: 'question',
+      buttons: ['Usuń', 'Anuluj'],
+      defaultId: 1,
+      cancelId: 1,
+      message: `Usunąć hurtownię ${recipe.name}? Zostaniesz z niej wylogowany w programie.`,
+    });
+    // It may have gone while the question was open (a second click on "Usuń").
+    if (response !== 0 || !registry.recipe(id)) return;
+
+    // Nothing of a removed store stays alive or reachable: its search, its pages, its last state.
+    session.cancel(id);
+    const searchWindow = searchWindows.get(id);
+    searchWindows.delete(id);
+    if (searchWindow && !searchWindow.isDestroyed()) searchWindow.destroy();
+    closeStoreWindow(id);
+    lastStatus.delete(id);
+    registry.remove(id);
+    await clearStoreSession(id);
+    if (settings.disabledStores.includes(id)) {
+      settings = saveSettings({ ...settings, disabledStores: settings.disabledStores.filter((s) => s !== id) });
     }
   });
 }

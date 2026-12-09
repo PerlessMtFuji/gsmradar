@@ -23,6 +23,12 @@ export interface Api {
   openStore(storeId: string, url?: string): Promise<void>;
   clearSession(storeId: string): Promise<void>;
   openLexiconFile(): Promise<void>;
+  /** Opens the store wizard for a new store. */
+  addStore(): Promise<void>;
+  /** Opens the store wizard to teach a store the user added again, keeping its login. */
+  reteachStore(storeId: string): Promise<void>;
+  /** Asks for confirmation, then removes a store the user added and logs the program out of it. */
+  removeStore(storeId: string): Promise<void>;
 }
 
 export const CHANNELS = {
@@ -36,6 +42,9 @@ export const CHANNELS = {
   openStore: 'open-store',
   clearSession: 'clear-session',
   openLexiconFile: 'open-lexicon-file',
+  addStore: 'add-store',
+  reteachStore: 'reteach-store',
+  removeStore: 'remove-store',
   teachState: 'teach-state',
   teachSend: 'teach-send',
 } as const;
