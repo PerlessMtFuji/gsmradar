@@ -206,30 +206,61 @@ describe('findEmptySelector', () => {
     expect(findEmptySelector(doc, [html('<div class="list"></div>')])).toBeNull();
   });
 
+  it('does not take a widget or wrapper id with no "no results" meaning', () => {
+    const empty = html('<div id="chat-widget"><span class="popup-bubble">Hi</span></div><div class="list"></div>');
+    expect(findEmptySelector(empty, [html('<div class="list"></div>')])).toBeNull();
+  });
+
+  it('takes a page-not-found style class rather than the wrapper id on the same element', () => {
+    const empty = html('<section id="content" class="page-content page-not-found"><p>Przepraszamy</p></section>');
+    const results = html('<section id="main" class="page-content"><p>LCD</p></section>');
+    expect(findEmptySelector(empty, [results])).toBe('.page-not-found');
+  });
+
+  it('knows the Polish stem "nie znalez..." (Nie znaleźliśmy wyników)', () => {
+    const empty = html('<p class="msg">Nie znaleźliśmy wyników pasujących do zapytania</p>');
+    const results = html('<p>LCD</p>');
+    expect(findEmptySelector(empty, [results])).toBe('p.msg');
+  });
+
+  it('returns null when only a positional path would separate', () => {
+    const empty = html('<div class="wrap"><p>x</p><p>Brak wyników</p></div>');
+    const results = html('<div class="wrap"><p>a</p></div>');
+    expect(findEmptySelector(empty, [results])).toBeNull();
+  });
+
+  it('prefers a meaningful class over utility classes', () => {
+    const empty = html('<div class="search-empty"><p class="text-center">Brak wyników</p></div>');
+    const results = html('<div class="grid"><p>LCD</p></div>');
+    expect(findEmptySelector(empty, [results])).toBe('div.search-empty');
+  });
+
   describe('on saved store pages', () => {
-    const stores = [
-      { id: 'marcell', url: marcell.homeUrl },
-      { id: 'gsmok', url: 'https://gsmok.pl/search' },
-      { id: 'mobilesentrix', url: mobilesentrix.homeUrl },
-      { id: 'magboss', url: 'https://magboss.pl/search?phrase=lcd%20iphone%2013&inDesc=true' },
-      { id: 'mobileparts', url: 'https://www.mobileparts.shop/pl' },
+    const stores: Array<{ id: string; url: string; expected: string | null }> = [
+      { id: 'marcell', url: marcell.homeUrl, expected: '.page-not-found' },
+      { id: 'gsmok', url: 'https://gsmok.pl/search', expected: 'div.col-auto.font-size-13' },
+      { id: 'mobilesentrix', url: mobilesentrix.homeUrl, expected: 'p.note-msg' },
+      {
+        id: 'magboss',
+        url: 'https://magboss.pl/search?phrase=lcd%20iphone%2013&inDesc=true',
+        expected: 'p.font-medium.text-2xl > span:not([class])',
+      },
+      { id: 'mobileparts', url: 'https://www.mobileparts.shop/pl', expected: 'div.results-container > div:not([class])' },
     ];
-    const found: string[] = [];
     for (const s of stores) {
-      it(`${s.id}: null or a selector that hits only the empty page`, () => {
+      it(`${s.id}: ${s.expected ?? 'no marker'}`, () => {
         const empty = loadFixture(`tests/fixtures/${s.id}/empty.html`, s.url);
         const results = loadFixture(`tests/fixtures/${s.id}/lcd-iphone-13.html`, s.url);
         const sel = findEmptySelector(empty, [results]);
+        expect(sel).toBe(s.expected);
         if (sel !== null) {
           expect(hitsIn(empty, sel)).toBe(true);
           expect(hitsIn(results, sel)).toBe(false);
-          expect(sel.includes(':scope')).toBe(false);
-          found.push(s.id);
         }
       });
     }
-    it('finds a marker for at least 3 of the 5 stores', () => {
-      expect(found.length).toBeGreaterThanOrEqual(3);
+    it('pins a marker for at least 3 of the 5 stores', () => {
+      expect(stores.filter((s) => s.expected !== null).length).toBeGreaterThanOrEqual(3);
     });
   });
 });

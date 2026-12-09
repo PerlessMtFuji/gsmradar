@@ -217,14 +217,40 @@ function visibleTexts(doc: Document): Map<Element, string> {
   return texts;
 }
 
-const EMPTY_PHRASES = ['brak wynikow', 'nie znaleziono', 'no results', 'nothing found', 'brak produktow'];
+// "nie znalez" covers „Nie znaleziono” and „Nie znaleźliśmy wyników” alike.
+const EMPTY_PHRASES = ['brak wynikow', 'nie znalez', 'no results', 'nothing found', 'brak produktow'];
 const ANCESTOR_LEVELS = 3;
+
+/** Stems of id/class names that themselves say "no results" (compared lowercase, without `-` and `_`). */
+const EMPTY_NAME_STEMS = ['empty', 'noresult', 'noproduct', 'notfound', 'nothingfound', 'brakwynik', 'brakproduk', 'nieznalez'];
+/** Class names that only style (Bootstrap / Tailwind-like utilities) and say nothing about the content. */
+const UTILITY_CLASS =
+  /^(?:-?(?:[mp][trblxyse]?|gap|space-[xy]|w|h|min-w|min-h|max-w|max-h|top|left|right|bottom|inset|z|order|col|row|offset|g[xy]?)-|text-|font-|bg-|border|rounded|shadow|d-|flex|grid|items-|justify-|align-|self-|place-|leading-|tracking-|line-clamp|overflow|opacity-|fw-|fs-|lh-|float-|position-|sr-only|(?:visible|invisible|hidden|block|inline|inline-block|relative|absolute|fixed|sticky|static|container|clearfix|truncate|uppercase|lowercase|capitalize|italic|underline|col|row|small|lead|h[1-6])$)/i;
+
+const meaningfulName = (name: string): boolean => {
+  const n = name.toLowerCase().replace(/[-_]/g, '');
+  return EMPTY_NAME_STEMS.some((s) => n.includes(s));
+};
+
+/**
+ * How much an empty-page selector is worth: 0 a name that says "no results", 1 some non-utility name,
+ * 2 utility classes only; null for positional or name-less paths, which are never returned.
+ */
+function emptyRank(sel: string): number | null {
+  if (sel.includes(':nth-')) return null;
+  const names = [...sel.matchAll(/[#.]([\w-]+)/g)].map((m) => m[1]!);
+  if (names.length === 0) return null;
+  if (names.some(meaningfulName)) return 0;
+  if (names.some((n) => sel.includes(`#${n}`) || !UTILITY_CLASS.test(n))) return 1;
+  return 2;
+}
 
 /** Znak „nic nie znaleziono”: jest w `emptyDoc`, nie ma go w żadnym z `resultDocs`. */
 export function findEmptySelector(emptyDoc: Document, resultDocs: Document[]): string | null {
   const ok = (sel: string): boolean => separates(sel, [emptyDoc], resultDocs);
 
   // 1. The smallest elements carrying a "no results" phrase, shortest text first; then their near ancestors.
+  //    The best-ranked separating selector wins; the first one found among equals.
   const texts = visibleTexts(emptyDoc);
   const hasPhrase = (el: Element): boolean => {
     const t = texts.get(el);
@@ -233,22 +259,28 @@ export function findEmptySelector(emptyDoc: Document, resultDocs: Document[]): s
   const smallest = visibleElements(emptyDoc)
     .filter((el) => hasPhrase(el) && !Array.from(el.children).some(hasPhrase))
     .sort((a, b) => texts.get(a)!.length - texts.get(b)!.length);
+  let best: { sel: string; rank: number } | null = null;
   for (const el of smallest) {
     let cur: Element | null = el;
     for (let level = 0; cur && cur !== emptyDoc.body && level <= ANCESTOR_LEVELS; level++, cur = cur.parentElement) {
-      for (const sel of selectorsFor(cur)) if (ok(sel)) return sel;
+      for (const sel of selectorsFor(cur)) {
+        const rank = emptyRank(sel);
+        if (rank === null || (best && best.rank <= rank) || !ok(sel)) continue;
+        if (rank === 0) return sel;
+        best = { sel, rank };
+      }
     }
   }
+  if (best && best.rank <= 1) return best.sel;
 
-  // 2. Any element with a stable id or class that only the empty page has.
+  // 2. An element whose own class or id says "no results" and that only the empty page has.
+  //    Anything else unique to the empty page (widgets, banners, wrappers) is no sure sign.
   for (const el of visibleElements(emptyDoc)) {
     const id = stableId(el);
-    if (id && ok(`#${id}`)) return `#${id}`;
+    const names = [...stableClasses(el).map((c) => `.${c}`), ...(id ? [`#${id}`] : [])];
+    for (const sel of names) if (meaningfulName(sel.slice(1)) && ok(sel)) return sel;
   }
-  for (const el of visibleElements(emptyDoc)) {
-    for (const c of stableClasses(el)) if (ok(`.${c}`)) return `.${c}`;
-  }
-  return null;
+  return best?.sel ?? null;
 }
 
 const HREF_WORDS = ['logout', 'wyloguj', 'sign-out', 'signout', 'log-out', 'account/', 'konto'];
