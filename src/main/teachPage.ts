@@ -82,8 +82,15 @@ function watchScript(nonce: string | null): void {
     if (target.type !== 'text' && target.type !== 'search') return null;
     const form = target.form;
     if (form && [...form.elements].some((e) => e instanceof HTMLInputElement && e.type === 'password')) return null;
-    // A login without a <form>: a password field close by.
-    let box: Element | null = target;
+    // A login without a <form>: a password field close by. A field that looks like a search box is exempt,
+    // because shop headers often hold both side by side.
+    const attr = (n: string): string => target.getAttribute(n) ?? '';
+    const looksLikeSearch =
+      target.type === 'search' ||
+      attr('role').toLowerCase() === 'searchbox' ||
+      ['name', 'id', 'placeholder', 'aria-label'].some((n) => /search|szuk|query/i.test(attr(n))) ||
+      ['name', 'id'].some((n) => /^[qs]$/i.test(attr(n)));
+    let box: Element | null = looksLikeSearch ? null : target;
     for (let i = 0; i < 3 && box; i++) {
       box = box.parentElement;
       if (box && [...box.querySelectorAll('input')].some((e) => e.type === 'password')) return null;

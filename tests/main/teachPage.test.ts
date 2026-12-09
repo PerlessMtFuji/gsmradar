@@ -96,6 +96,51 @@ describe('watch / stopWatch', () => {
     expect(run(pageScripts.stopWatch)).toBeNull();
   });
 
+  it('records a search box that sits next to a login widget in the header', () => {
+    document.body.innerHTML =
+      '<header><div class="top">' +
+      '<form class="szukaj"><input name="q" placeholder="Szukaj produktu"><button type="submit">Szukaj</button></form>' +
+      '<div class="login"><input id="u" type="text"><input type="password"><button>Zaloguj</button></div>' +
+      '</div></header>';
+    const search = document.querySelector<HTMLInputElement>('input[name="q"]')!;
+    run(pageScripts.watch);
+    type(search, 'bateria');
+    enter(search);
+    const seen = run(pageScripts.stopWatch) as { query: string; inputSelector: string } | null;
+    expect(seen?.query).toBe('bateria');
+    expect(document.querySelector(seen!.inputSelector)).toBe(search);
+  });
+
+  it('every way a field looks like a search box exempts it from the nearby-password rule', () => {
+    const near = (field: string) => `<div><div>${field}<input type="password"></div></div>`;
+    for (const field of [
+      '<input type="search">',
+      '<input role="searchbox">',
+      '<input name="searchTerm">',
+      '<input id="szukaj-fraza">',
+      '<input placeholder="Wpisz QUERY">',
+      '<input aria-label="Search">',
+      '<input name="q">',
+      '<input id="s">',
+    ]) {
+      document.body.innerHTML = near(field);
+      const input = document.querySelector<HTMLInputElement>('input:not([type=password])')!;
+      run(pageScripts.watch);
+      type(input, 'lcd');
+      enter(input);
+      expect((run(pageScripts.stopWatch) as { query: string } | null)?.query, field).toBe('lcd');
+    }
+  });
+
+  it('still skips a search box inside a form that has a password field', () => {
+    document.body.innerHTML = '<form><input type="search" name="q"><input type="password"></form>';
+    const input = document.querySelector<HTMLInputElement>('input[name="q"]')!;
+    run(pageScripts.watch);
+    type(input, 'lcd');
+    enter(input);
+    expect(run(pageScripts.stopWatch)).toBeNull();
+  });
+
   it('ignores account fields such as e-mail', () => {
     document.body.innerHTML = '<input type="email" id="m"><input type="text" autocomplete="username" id="u">';
     run(pageScripts.watch);
