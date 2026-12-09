@@ -1,7 +1,11 @@
-// "Not available" wording is checked before "available" wording: "niedostępny" contains "dostępn".
-const OUT = /brak|niedost[eę]pn|wyprzedan|out of stock|sold out|notify|powiadom|unavailable/i;
+// Availability wording of the stores the user taught; the built-in adapters read availability their own way.
+// Negations win over positives: "niedostępny" contains "dostępn", "Nie ma na stanie" contains "na stanie".
+const OUT = /brak|nie ma\b|niedost[eę]pn|wyprzedan|out of stock|sold out|notify|powiadom|unavailable|\bnot\b\s+(?:available|in stock)/i;
 const IN = /dost[eę]pn|w magazynie|na stanie|ostatni[ea]? szt|in stock|available/i;
 const QUANTITY = /^(\d+)\s*(?:szt\.?|pcs\.?|pc\.?)?$/i;
+/** A count in labelled text: "Dostępność: 5 szt.", "Stan: 0", "Na stanie 3 pcs". */
+const COUNTED = /(\d+)\s*(?:szt|pcs|pc)\b/i;
+const LABELLED = /(?:dost[eę]pno[sś][cć]|stan|ilo[sś][cć]|na stanie|w magazynie|magazyn|stock|qty|quantity)\s*:?\s*(\d+)\b/i;
 
 /** Reads a shop's availability wording: true = in stock, false = not, null = the text does not say. */
 export function stockFromText(text: string): boolean | null {
@@ -9,7 +13,10 @@ export function stockFromText(text: string): boolean | null {
   if (!t) return null;
   const quantity = QUANTITY.exec(t);
   if (quantity) return Number(quantity[1]) > 0;
+  const count = COUNTED.exec(t) ?? LABELLED.exec(t);
+  if (count && Number(count[1]) === 0) return false;
   if (OUT.test(t)) return false;
+  if (count) return true;
   if (IN.test(t)) return true;
   return null;
 }

@@ -2,7 +2,7 @@
 // search, judging a reading run, and finding the "no results" and "logged in" markers by comparing saved pages.
 // See docs/superpowers/specs/2026-12-09-kreator-hurtowni-design.md, "Kontrole przed zapisaniem".
 // Form field values are never read here: only element text, href, class and id.
-import type { RecipeSearch } from '../shared/recipe';
+import { MAX_RECIPE_TEXT, type RecipeSearch } from '../shared/recipe';
 import { normalize } from '../shared/text';
 import type { CardRun } from './recipeAdapter';
 import { absoluteSelector, isStableClass } from './selectors';
@@ -60,18 +60,57 @@ function decodeUnits(raw: string): Unit[] {
 const BEFORE_VALUE = new Set(['/', '=', '?', '&']);
 const AFTER_VALUE = new Set(['/', '&', '#', '?', ';', '.']);
 
+/**
+ * An address short enough for a saved store: as it is, else without its query string and fragment, else the
+ * site's start page. Unparseable addresses come back unchanged (the recipe check refuses them later).
+ */
+export function shortStoreUrl(url: string): string {
+  if (url.length <= MAX_RECIPE_TEXT) return url;
+  try {
+    const u = new URL(url);
+    const path = `${u.origin}${u.pathname}`;
+    return path.length <= MAX_RECIPE_TEXT ? path : `${u.origin}/`;
+  } catch {
+    return url;
+  }
+}
+
 function formSearch(o: SearchObservation): RecipeSearch {
   return {
     kind: 'form',
-    url: o.pageUrl,
+    url: shortStoreUrl(o.pageUrl),
     inputSelector: o.inputSelector,
     ...(o.submitSelector ? { submitSelector: o.submitSelector } : {}),
   };
 }
 
 /**
+ * The template for a hit at `[start, end)` of `raw`. Too long for a saved store (tracking, return addresses):
+ * only the search parameter of the query string is kept, or, for a hit in the path, no query string at all.
+ * null when even that is too long or the hit is in the fragment.
+ */
+function templateFor(raw: string, start: number, end: number): string | null {
+  const whole = `${raw.slice(0, start)}{query}${raw.slice(end)}`;
+  if (whole.length <= MAX_RECIPE_TEXT) return whole;
+  const hash = raw.indexOf('#');
+  const stop = hash === -1 ? raw.length : hash;
+  if (end > stop) return null;
+  const q = raw.indexOf('?');
+  let short: string;
+  if (q === -1 || q > stop || start < q) {
+    short = `${raw.slice(0, start)}{query}${raw.slice(end, q === -1 || q > stop ? stop : q)}`;
+  } else {
+    const from = Math.max(raw.lastIndexOf('&', start), q) + 1;
+    const amp = raw.indexOf('&', end);
+    const to = amp === -1 || amp > stop ? stop : amp;
+    short = `${raw.slice(0, q + 1)}${raw.slice(from, start)}{query}${raw.slice(end, to)}`;
+  }
+  return short.length <= MAX_RECIPE_TEXT ? short : null;
+}
+
+/**
  * The address with `{query}` in place of the typed query, when the query sits in the result address exactly once
- * as a whole value on the same https host; otherwise "type into the field".
+ * as a whole value on the same https host; otherwise "type into the field". Either fits a saved store.
  */
 export function searchFromObservation(o: SearchObservation): RecipeSearch {
   const query = [...o.query.trim()].map((c) => c.toLowerCase());
@@ -99,7 +138,8 @@ export function searchFromObservation(o: SearchObservation): RecipeSearch {
   const before = raw.charAt(hit.start - 1);
   const after = raw.charAt(hit.end);
   if (!BEFORE_VALUE.has(before) || (after !== '' && !AFTER_VALUE.has(after))) return formSearch(o);
-  return { kind: 'url', template: `${raw.slice(0, hit.start)}{query}${raw.slice(hit.end)}` };
+  const template = templateFor(raw, hit.start, hit.end);
+  return template ? { kind: 'url', template } : formSearch(o);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

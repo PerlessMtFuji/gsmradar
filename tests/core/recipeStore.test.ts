@@ -185,6 +185,23 @@ describe('createStoreRegistry', () => {
     expect(save).toHaveBeenCalledWith([recipe()]);
     expect(registry.all().map((a) => a.id)).toEqual(['gsmok', 'u-sklep-gsm-pl']);
     expect(cb).toHaveBeenCalledTimes(1);
+    expect(cb).toHaveBeenCalledWith('u-sklep-gsm-pl');
+  });
+  it('upsert says it saved a recipe that loading would keep', () => {
+    const { registry } = make();
+    expect(registry.upsert(recipe())).toBe(true);
+  });
+  it('upsert refuses a recipe that loading would skip, and saves nothing', () => {
+    const save = vi.fn();
+    const registry = createStoreRegistry({ builtIn, load: () => [], save, isSelector: ok });
+    const cb = vi.fn();
+    registry.onChange(cb);
+    const long = recipe({ search: { kind: 'url', template: `https://www.sklep-gsm.pl/szukaj?q={query}&t=${'x'.repeat(600)}` } });
+    expect(registry.upsert(long)).toBe(false);
+    expect(registry.upsert(recipe({ card: 'div[' }))).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+    expect(cb).not.toHaveBeenCalled();
+    expect(registry.recipe('u-sklep-gsm-pl')).toBeUndefined();
   });
   it('upsert replaces the entry with the same id', () => {
     const { registry, save } = make([recipe()]);
@@ -202,6 +219,7 @@ describe('createStoreRegistry', () => {
     expect(save).toHaveBeenCalledWith([other]);
     expect(registry.find('u-sklep-gsm-pl')).toBeUndefined();
     expect(cb).toHaveBeenCalledTimes(1);
+    expect(cb).toHaveBeenCalledWith('u-sklep-gsm-pl');
   });
   it('hasHost covers built-in and added stores, ignoring www', () => {
     const { registry } = make([recipe()]);

@@ -10,6 +10,7 @@ import { initialTeachState, type TeachState } from '../core/teachFlow';
 import { CHANNELS, panelEvent } from '../shared/api';
 import type { Settings } from '../shared/types';
 import { createElectronDriver, parseHtml, prepareStoreSession, storePartition } from './electronDriver';
+import { isSelector } from './settings';
 import { clearStoreSession, saveForDiagnostics } from './storeWindows';
 import { createTeachPage, waitForCard } from './teachPage';
 import { teachTargetOf, type TeachMode, wizardIsFor } from './teachTarget';
@@ -186,9 +187,10 @@ export function openTeachWindow(
     snapshot: () => page().snapshot(),
     watchSearch: () => page().watchSearch(),
     stopWatch: () => page().stopWatch(),
-    search: (start, card, timeoutMs) => page().search(start, card, timeoutMs),
+    search: (start, card, timeoutMs, opts) => page().search(start, card, timeoutMs, opts),
     highlight: async (mark) => (store ? store.page.highlight(mark) : undefined),
     pick: () => page().pick(),
+    stopPick: async () => (store ? store.page.stopPick() : undefined),
   };
   if (recipe) openStore(recipe.id);
 
@@ -204,12 +206,11 @@ export function openTeachWindow(
       page: lazyPage,
       guestSearch: (start, card) => guestSearch(store?.id ?? 'teach', start, card),
       parse: parseHtml,
+      isSelector,
       // A store removed while being taught again stays removed.
       registry: {
         hasHost: (url) => deps.registry.hasHost(url),
-        upsert: (r) => {
-          if (!abandoned) deps.registry.upsert(r);
-        },
+        upsert: (r) => !abandoned && deps.registry.upsert(r),
       },
       preferVat: deps.getSettings().compareVat,
       now: () => new Date(),

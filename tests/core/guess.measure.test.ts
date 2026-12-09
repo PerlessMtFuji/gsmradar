@@ -4,7 +4,7 @@
 // where the adapter's own elements are (what a user would click) and where a card's second labelled price is.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { JSDOM } from 'jsdom';
+import { JSDOM, VirtualConsole } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 import { ccsonline } from '../../src/adapters/ccsonline';
 import { gsmok } from '../../src/adapters/gsmok';
@@ -377,10 +377,11 @@ describe.skipIf(!DIAG_DIR || !existsSync(DIAG_DIR))('guesser measurement on full
       if (!c0) continue;
       const path = join(DIAG_DIR!, file);
       const html = readFileSync(path, 'utf8');
-      const probe = new JSDOM(html, { url: c0.adapter.homeUrl }).window.document;
+      // A silent console: the saved pages hold prices and account data, and only ✓/✗ and counts may be printed.
+      const probe = new JSDOM(html, { url: c0.adapter.homeUrl, virtualConsole: new VirtualConsole() }).window.document;
       const url = addressOf(probe, c0.adapter);
       const query = queryOf(probe) ?? c0.query;
-      const doc = new JSDOM(html, { url }).window.document;
+      const doc = new JSDOM(html, { url, virtualConsole: new VirtualConsole() }).window.document;
       const count = c0.adapter.extract(doc, url).length;
       const store = `${c0.name} #${rows.filter((r) => r.store.startsWith(c0.name)).length + 1}`;
       if (count === 0) {

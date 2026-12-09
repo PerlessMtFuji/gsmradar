@@ -8,6 +8,8 @@ import {
   MSG_NOT_HTTPS,
   MSG_OTHER_PART,
   MSG_PICK_AGAIN,
+  MSG_PICK_PRICE,
+  MSG_PICK_PRICE_TOO,
   MSG_POPULAR_PHRASE,
   normalizeAddress,
   teachReduce,
@@ -615,6 +617,34 @@ describe('teachReduce — missed clicks', () => {
     const r = teachReduce(s, { type: 'pick-missed', target: 'price' });
     expect(r.state).toMatchObject({ step: 'pick', pickTarget: 'price', busy: true });
     expect(r.effects).toEqual([{ do: 'pick', target: 'price' }]);
+  });
+
+  it('a switch to the price says the list is known, asks for the price and costs no round', () => {
+    const s = drive(atConfirm1(), { type: 'no' }, { type: 'fix', target: 'cards' }, { type: 'read', reading: null }).state;
+    const r = teachReduce(s, { type: 'pick-missed', target: 'price' });
+    expect(r.state.rounds).toBe(s.rounds);
+    expect(r.state.message).toBe(MSG_PICK_PRICE);
+    expect(r.state.message).not.toBe(MSG_PICK_AGAIN);
+  });
+
+  it('a switch never fails the wizard, even with the rounds used up', () => {
+    let s = drive(atConfirm1(), { type: 'no' }, { type: 'fix', target: 'cards' }, { type: 'read', reading: null }).state;
+    s = drive(s, { type: 'pick-missed' }, { type: 'pick-missed' }).state;
+    expect(s.rounds).toBe(3);
+    const r = teachReduce(s, { type: 'pick-missed', target: 'price' });
+    expect(r.state).toMatchObject({ step: 'pick', pickTarget: 'price', rounds: 3, message: MSG_PICK_PRICE });
+  });
+
+  it('a switch from a pointed name keeps the name and asks for the price', () => {
+    const s = drive(atConfirm1(), { type: 'no' }, { type: 'fix', target: 'title' }, { type: 'read', reading: null }).state;
+    const r = teachReduce(s, { type: 'pick-missed', target: 'price' });
+    expect(r.state).toMatchObject({ pickTarget: 'price', rounds: s.rounds, message: MSG_PICK_PRICE_TOO });
+  });
+
+  it('naming the same target is a plain miss', () => {
+    const s = atPick();
+    const r = teachReduce(s, { type: 'pick-missed', target: 'price' });
+    expect(r.state).toMatchObject({ rounds: 2, message: MSG_PICK_AGAIN });
   });
 
   it('fails on the fourth counted round', () => {

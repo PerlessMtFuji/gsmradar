@@ -1,5 +1,8 @@
 import type { Currency, VatMode } from './types';
 
+/** The longest text (address, selector, ...) a saved recipe may hold; longer entries are skipped when loading. */
+export const MAX_RECIPE_TEXT = 500;
+
 /** Where to read one value on a card. `selector: ''` is the card itself; no `attr` means the element's text. */
 export interface FieldRead { selector: string; attr?: string }
 export interface ImageRead { selector: string; from: 'img' | 'background' }

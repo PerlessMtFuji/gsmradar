@@ -13,9 +13,12 @@ import {
   searchFromObservation,
   type SearchObservation,
 } from '../../src/core/teachChecks';
+import { MAX_RECIPE_TEXT } from '../../src/shared/recipe';
 import type { Product } from '../../src/shared/types';
 import { loadFixture } from '../adapters/contract';
 
+/** Saved store pages are large: parsing and comparing them can take seconds under the full parallel run. */
+const SLOW = 20_000;
 const html = (body: string): Document => new JSDOM(`<!DOCTYPE html><html><body>${body}</body></html>`).window.document;
 
 describe('searchFromObservation', () => {
@@ -90,6 +93,42 @@ describe('searchFromObservation', () => {
     expect(searchFromObservation(obs('lcd', 'https://other.pl/szukaj?s=lcd'))).toEqual(form);
     expect(searchFromObservation(obs('lcd', 'http://x.pl/szukaj?s=lcd'))).toEqual(form);
     expect(searchFromObservation(obs('lcd', 'not a url'))).toEqual(form);
+  });
+
+  describe('long addresses fit a saved store', () => {
+    const tracking = `utm_source=${'x'.repeat(300)}&returnUrl=${'%2F'.repeat(100)}`;
+
+    it('keeps only the search parameter of an over-long query string', () => {
+      const s = searchFromObservation(obs('lcd iphone', `https://x.pl/szukaj?${tracking}&q=lcd+iphone&sid=${'a'.repeat(200)}#top`));
+      expect(s).toEqual({ kind: 'url', template: 'https://x.pl/szukaj?q={query}' });
+    });
+
+    it('drops the query string when the phrase sits in the path', () => {
+      const s = searchFromObservation(obs('lcd iphone', `https://x.pl/search/lcd%20iphone?${tracking}`));
+      expect(s).toEqual({ kind: 'url', template: 'https://x.pl/search/{query}' });
+    });
+
+    it('falls back to the field when even the shortened address is too long', () => {
+      const s = searchFromObservation(obs('lcd iphone', `https://x.pl/${'p/'.repeat(260)}szukaj?q=lcd+iphone&${tracking}`));
+      expect(s.kind).toBe('form');
+    });
+
+    it('shortens a long start page of the field search to its path', () => {
+      const o = { ...obs('lcd', 'https://x.pl/szukaj?id=42'), pageUrl: `https://x.pl/sklep?${tracking}` };
+      expect(searchFromObservation(o)).toMatchObject({ kind: 'form', url: 'https://x.pl/sklep' });
+    });
+
+    it('never returns an address longer than a saved store may hold', () => {
+      for (const resultUrl of [
+        `https://x.pl/szukaj?${tracking}&q=lcd+iphone`,
+        `https://x.pl/search/lcd%20iphone?${tracking}`,
+        `https://x.pl/${'p/'.repeat(260)}?q=lcd+iphone`,
+      ]) {
+        const o = { ...obs('lcd iphone', resultUrl), pageUrl: `https://x.pl/${'k/'.repeat(300)}` };
+        const s = searchFromObservation(o);
+        expect((s.kind === 'url' ? s.template : s.url).length).toBeLessThanOrEqual(MAX_RECIPE_TEXT);
+      }
+    });
   });
 
   it('a template round-trips through encodeURIComponent like adapterFromRecipe does', () => {
@@ -257,7 +296,7 @@ describe('findEmptySelector', () => {
           expect(hitsIn(empty, sel)).toBe(true);
           expect(hitsIn(results, sel)).toBe(false);
         }
-      });
+      }, SLOW);
     }
     it('pins a marker for at least 3 of the 5 stores', () => {
       expect(stores.filter((s) => s.expected !== null).length).toBeGreaterThanOrEqual(3);
@@ -290,7 +329,7 @@ describe('findLoggedInSelector', () => {
       expect(hitsIn(logged, sel!)).toBe(true);
       expect(hitsIn(guest, sel!)).toBe(false);
       expect(sel!.includes(':scope')).toBe(false);
-    });
+    }, SLOW);
   }
 
   it('prefers an href marker over the element path', () => {
@@ -304,7 +343,7 @@ describe('findLoggedInSelector', () => {
     const a = loadFixture('tests/fixtures/ccsonline/logged-in-results.html', url);
     const b = loadFixture('tests/fixtures/ccsonline/logged-in-results.html', url);
     expect(findLoggedInSelector([a], b)).toBeNull();
-  });
+  }, SLOW);
 
   it('needs the marker on every logged-in page', () => {
     const a = html('<nav><a href="/logout">Wyloguj</a></nav>');

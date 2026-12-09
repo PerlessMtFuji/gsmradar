@@ -240,6 +240,32 @@ describe('highlight and snapshot', () => {
     expect(() => run(pageScripts.highlight('nonsense'))).not.toThrow();
   });
 
+  it('stopping the pick lets clicks through again, stamps nothing and says so', () => {
+    document.body.innerHTML = page;
+    run(pageScripts.pick);
+    expect(run(pageScripts.pollPick)).toBe('waiting');
+    run(pageScripts.stopPick);
+    expect(run(pageScripts.pollPick)).toBe('stopped');
+    expect(document.querySelector('[data-wc-overlay]')).toBeNull();
+    const price = document.querySelector<HTMLElement>('.price')!;
+    let reached = false;
+    price.addEventListener('click', () => (reached = true));
+    price.click();
+    expect(reached).toBe(true);
+    expect(document.querySelector('[data-wc-pick]')).toBeNull();
+    expect(run(pageScripts.pollPick)).toBe('stopped');
+  });
+
+  it('stopping when no pick runs changes nothing', () => {
+    document.body.innerHTML = page;
+    expect(() => run(pageScripts.stopPick)).not.toThrow();
+    run(pageScripts.pick);
+    document.querySelector<HTMLElement>('.price')!.click();
+    run(pageScripts.stopPick);
+    // A pick already made stays made.
+    expect(run(pageScripts.pollPick)).toBe('picked');
+  });
+
   it('the snapshot keeps the pick stamp', () => {
     document.body.innerHTML = page;
     run(pageScripts.pick);
@@ -256,6 +282,13 @@ describe('main process side', () => {
     for (const bad of [null, 'x', { ...ok, query: '' }, { ...ok, query: 'x'.repeat(201) }, { ...ok, inputSelector: 5 }, { ...ok, submitSelector: {} }]) {
       expect(cleanObservation(bad)).toBeNull();
     }
+  });
+
+  it('shortens a long start page to what a saved store may hold', () => {
+    const ok = { query: 'lcd', pageUrl: `https://sklep.pl/start?utm=${'x'.repeat(900)}`, inputSelector: 'input[name="q"]' };
+    expect(cleanObservation(ok)).toEqual({ ...ok, pageUrl: 'https://sklep.pl/start' });
+    expect(cleanObservation({ ...ok, pageUrl: `not an address ${'x'.repeat(600)}` })).toBeNull();
+    expect(cleanObservation({ ...ok, pageUrl: 'x'.repeat(5000) })).toBeNull();
   });
 
   it('waits for cards, says a verification first, and gives up at the deadline', async () => {

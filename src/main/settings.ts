@@ -35,7 +35,7 @@ export function saveSettings(s: Settings): Settings {
 
 const probe = new JSDOM('').window.document;
 /** A selector is usable when `querySelector` accepts it. */
-function isSelector(s: string): boolean {
+export function isSelector(s: string): boolean {
   try {
     probe.querySelector(s);
     return true;

@@ -11,7 +11,7 @@ import { runCapture } from './capture';
 import { createElectronDriver, parseHtml } from './electronDriver';
 import { removeStore } from './removeStore';
 import { createSearchSession } from './searchSession';
-import { lexiconPath, loadLexicon, loadRecipes, loadSettings, saveRecipes, saveSettings } from './settings';
+import { isSelector, lexiconPath, loadLexicon, loadRecipes, loadSettings, saveRecipes, saveSettings } from './settings';
 import { runSmoke } from './smoke';
 import { clearStoreSession, closeStoreWindow, openStoreWindow, revealSearchWindow } from './storeWindows';
 import { closeTeachWindowFor, openTeachWindow } from './teachWindow';
@@ -44,13 +44,16 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry): void {
   const teachDeps = { registry, getSettings: () => settings };
   const homeUrlOf = (storeId: string): string => registry.find(storeId)?.homeUrl ?? '';
 
-  registry.onChange(() => {
-    if (!mainWindow.isDestroyed()) mainWindow.webContents.send(CHANNELS.storesChanged, storeInfos(registry));
-  });
-
   // The newest search page per store. It outlives its search only when a bot check stopped it.
   const searchWindows = new Map<string, BrowserWindow>();
   const lastStatus = new Map<string, StoreStatus>();
+
+  registry.onChange((id) => {
+    // A store taught again (or removed): its last search said nothing about the new reading, so a click on
+    // its chip must not open the wizard again.
+    lastStatus.delete(id);
+    if (!mainWindow.isDestroyed()) mainWindow.webContents.send(CHANNELS.storesChanged, storeInfos(registry));
+  });
 
   // Image addresses never reach the renderer; it gets tokens served through the store's session.
   const thumbs = createThumbRegistry();
@@ -193,7 +196,7 @@ async function main(): Promise<void> {
   const registry =
     smokeAt !== -1
       ? createStoreRegistry({ builtIn: adapters, load: () => [], save: () => {} })
-      : createStoreRegistry({ builtIn: adapters, load: loadRecipes, save: saveRecipes });
+      : createStoreRegistry({ builtIn: adapters, load: loadRecipes, save: saveRecipes, isSelector });
 
   const mainWindow = createMainWindow();
   registerIpc(mainWindow, registry);

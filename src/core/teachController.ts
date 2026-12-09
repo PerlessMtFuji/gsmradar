@@ -5,7 +5,7 @@
 import { CHALLENGE_SELECTORS, type SearchStart } from './adapter';
 import { type CardGuess, cardFromPicks, fieldFromPick, guessCards } from './guess';
 import { type CardRun, adapterFromRecipe } from './recipeAdapter';
-import { type StoreRegistry, recipeIdForHost } from './recipeStore';
+import { type StoreRegistry, recipeIdForHost, sanitizeRecipes } from './recipeStore';
 import {
   NONSENSE_QUERY,
   type RunProblem,
@@ -40,22 +40,33 @@ import type { RecipeFields, RecipeLogin, RecipeSearch, StoreRecipe } from '../sh
 import type { Currency, VatMode } from '../shared/types';
 
 export interface TeachPage {
-  load(url: string): Promise<{ ok: boolean; title: string }>;
+  /** `url`: the address the page ended up on, after any redirect. */
+  load(url: string): Promise<{ ok: boolean; title: string; url?: string }>;
   snapshot(): Promise<{ html: string; url: string }>;
   /** Zaczyna nasłuch szukania; `stop()` oddaje to, co zaobserwowano (albo null). */
   watchSearch(): Promise<void>;
   stopWatch(): Promise<Omit<SearchObservation, 'resultUrl'> | null>;
-  /** Wykonuje wyszukanie jak przy zwykłym szukaniu i czeka na `card` (albo upływ czasu). */
-  search(start: SearchStart, card: string, timeoutMs: number): Promise<'results' | 'nothing' | 'challenge'>;
+  /**
+   * Wykonuje wyszukanie jak przy zwykłym szukaniu i czeka na `card` (albo upływ czasu). With `settleMs` no card
+   * is expected: it answers once the page has loaded and `settleMs` passed (a verification is still noticed).
+   */
+  search(start: SearchStart, card: string, timeoutMs: number, opts?: { settleMs: number }): Promise<'results' | 'nothing' | 'challenge'>;
   /** Zaznacza pierwszą kartę i podane pola; null zdejmuje zaznaczenie. */
   highlight(mark: { card: string; fields: string[] } | null): Promise<void>;
-  /** Czeka na kliknięcie użytkownika; wskazany element dostaje atrybut `data-wc-pick="1"`. false = przerwane. */
-  pick(): Promise<boolean>;
+  /**
+   * Czeka na kliknięcie użytkownika; wskazany element dostaje atrybut `data-wc-pick="1"`. false = przerwane
+   * (Esc); 'superseded' = a later pick or `stopPick` took over, or the page was replaced: no click happened.
+   */
+  pick(): Promise<boolean | 'superseded'>;
+  /** Ends a pick that is still waiting, so the page works as usual again; its `pick()` answers 'superseded'. */
+  stopPick(): Promise<void>;
 }
 
 export interface TeachTiming {
   /** How long `page.search` may wait for the cards. */
   searchTimeoutMs: number;
+  /** How long the nonsense search of the empty-results check looks at the loaded page. */
+  emptySettleMs: number;
   /** How often the page is looked at while the store asks for verification. */
   challengePollMs: number;
   /** How long to wait for the user to pass a verification before giving up on that search. */
@@ -67,6 +78,8 @@ export interface TeachDeps {
   page: TeachPage;                                           // widok hurtowni
   guestSearch: (start: SearchStart, card: string) => Promise<{ html: string; url: string } | null>;  // null = weryfikacja/błąd
   parse: (html: string, url: string) => Document;
+  /** Whether a selector can be used at all; the same check that loading stores.json makes. */
+  isSelector: (s: string) => boolean;
   registry: Pick<StoreRegistry, 'hasHost' | 'upsert'>;
   preferVat: 'netto' | 'brutto';
   now: () => Date;
@@ -78,6 +91,7 @@ export interface TeachDeps {
 
 export const DEFAULT_TEACH_TIMING: TeachTiming = {
   searchTimeoutMs: 20_000,
+  emptySettleMs: 3_000,
   challengePollMs: 2_000,
   challengeTimeoutMs: 5 * 60_000,
   wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -93,6 +107,8 @@ export const NOTE_NO_AVAILABILITY = 'Dostępności nie widać na liście — bę
 const MIN_CARDS = { 1: 3, 2: 1 } as const;
 const GUEST_MIN_PRICE_RATE = 0.8;
 const MAX_NAME = 80;
+/** How often a pick the page dropped on its own (page replaced) is started again before it counts as a miss. */
+const MAX_PICK_RESTARTS = 5;
 const PRICE_DEFAULTS = { currency: 'PLN', vatMode: 'nieznane' } as const;
 
 type Mode = { kind: 'new' } | { kind: 'reteach'; recipe: StoreRecipe };
@@ -122,6 +138,8 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
   const trials: { 1?: Trial; 2?: Trial } = {};
   let proposals = new Map<FixTarget, Patch[]>();
   let checks: CheckResult | null = null;
+  /** Counts picks started and picks left: a pick answering under an older number is no longer asked for. */
+  let pickGen = 0;
 
   const finished = (): boolean => state.step === 'done';
   const minCards = (run: 1 | 2): number => MIN_CARDS[run];
@@ -188,20 +206,36 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
 
   // --- effects -------------------------------------------------------------------------------------------
 
-  async function onLoad(url: string): Promise<void> {
-    if (deps.registry.hasHost(url)) return send({ type: 'loaded', ok: true, alreadyKnown: true });
-    let title = '';
+  /** Loads `url`; the https start page of where it ended up and the page title, or null. */
+  async function loadHome(url: string): Promise<{ home: string; title: string } | null> {
     try {
       const r = await page.load(url);
-      if (!r.ok) return send({ type: 'loaded', ok: false });
-      title = r.title.trim();
+      if (!r.ok) return null;
+      const final = new URL(r.url ?? url);
+      if (final.protocol !== 'https:') return null;
+      return { home: `https://${final.host}/`, title: r.title.trim() };
     } catch {
-      return send({ type: 'loaded', ok: false });
+      return null;
     }
-    homeUrl = url;
-    storeId = recipeIdForHost(url);
-    startUrl = loginUrl = url;
-    await send({ type: 'loaded', ok: true, name: (title || hostName(url)).slice(0, MAX_NAME) });
+  }
+
+  async function onLoad(url: string): Promise<void> {
+    if (deps.registry.hasHost(url)) return send({ type: 'loaded', ok: true, alreadyKnown: true });
+    let loaded = await loadHome(url);
+    if (!loaded) return send({ type: 'loaded', ok: false });
+    if (recipeIdForHost(loaded.home) !== recipeIdForHost(url)) {
+      // The store lives at another address (sklep.pl → sklep.com.pl): its cards link there, so learn it there.
+      if (deps.registry.hasHost(loaded.home)) return send({ type: 'loaded', ok: true, alreadyKnown: true });
+      // Opened again at that address, so the page (and the user's login) belongs to that store.
+      const target = loaded.home;
+      loaded = await loadHome(target);
+      if (!loaded || recipeIdForHost(loaded.home) !== recipeIdForHost(target)) return send({ type: 'loaded', ok: false });
+    }
+    const { home, title } = loaded;
+    homeUrl = home;
+    storeId = recipeIdForHost(home);
+    startUrl = loginUrl = home;
+    await send({ type: 'loaded', ok: true, name: (title || hostName(home)).slice(0, MAX_NAME) });
   }
 
   async function onWatchSearch(): Promise<void> {
@@ -294,24 +328,46 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     await answerRead(null, null);
   }
 
-  async function pickOnce(): Promise<{ trial: Trial; picked: Element[] } | null> {
-    let ok = false;
-    try {
-      ok = await page.pick();
-    } catch {
-      ok = false;
+  /** The wizard is still waiting for the pick numbered `gen`, at `target`. */
+  function stillPicking(gen: number, target: FixTarget): boolean {
+    return gen === pickGen && state.step === 'pick' && state.pickTarget === target;
+  }
+
+  /**
+   * One click on the page, or null for a miss. Throws StalePick once the wizard no longer waits for this pick
+   * (the user moved on, a newer pick started, the wizard ended): its answer, even a late click, is dropped.
+   * A pick the page dropped on its own (page replaced) is started again: no click happened, so no miss.
+   */
+  async function pickOnce(gen: number, target: FixTarget): Promise<{ trial: Trial; picked: Element[] } | null> {
+    for (let restarts = 0; ; restarts++) {
+      let answer: boolean | 'superseded';
+      try {
+        answer = await page.pick();
+      } catch {
+        answer = 'superseded';
+      }
+      if (!stillPicking(gen, target)) throw new StalePick();
+      if (answer === 'superseded' && restarts < MAX_PICK_RESTARTS) continue;
+      if (answer !== true) return null;
+      const shot = await snapshot();
+      if (!stillPicking(gen, target)) throw new StalePick();
+      if (!shot) return null;
+      return { trial: shot, picked: [...shot.doc.querySelectorAll('[data-wc-pick="1"]')] };
     }
-    if (!ok || finished()) return null;
-    const shot = await snapshot();
-    if (!shot) return null;
-    return { trial: shot, picked: [...shot.doc.querySelectorAll('[data-wc-pick="1"]')] };
   }
 
   /** A click that gives nothing usable is a missed click: the flow counts a round and asks to point again. */
   async function onPick(target: FixTarget): Promise<void> {
+    const gen = ++pickGen;
     const run = state.run;
-    const next = target === 'cards' ? await pickCards(run) : await pickField(target);
-    if (finished()) return;
+    let next: { draft: Draft; trial: Trial } | null;
+    try {
+      next = target === 'cards' ? await pickCards(run, gen) : await pickField(target, gen);
+    } catch (e) {
+      if (e instanceof StalePick) return;
+      throw e;
+    }
+    if (!stillPicking(gen, target)) return;
     if (!next) return send({ type: 'pick-missed' });
     const result = read(next.draft, next.trial);
     // A pointed reading must pass the run checks, or saving would be refused later anyway.
@@ -332,9 +388,10 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     trials[run] = next.trial;
   }
 
-  async function pickField(target: FixTarget): Promise<{ draft: Draft; trial: Trial } | null> {
+  async function pickField(target: FixTarget, gen: number): Promise<{ draft: Draft; trial: Trial } | null> {
     if (!draft || target === 'wrong-results') return null;
-    const shot = await pickOnce();
+    const shot = await pickOnce(gen, target);
+    if (!draft) return null;
     const el = shot?.picked[0];
     if (!shot || !el) return null;
     const field = fieldFromPick(shot.trial.doc, draft.card, el);
@@ -348,12 +405,12 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
   }
 
   /** The user points at the first product's name, then the second's: the card comes from the two. */
-  async function pickCards(run: 1 | 2): Promise<{ draft: Draft; trial: Trial } | null> {
-    const one = await pickOnce();
+  async function pickCards(run: 1 | 2, gen: number): Promise<{ draft: Draft; trial: Trial } | null> {
+    const one = await pickOnce(gen, 'cards');
     const firstEl = one?.picked[0];
     if (!one || !firstEl) return null;
     const firstPath = pathOf(firstEl);
-    const two = await pickOnce();
+    const two = await pickOnce(gen, 'cards');
     if (!two) return null;
     const { doc, url } = two.trial;
     const second = two.picked.find((el) => pathOf(el).join('/') !== firstPath.join('/'));
@@ -393,10 +450,10 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
   }
 
   /** `page.search`, waiting out a verification the user solves on the page; always ends with challenge off. */
-  async function searchOutcome(start: SearchStart, card: string): Promise<'results' | 'nothing'> {
+  async function searchOutcome(start: SearchStart, card: string, opts?: { settleMs: number }): Promise<'results' | 'nothing'> {
     const attempt = async (): Promise<'results' | 'nothing' | 'challenge'> => {
       try {
-        return await page.search(start, card, timing.searchTimeoutMs);
+        return await page.search(start, card, timing.searchTimeoutMs, opts);
       } catch {
         return 'nothing';
       }
@@ -439,6 +496,12 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     const run1 = read(d, t1);
     const run2 = read(d, t2);
     checks = { empty, login, priceRate: Math.min(priceRate(run1), priceRate(run2)) };
+    // Never offer saving a store that the next start would skip (an address or a selector too long, ...).
+    const recipe = recipeToSave();
+    if (!recipe || sanitizeRecipes([recipe], deps.isSelector).length !== 1) {
+      checks = null;
+      return send({ type: 'checked', notes: [], failed: true });
+    }
     const notes = [
       ...('unsure' in empty ? [NOTE_NO_EMPTY_MARKER] : []),
       ...(login.mode === 'unknown' ? [NOTE_NO_LOGIN_MARKER] : []),
@@ -452,7 +515,8 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
   async function emptyCheck(d: Draft, resultDocs: Document[]): Promise<StoreRecipe['empty']> {
     const start = startFor(NONSENSE_QUERY);
     if (!start) return { unsure: true };
-    await searchOutcome(start, d.card);
+    // No card will come: waiting the full search time for one would only hold the step up.
+    await searchOutcome(start, d.card, { settleMs: timing.emptySettleMs });
     if (finished()) return { unsure: true };
     const shot = await snapshot();
     const selector = shot ? findEmptySelector(shot.doc, resultDocs) : null;
@@ -477,20 +541,25 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     return selector ? { mode: 'detected', selector, requiresLogin } : { mode: 'unknown' };
   }
 
+  /** The recipe as saving would write it now; null before everything is known. */
+  function recipeToSave(): StoreRecipe | null {
+    if (!draft || !search || !checks || !storeId) return null;
+    const name = (state.name ?? '').slice(0, MAX_NAME) || hostName(homeUrl);
+    return buildRecipe({
+      id: storeId, name, homeUrl, loginUrl, taughtAt: deps.now().toISOString(),
+      currency, vatMode, search, draft, checks,
+    });
+  }
+
   async function onSave(): Promise<void> {
     await quietly(() => page.highlight(null));
-    if (!draft || !search || !checks || !storeId) {
-      // Nothing to save (cannot happen through the flow): at least let the caller clean up.
+    const recipe = recipeToSave();
+    // Nothing to save, or a recipe the registry refused (neither can happen through the flow, the checks
+    // refuse such a store first): at least let the caller clean up.
+    if (!recipe || !deps.registry.upsert(recipe)) {
       deps.onDiscard(storeId, reteach !== null);
       return;
     }
-    const name = (state.name ?? '').slice(0, MAX_NAME) || hostName(homeUrl);
-    deps.registry.upsert(
-      buildRecipe({
-        id: storeId, name, homeUrl, loginUrl, taughtAt: deps.now().toISOString(),
-        currency, vatMode, search, draft, checks,
-      }),
-    );
     saved = true;
   }
 
@@ -549,6 +618,12 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     const { state: next, effects } = teachReduce(state, e);
     state = next;
     if (next !== before) deps.onState(next);
+    if (before.step === 'pick' && (next.step !== 'pick' || next.pickTarget !== before.pickTarget)) {
+      // The wizard left this pick (availability said to be missing, cancelled, another target): a click on the
+      // page must no longer count, and the page should take clicks as usual again.
+      pickGen++;
+      await quietly(() => page.stopPick());
+    }
     if (before.step === 'login' && next.step === 'search') await rememberLoginPage();
     for (const effect of effects) {
       try {
@@ -587,6 +662,9 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     },
   };
 }
+
+/** A pick the wizard no longer waits for. */
+class StalePick extends Error {}
 
 function hasCard(doc: Document, card: string): boolean {
   try {

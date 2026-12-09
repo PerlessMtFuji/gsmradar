@@ -7,7 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { CHALLENGE_SELECTORS, type SearchStart } from '../core/adapter';
 import type { PageDriver } from '../core/runner';
 import type { TeachPage } from '../core/teachController';
-import type { SearchObservation } from '../core/teachChecks';
+import { type SearchObservation, shortStoreUrl } from '../core/teachChecks';
+import { MAX_RECIPE_TEXT } from '../shared/recipe';
 import { createPageDriver } from './electronDriver';
 
 /** Our isolated world in the store page; any fixed number other than 0 (the page) and Electron's own 999. */
@@ -16,8 +17,9 @@ const POLL_MS = 200;
 /** Pause between the first card appearing and reading the page, as in the runner. */
 const SETTLE_MS = 600;
 const MAX_QUERY = 200;
-const MAX_PAGE_URL = 2000;
-const MAX_SELECTOR = 500;
+/** Longer start pages are not even looked at; shorter ones are cut down to what a saved store may hold. */
+const MAX_RAW_PAGE_URL = 4000;
+const MAX_SELECTOR = MAX_RECIPE_TEXT;
 
 type Observation = Omit<SearchObservation, 'resultUrl'>;
 
@@ -26,7 +28,7 @@ interface TeachWorld {
   watchStop?: () => void;
   observed?: Observation;
   observedAt?: number;
-  pick?: 'waiting' | 'picked' | 'cancelled';
+  pick?: 'waiting' | 'picked' | 'cancelled' | 'stopped';
   pickStop?: () => void;
   markStop?: () => void;
 }
@@ -295,6 +297,14 @@ function pickScript(): void {
   t.pickStop = stop;
 }
 
+/** Ends a pick that is still waiting: the page works as usual again and the pick reads 'stopped'. */
+function stopPickScript(): void {
+  const t = (window as unknown as { __wcTeach?: TeachWorld }).__wcTeach;
+  if (!t || t.pick !== 'waiting') return;
+  t.pickStop?.();
+  t.pick = 'stopped';
+}
+
 function pollPickScript(): string {
   return (window as unknown as { __wcTeach?: TeachWorld }).__wcTeach?.pick ?? 'none';
 }
@@ -319,6 +329,7 @@ export const pageScripts = {
   peekWatch: call(peekWatchScript),
   highlight: (mark: unknown): string => call(highlightScript, JSON.stringify(mark ?? null)),
   pick: call(pickScript),
+  stopPick: call(stopPickScript),
   pollPick: call(pollPickScript),
   snapshot: call(snapshotScript),
 };
@@ -328,9 +339,12 @@ export const pageScripts = {
 /** An observation from the page, kept only when it has the expected shape and sizes. */
 export function cleanObservation(raw: unknown): Observation | null {
   if (typeof raw !== 'object' || raw === null) return null;
-  const { query, pageUrl, inputSelector, submitSelector } = raw as Record<string, unknown>;
+  const { query, pageUrl: rawPageUrl, inputSelector, submitSelector } = raw as Record<string, unknown>;
   if (typeof query !== 'string' || query.trim() === '' || query.length > MAX_QUERY) return null;
-  if (typeof pageUrl !== 'string' || pageUrl.length > MAX_PAGE_URL) return null;
+  if (typeof rawPageUrl !== 'string' || rawPageUrl.length > MAX_RAW_PAGE_URL) return null;
+  // Tracking and return addresses make start pages long; a saved store holds the page itself.
+  const pageUrl = shortStoreUrl(rawPageUrl);
+  if (pageUrl.length > MAX_RECIPE_TEXT) return null;
   if (typeof inputSelector !== 'string' || inputSelector === '' || inputSelector.length > MAX_SELECTOR) return null;
   if (submitSelector !== undefined && (typeof submitSelector !== 'string' || submitSelector.length > MAX_SELECTOR)) return null;
   return { query, pageUrl, inputSelector, ...(submitSelector ? { submitSelector } : {}) };
@@ -407,8 +421,9 @@ export function createTeachPage(wc: Electron.WebContents): TeachPage {
       }
       if (wc.isDestroyed()) return { ok: false, title: '' };
       const title = wc.getTitle();
-      // Without a <title> Chromium reports the address; that is no name.
-      return { ok: true, title: title === wc.getURL() || /^https?:\/\//i.test(title) ? '' : title };
+      // Without a <title> Chromium reports the address; that is no name. The address is where the store
+      // ended up, after any redirect.
+      return { ok: true, title: title === wc.getURL() || /^https?:\/\//i.test(title) ? '' : title, url: wc.getURL() };
     },
 
     async snapshot() {
@@ -443,10 +458,15 @@ export function createTeachPage(wc: Electron.WebContents): TeachPage {
       return last ?? kept;
     },
 
-    async search(start: SearchStart, card: string, timeoutMs: number) {
+    async search(start: SearchStart, card: string, timeoutMs: number, opts?: { settleMs: number }) {
       const deadline = Date.now() + timeoutMs;
       await driver.start(start);
-      return waitForCard(driver, card, deadline);
+      if (!opts) return waitForCard(driver, card, deadline);
+      // No cards are expected (the empty-results check): once the page has loaded, a short look for a
+      // verification (or cards after all) is enough. A submitted field search starts its navigation first.
+      await sleep(POLL_MS);
+      while (Date.now() < deadline && !(await driver.loaded())) await sleep(POLL_MS);
+      return waitForCard(driver, card, Math.min(deadline, Date.now() + opts.settleMs));
     },
 
     async highlight(mark) {
@@ -458,15 +478,23 @@ export function createTeachPage(wc: Electron.WebContents): TeachPage {
       const token = ++pickToken;
       if (wc.isDestroyed()) return false;
       await inWorld(pageScripts.pick);
-      // A later pick takes over; a replaced page loses the pick.
+      // A later pick or a stop takes over, and a replaced page loses the pick: 'superseded', which is no
+      // missed click. Esc is one (false).
       while (token === pickToken && !wc.isDestroyed()) {
         await sleep(POLL_MS);
         if (token !== pickToken || wc.isDestroyed()) break;
         const state = await inWorld(pageScripts.pollPick).catch(() => 'none');
         if (state === 'picked') return true;
-        if (state !== 'waiting') return false;
+        if (state === 'cancelled') return false;
+        if (state !== 'waiting') return 'superseded';
       }
-      return false;
+      return wc.isDestroyed() ? false : 'superseded';
+    },
+
+    async stopPick() {
+      pickToken++;
+      if (wc.isDestroyed()) return;
+      await inWorld(pageScripts.stopPick);
     },
   };
 }

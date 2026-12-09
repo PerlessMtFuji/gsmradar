@@ -1,10 +1,10 @@
-import type { FieldRead, ImageRead, RecipeFields, RecipeLogin, RecipeSearch, StoreRecipe } from '../shared/recipe';
+import { type FieldRead, type ImageRead, MAX_RECIPE_TEXT, type RecipeFields, type RecipeLogin, type RecipeSearch, type StoreRecipe } from '../shared/recipe';
 import type { Currency, VatMode } from '../shared/types';
 import type { StoreAdapter } from './adapter';
 import { isStoreUrl } from './diagnostics';
 import { adapterFromRecipe } from './recipeAdapter';
 
-const MAX_TEXT = 500;
+const MAX_TEXT = MAX_RECIPE_TEXT;
 const MAX_NAME = 80;
 const CURRENCIES: readonly string[] = ['PLN', 'EUR', 'USD', 'GBP'] satisfies Currency[];
 const VAT_MODES: readonly string[] = ['netto', 'brutto', 'nieznane'] satisfies VatMode[];
@@ -161,22 +161,27 @@ export interface StoreRegistry {
   recipe(id: string): StoreRecipe | undefined;
   /** Whether a store with this address (ignoring `www.`) is already known, built-in ones included. */
   hasHost(url: string): boolean;
-  upsert(r: StoreRecipe): void;
+  /** Adds or replaces a store; false (nothing saved) for a recipe the next start would skip when loading. */
+  upsert(r: StoreRecipe): boolean;
   remove(id: string): void;
-  onChange(cb: () => void): void;
+  /** Called with the id of the store that was added, replaced or removed. */
+  onChange(cb: (id: string) => void): void;
 }
 
 export function createStoreRegistry(deps: {
   builtIn: StoreAdapter[];
   load: () => StoreRecipe[];
   save: (r: StoreRecipe[]) => void;
+  /** As for `sanitizeRecipes` when loading; without it only selectors go unchecked. */
+  isSelector?: (s: string) => boolean;
 }): StoreRegistry {
   let recipes = deps.load();
-  const listeners: Array<() => void> = [];
-  const commit = (next: StoreRecipe[]): void => {
+  const isSelector = deps.isSelector ?? (() => true);
+  const listeners: Array<(id: string) => void> = [];
+  const commit = (next: StoreRecipe[], id: string): void => {
     recipes = next;
     deps.save(recipes);
-    for (const cb of listeners) cb();
+    for (const cb of listeners) cb(id);
   };
   const all = (): StoreAdapter[] => [...deps.builtIn, ...recipes.map(adapterFromRecipe)];
   const host = (url: string): string | null => {
@@ -195,8 +200,14 @@ export function createStoreRegistry(deps: {
       const h = host(url);
       return h !== null && all().some((a) => host(a.homeUrl) === h);
     },
-    upsert: (r) => commit(recipes.some((o) => o.id === r.id) ? recipes.map((o) => (o.id === r.id ? r : o)) : [...recipes, r]),
-    remove: (id) => commit(recipes.filter((r) => r.id !== id)),
+    upsert: (r) => {
+      // Saving what loading would drop loses the store on the next start, and the save after that
+      // removes it from disk too.
+      if (sanitizeRecipes([r], isSelector).length !== 1) return false;
+      commit(recipes.some((o) => o.id === r.id) ? recipes.map((o) => (o.id === r.id ? r : o)) : [...recipes, r], r.id);
+      return true;
+    },
+    remove: (id) => commit(recipes.filter((r) => r.id !== id), id),
     onChange: (cb) => {
       listeners.push(cb);
     },
