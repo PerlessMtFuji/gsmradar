@@ -20,6 +20,7 @@ export interface CardGuess {
 export interface GuessOptions { minCards?: number; preferVat: 'netto' | 'brutto' }
 
 const MIN_SHARE = 0.9; // a field selector must hit this share of cards; at most 10% of matches may be non-cards
+const MIN_AMOUNT_SHARE = 0.5; // a price selector must read an amount on at least this share of cards
 const DEFAULT_MIN_CARDS = 3;
 const MAX_GUESSES = 5;
 const WORTH_SHARE = 0.1; // groups scoring below this share of the best one are not proposed
@@ -185,6 +186,10 @@ interface Group {
   members: Element[];
   /** Members with a store link that has text. */
   cards: Element[];
+  /** Address of each card's main link. */
+  targets: Map<Element, string>;
+  /** Most cards are bare text links (no price, no picture, at most one child element). */
+  bare: boolean;
   priceRate: number;
   score: number;
 }
@@ -196,15 +201,21 @@ function coverage(text: string, words: string[]): number {
   return share(count(words, (w) => have.has(w)), words.length);
 }
 
-/** Text of the member's store link with the longest text; null when it has none. */
-function mainLinkText(page: Page, member: Element): string | null {
-  let best: string | null = null;
+/** The member's store link with the longest text: that text and its address; null when it has none. */
+function mainLink(page: Page, member: Element): { text: string; url: string } | null {
+  let best: { text: string; url: string } | null = null;
   for (const a of [member, ...Array.from(member.querySelectorAll('a[href]'))]) {
-    if (!page.links.has(a)) continue;
-    const t = textOf(page, a);
-    if (t && (best === null || t.length > best.length)) best = t;
+    const url = page.links.get(a);
+    if (url === undefined) continue;
+    const text = textOf(page, a);
+    if (text && (best === null || text.length > best.text.length)) best = { text, url };
   }
   return best;
+}
+
+/** A link and nothing more, as a card's name or "details" link is; a whole-card link holds more. */
+function isBareLink(page: Page, el: Element): boolean {
+  return page.links.has(el) && !page.holdsPrice.has(el) && el.children.length < 2 && !el.querySelector('img, [style*="background"]');
 }
 
 function placeWeight(el: Element, root: Element | null): number {
@@ -214,9 +225,12 @@ function placeWeight(el: Element, root: Element | null): number {
 
 function scoreGroup(members: Element[], page: Page, words: string[], root: Element | null, minCards: number): Group | null {
   const titles = new Map<Element, string>();
+  const targets = new Map<Element, string>();
   for (const m of members) {
-    const t = page.holdsLink.has(m) ? mainLinkText(page, m) : null;
-    if (t) titles.set(m, t);
+    const link = page.holdsLink.has(m) ? mainLink(page, m) : null;
+    if (!link) continue;
+    titles.set(m, link.text);
+    targets.set(m, link.url);
   }
   let cards = members.filter((m) => titles.has(m));
   if (cards.length < minCards) return null;
@@ -233,34 +247,49 @@ function scoreGroup(members: Element[], page: Page, words: string[], root: Eleme
   const place = cards.reduce((s, c) => s + placeWeight(c, root), 0) / cards.length;
   // The query's words weigh most: a carousel of priced "news" can sit next to results whose prices are hidden.
   const score = Math.log2(1 + cards.length) * (0.5 + 0.5 * priceRate) * (0.1 + queryRate) * place;
-  return { members, cards, priceRate, score };
+  const bare = count(cards, (c) => isBareLink(page, c)) * 2 > cards.length;
+  return { members, cards, targets, bare, priceRate, score };
+}
+
+/** Every outer card holding several inner ones holds ones leading to different addresses (as a grid row does). */
+function distinctTargets(inner: Group, byOuter: Map<Element, Element[]>): boolean {
+  const several = [...byOuter.values()].filter((list) => list.length > 1);
+  const distinct = count(several, (list) => new Set(list.map((c) => inner.targets.get(c))).size === list.length);
+  return share(distinct, several.length) >= MIN_SHARE;
 }
 
 /**
- * Groups nested in groups: a part of each card (its name heading, its price box) is dropped in favour of the
- * card; a container holding several cards each (a grid row) is dropped in favour of the cards.
+ * Groups nested in groups. A container holding several cards each (a grid row) is dropped in favour of the
+ * cards — only when those inner "cards" are card-like: not bare text links, leading to different addresses,
+ * priced at least about as often. Otherwise the inner group is a part of each card (its name heading, its
+ * price box, its "details" link) and is dropped in favour of the card when nearly every card holds it.
  */
 function pruneNested(groups: Group[]): Group[] {
   const owner = new Map<Element, Group>();
   for (const g of groups) for (const c of g.cards) owner.set(c, g);
   const dropped = new Set<Group>();
   for (const inner of groups) {
-    const per = new Map<Group, Map<Element, number>>();
+    const per = new Map<Group, Map<Element, Element[]>>();
     for (const c of inner.cards) {
       for (let a = c.parentElement; a; a = a.parentElement) {
         const outer = owner.get(a);
         if (!outer || outer === inner) continue;
-        const counts = per.get(outer) ?? new Map<Element, number>();
-        counts.set(a, (counts.get(a) ?? 0) + 1);
-        per.set(outer, counts);
+        const byOuter = per.get(outer) ?? new Map<Element, Element[]>();
+        const list = byOuter.get(a);
+        if (list) list.push(c);
+        else byOuter.set(a, [c]);
+        per.set(outer, byOuter);
       }
     }
-    for (const [outer, counts] of per) {
-      const values = [...counts.values()];
-      const inside = values.reduce((s, v) => s + v, 0);
-      const onePerCard = Math.max(...values) === 1;
-      if (onePerCard && inside >= MIN_SHARE * inner.cards.length && counts.size >= MIN_SHARE * outer.cards.length) dropped.add(inner);
-      else if (inside / counts.size >= 1.5 && inner.priceRate >= outer.priceRate - 0.1) dropped.add(outer);
+    for (const [outer, byOuter] of per) {
+      const inside = [...byOuter.values()].reduce((s, list) => s + list.length, 0);
+      const row =
+        inside / byOuter.size >= 1.5 &&
+        !inner.bare &&
+        inner.priceRate >= outer.priceRate - 0.1 &&
+        distinctTargets(inner, byOuter);
+      if (row) dropped.add(outer);
+      else if (inside >= MIN_SHARE * inner.cards.length && byOuter.size >= MIN_SHARE * outer.cards.length) dropped.add(inner);
     }
   }
   return groups.filter((g) => !dropped.has(g));
@@ -404,7 +433,7 @@ function priceCandidates(cards: Element[], titles: Element[], page: Page, prefer
     if (share(count(texts, Boolean), cards.length) < MIN_SHARE) continue;
     const amounts = texts.map((t) => parsePrice(t, PRICE_DEFAULTS).amount);
     const amountRate = share(count(amounts, (a) => a !== null), cards.length);
-    if (amountRate < 0.5) continue;
+    if (amountRate < MIN_AMOUNT_SHARE) continue;
     const struck = picks.some((p) => p?.closest(STRUCK));
     const option: PriceOption = { read: { selector }, vat: majorityLabel(texts), struck, amountRate, votes: v };
     const key = `${amounts.join('|')}${struck ? '~' : ''}`;
@@ -529,6 +558,9 @@ export function cardFromPicks(doc: Document, first: Element, second: Element): s
   if (nameSel === null) return null;
 
   const { groups, keyOf } = structure(Array.from(doc.querySelectorAll('*')));
+  // A card names one product: an element holding several names in that place is a whole list.
+  const namesIn = (card: Element, name: Element) => count(groups.get(keyOf.get(name)!) ?? [], (e) => card.contains(e));
+  if (namesIn(cardA, first) > 1 || namesIn(cardB, second) > 1) return null;
   const siblings = groups.get(keyOf.get(cardA)!) ?? [];
   const cards = siblings.filter((c) => clean(pick(c, nameSel)?.textContent) !== '');
   if (cards.length < DEFAULT_MIN_CARDS) return null;

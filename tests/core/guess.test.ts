@@ -70,6 +70,38 @@ describe('guessCards', () => {
     );
   });
 
+  describe('cards holding a second text link', () => {
+    const twoLinks = (price: string, moreHref: (i: number) => string) =>
+      page(
+        `<main>${repeat(
+          5,
+          (i) =>
+            `<div class="product"><a class="name" href="/p/${i}">Bateria iPhone ${i}</a><a class="more" href="${moreHref(i)}">Szczegóły</a>${price}</div>`,
+        )}</main>`,
+      );
+    const bareLinkGuesses = (doc: Document, gs: CardGuess[]) =>
+      gs.filter((g) => [...doc.querySelectorAll(g.card)].every((c) => c.tagName === 'A'));
+
+    it.each([
+      ['the same address', (i: number) => `/p/${i}`],
+      ['another address', (i: number) => `/p/${i}/opinie`],
+    ])('keeps the cards when no price is shown and the second link leads to %s', (_n, moreHref) => {
+      const doc = twoLinks('', moreHref);
+      const gs = guessCards(doc, PAGE, QUERY, brutto);
+      expect(gs[0]).toBeDefined();
+      expect([...doc.querySelectorAll(gs[0]!.card)]).toEqual([...doc.querySelectorAll('div.product')]);
+      expect(readCards(doc, PAGE, reader(gs[0]!)).products.map((p) => p.title)).toEqual(ONE_TO_FIVE.map((i) => `Bateria iPhone ${i}`));
+      expect(bareLinkGuesses(doc, gs)).toEqual([]);
+    });
+
+    it('does not offer the links inside priced cards as cards of their own', () => {
+      const doc = twoLinks('<span class="price">99,00 zł</span>', (i) => `/p/${i}`);
+      const gs = guessCards(doc, PAGE, QUERY, brutto);
+      expect([...doc.querySelectorAll(gs[0]!.card)]).toEqual([...doc.querySelectorAll('div.product')]);
+      expect(bareLinkGuesses(doc, gs)).toEqual([]);
+    });
+  });
+
   describe('price order', () => {
     const vatShop = page(
       `<main>${repeat(5, (i) =>
@@ -192,5 +224,12 @@ describe('cardFromPicks', () => {
   it('refuses two names from different lists', () => {
     const tileName = doc.querySelector('.tile h3 a')!;
     expect(cardFromPicks(doc, names()[0]!, tileName)).toBeNull();
+  });
+
+  it('refuses two names from different lists even when the lists look alike', () => {
+    const lists = page(['list', 'recommended', 'bestsellers'].map((cls) => `<div class="${cls}">${repeat(4, (i) => card(i))}</div>`).join(''));
+    const a = lists.querySelector('.list h2 a')!;
+    const b = lists.querySelector('.recommended h2 a')!;
+    expect(cardFromPicks(lists, a, b)).toBeNull();
   });
 });
