@@ -294,7 +294,7 @@ describe('teachReduce — corrections', () => {
     expect(r.state.reading).toEqual(R3);
     expect(r.state.busy).toBe(false);
     r = teachReduce(r.state, { type: 'no' });
-    expect(r.state.rounds).toBe(2);
+    expect(r.state.rounds).toBe(1); // rejecting an automatic proposal is free
     r = teachReduce(r.state, { type: 'fix', target: 'price' });
     r = teachReduce(r.state, { type: 'read', reading: null });
     expect(r.state.step).toBe('pick');
@@ -408,11 +408,16 @@ describe('teachReduce — second run', () => {
   });
 });
 
+/** Rejects the current reading, runs out of proposals and points at the title: one counted round. */
+const PICK_ROUND: TeachEvent[] = [
+  { type: 'no' }, { type: 'fix', target: 'title' }, { type: 'read', reading: null }, { type: 'read', reading: R1 },
+];
+
 describe('teachReduce — failing', () => {
   it('fails on the fourth round of corrections and offers saving the page', () => {
     let s = atConfirm1();
     for (let i = 0; i < 3; i++) {
-      s = drive(s, { type: 'no' }, { type: 'fix', target: 'title' }, { type: 'read', reading: R1 }).state;
+      s = drive(s, ...PICK_ROUND).state;
       expect(s.step).toBe('confirm');
     }
     expect(s.rounds).toBe(3);
@@ -423,6 +428,33 @@ describe('teachReduce — failing', () => {
     const r = teachReduce(failed, { type: 'save-diagnostics' });
     expect(r.effects).toEqual([{ do: 'save-diagnostics' }]);
     expect(r.state).toEqual(failed);
+  });
+
+  it('does not fail when three automatic proposals in a row are rejected, and asks to point', () => {
+    let s = drive(atConfirm1(), { type: 'no' }).state;
+    expect(s.rounds).toBe(1);
+    for (let i = 0; i < 3; i++) {
+      s = drive(s, { type: 'fix', target: 'price' }, { type: 'read', reading: R3 }, { type: 'no' }).state;
+      expect(s.step).toBe('whats-wrong');
+      expect(s.rounds).toBe(1);
+    }
+    const r = drive(s, { type: 'fix', target: 'price' }, { type: 'read', reading: null });
+    expect(r.state.step).toBe('pick');
+    expect(r.effects).toEqual([{ do: 'next-proposal', target: 'price' }, { do: 'pick', target: 'price' }]);
+  });
+
+  it('counts rejecting a reading the user pointed at', () => {
+    const s = drive(
+      atConfirm1(),
+      { type: 'no' }, { type: 'fix', target: 'price' }, { type: 'read', reading: null }, { type: 'read', reading: R3 },
+    ).state;
+    expect(s.step).toBe('confirm');
+    expect(s.rounds).toBe(1);
+    expect(teachReduce(s, { type: 'no' }).state.rounds).toBe(2);
+  });
+
+  it('counts rejecting a second-run reading', () => {
+    expect(teachReduce(atConfirm2(), { type: 'no' }).state.rounds).toBe(1);
   });
 });
 
@@ -439,7 +471,7 @@ describe('teachReduce — cancel and close', () => {
     ['phrase2', () => drive(atConfirm1(), { type: 'yes' }, { type: 'vat', mode: 'brutto' }).state],
     ['checking', () => drive(atConfirm2(), { type: 'yes' }).state],
     ['summary', () => drive(atConfirm2(), { type: 'yes' }, { type: 'checked', notes: [] }).state],
-    ['failed', () => drive(atConfirm1(), ...Array.from({ length: 4 }, () => [{ type: 'no' }, { type: 'fix', target: 'title' }, { type: 'read', reading: R1 }] as TeachEvent[]).flat()).state],
+    ['failed', () => drive(atConfirm1(), ...PICK_ROUND, ...PICK_ROUND, ...PICK_ROUND, { type: 'no' }).state],
     ['challenge', () => drive(atConfirm1(), { type: 'challenge', on: true }).state],
   ];
 

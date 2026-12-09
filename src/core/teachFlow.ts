@@ -19,6 +19,7 @@ export interface TeachState {
   phrase?: string;                      // the second trial's phrase, once given
   recheck?: boolean;                    // a fix was made during run 2: both trials must be confirmed again
   reading?: Reading;
+  proposal?: boolean;                   // the reading shown is an automatic next-proposal: rejecting it is free
   pickTarget?: FixTarget;
   ask?: { amountText: string; labelled: 'netto' | 'brutto' | null; needCurrency: boolean };
   loginAnswer?: 'logged-in' | 'none';   // 'none' -> the controller skips the login check
@@ -118,6 +119,8 @@ function stepNumber(s: TeachState, previous: number): number {
 function to(s: TeachState, patch: Partial<TeachState>, effects: TeachEffect[] = []): Result {
   const next: TeachState = { ...s, message: undefined, ...patch };
   if (next.message === undefined) delete next.message;
+  // A new or cleared reading is not an automatic proposal unless the patch says so.
+  if ('reading' in patch && !patch.proposal) delete next.proposal;
   next.stepNo = stepNumber(next, s.stepNo);
   return { state: next, effects };
 }
@@ -174,7 +177,8 @@ export function teachReduce(s: TeachState, e: TeachEvent): Result {
       return onYes(s);
     case 'no': {
       if (s.step !== 'confirm') return ignore(s);
-      const rounds = s.rounds + 1;
+      // Rejecting an automatic proposal is free: the wizard fails only after pointing by click fails too.
+      const rounds = s.proposal ? s.rounds : s.rounds + 1;
       if (rounds > MAX_ROUNDS) return to(s, { step: 'failed', rounds, message: MSG_FAILED });
       return to(s, { step: 'whats-wrong', rounds });
     }
@@ -276,7 +280,7 @@ function onRead(s: TeachState, e: Extract<TeachEvent, { type: 'read' }>): Result
       // The answer to next-proposal: another proposal, or none left and the user points instead.
       const target = s.pickTarget ?? 'cards';
       if (!e.reading) return to(s, { step: 'pick', ask }, [{ do: 'pick', target }]);
-      return to(s, { step: 'confirm', busy: false, ask, reading: e.reading });
+      return to(s, { step: 'confirm', busy: false, ask, reading: e.reading, proposal: true });
     }
     case 'pick': {
       if (!e.reading) return to(s, { step: 'failed', busy: false, message: MSG_FAILED });
