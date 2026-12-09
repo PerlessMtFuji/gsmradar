@@ -70,6 +70,19 @@ describe('guessCards', () => {
     );
   });
 
+  it.each([
+    ['display: none', 'style="display: none"'],
+    ['the hidden attribute', 'hidden'],
+  ])('prefers the shown cards to a copy of them hidden with %s, even when the copy names them in full', (_n, hide) => {
+    // The same products drawn twice: a visible grid with shortened names, a hidden list with full names.
+    const doc = page(
+      `<main><div class="grid">${repeat(5, (i) => `<div class="tile"><a href="/p/${i}">Bateria...</a><span class="price">${100 + i},00 zł</span></div>`)}</div>` +
+        `<div class="list" ${hide}>${repeat(5, (i) => `<div class="row"><a href="/p/${i}">Bateria iPhone ${10 + i}</a><span class="price">${100 + i},00 zł</span></div>`)}</div></main>`,
+    );
+    const [g] = guessCards(doc, PAGE, QUERY, brutto);
+    expect([...doc.querySelectorAll(g!.card)].every((c) => c.matches('.tile'))).toBe(true);
+  });
+
   describe('cards holding a second text link', () => {
     const twoLinks = (price: string, moreHref: (i: number) => string) =>
       page(
@@ -122,6 +135,29 @@ describe('guessCards', () => {
       const [g] = guessCards(vatShop, PAGE, QUERY, { preferVat: 'netto' });
       expect(g!.prices.map((p) => p.vat)).toEqual(['netto', 'brutto']);
       expect(amounts(g!, 0)).toEqual([101, 102, 103, 104, 105]);
+    });
+
+    it('reads a VAT label standing right after the price as an element of its own', () => {
+      const doc = page(
+        `<main>${repeat(5, (i) =>
+          card(
+            i,
+            `<div class="box"><span class="net">${100 + i},00 zł</span><span class="tag">netto</span>` +
+              `<span class="gross">${123 + i},00 zł</span><span class="tag">brutto</span></div>`,
+          ),
+        )}</main>`,
+      );
+      const [g] = guessCards(doc, PAGE, QUERY, brutto);
+      expect(g!.prices.map((p) => p.vat)).toEqual(['brutto', 'netto']);
+      expect(readCards(doc, PAGE, reader(g!)).products.map((p) => p.price.amount)).toEqual([124, 125, 126, 127, 128]);
+    });
+
+    it('takes no label from a neighbour that is itself a price', () => {
+      const doc = page(
+        `<main>${repeat(5, (i) => card(i, `<div class="box"><span class="a">${100 + i},00 zł</span><span class="b">${123 + i},00 zł brutto</span></div>`))}</main>`,
+      );
+      const [g] = guessCards(doc, PAGE, QUERY, brutto);
+      expect(g!.prices.map((p) => p.vat)).toEqual(['brutto', null]);
     });
 
     it('puts a struck-through old price last', () => {

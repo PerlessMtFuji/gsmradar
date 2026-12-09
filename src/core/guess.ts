@@ -27,6 +27,8 @@ const WORTH_SHARE = 0.1; // groups scoring below this share of the best one are 
 const SHORT_TEXT = 200; // longer element texts are not kept (nothing we look for is that long)
 const PRICE_TEXT_MAX = 60;
 const STOCK_TEXT_MAX = 40;
+const HIDDEN_DISCOUNT = 0.9; // a group the page hides entirely keeps a tenth of its score
+const LABEL_TEXT_MAX = 20; // a VAT label standing on its own ("brutto", "Ex. VAT")
 const PRICE_HINT = /zł|pln|€|eur|\$|usd|£|gbp|\d[.,]\d{2}(?!\d)/i;
 const STATE_CLASS = /^(first|last|odd|even|alt|active|selected|current|hover|focus|open|is-.+|has-.+)$/i;
 const SILENT = /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/;
@@ -70,6 +72,21 @@ interface Page {
   holdsLink: Set<Element>;
   /** Same tag under the same chain of ancestors (tag + lasting classes) = same group key. */
   groups: Map<string, Element[]>;
+  /** Elements the page itself hides (`hidden`, inline `display: none` / `visibility: hidden`), with their contents. */
+  hidden: Set<Element>;
+}
+
+const HIDING_STYLE = /(^|;)\s*(display\s*:\s*none|visibility\s*:\s*hidden)\s*(!important\s*)?(;|$)/i;
+
+/** Document order: a parent is decided before its children. */
+function hiddenElements(all: Element[]): Set<Element> {
+  const hidden = new Set<Element>();
+  for (const el of all) {
+    if ((el.parentElement && hidden.has(el.parentElement)) || el.hasAttribute('hidden') || HIDING_STYLE.test(el.getAttribute('style') ?? '')) {
+      hidden.add(el);
+    }
+  }
+  return hidden;
 }
 
 const textOf = (page: Page, el: Element): string => {
@@ -160,7 +177,7 @@ function readPage(doc: Document, pageUrl: string): Page {
   for (const a of links.keys()) {
     for (let e: Element | null = a; e && !holdsLink.has(e); e = e.parentElement) holdsLink.add(e);
   }
-  return { pageUrl, text, textLen, priceLike, holdsPrice, links, holdsLink, groups: structure(all).groups };
+  return { pageUrl, text, textLen, priceLike, holdsPrice, links, holdsLink, groups: structure(all).groups, hidden: hiddenElements(all) };
 }
 
 /** `<main>`, or else the block holding most of the page's text (descending while one child holds ≥ 60%). */
@@ -245,8 +262,10 @@ function scoreGroup(members: Element[], page: Page, words: string[], root: Eleme
   const priceRate = share(count(cards, (c) => page.holdsPrice.has(c)), cards.length);
   const queryRate = cards.reduce((s, c) => s + coverage(titles.get(c)!, words), 0) / cards.length;
   const place = cards.reduce((s, c) => s + placeWeight(c, root), 0) / cards.length;
+  // A copy the page keeps hidden (another view of the same list) is not what the user sees.
+  const shown = 1 - HIDDEN_DISCOUNT * share(count(cards, (c) => page.hidden.has(c)), cards.length);
   // The query's words weigh most: a carousel of priced "news" can sit next to results whose prices are hidden.
-  const score = Math.log2(1 + cards.length) * (0.5 + 0.5 * priceRate) * (0.1 + queryRate) * place;
+  const score = Math.log2(1 + cards.length) * (0.5 + 0.5 * priceRate) * (0.1 + queryRate) * place * shown;
   const bare = count(cards, (c) => isBareLink(page, c)) * 2 > cards.length;
   return { members, cards, targets, bare, priceRate, score };
 }
@@ -392,10 +411,21 @@ function imageField(cards: Element[], pageUrl: string): ImageRead | undefined {
 
 interface PriceOption extends PriceCandidate { struck: boolean; amountRate: number; votes: number }
 
-function majorityLabel(texts: string[]): 'netto' | 'brutto' | null {
-  const said = texts.filter(Boolean);
+/**
+ * The price's VAT label: in its own text, or else in the element right after it when that one is a bare
+ * label ("<span>246,00 zł</span><span>brutto</span>"). Never taken from a neighbour holding a number.
+ */
+function vatOf(el: Element): 'netto' | 'brutto' | null {
+  const own = labelledVat(clean(el.textContent));
+  if (own) return own;
+  const next = clean(el.nextElementSibling?.textContent);
+  return next.length <= LABEL_TEXT_MAX && !/\d/.test(next) ? labelledVat(next) : null;
+}
+
+function majorityLabel(picks: (Element | null)[]): 'netto' | 'brutto' | null {
+  const said = picks.filter((p): p is Element => p !== null && clean(p.textContent) !== '');
   for (const vat of ['netto', 'brutto'] as const) {
-    if (count(said, (t) => labelledVat(t) === vat) * 2 > said.length) return vat;
+    if (count(said, (p) => vatOf(p) === vat) * 2 > said.length) return vat;
   }
   return null;
 }
@@ -435,7 +465,7 @@ function priceCandidates(cards: Element[], titles: Element[], page: Page, prefer
     const amountRate = share(count(amounts, (a) => a !== null), cards.length);
     if (amountRate < MIN_AMOUNT_SHARE) continue;
     const struck = picks.some((p) => p?.closest(STRUCK));
-    const option: PriceOption = { read: { selector }, vat: majorityLabel(texts), struck, amountRate, votes: v };
+    const option: PriceOption = { read: { selector }, vat: majorityLabel(picks), struck, amountRate, votes: v };
     const key = `${amounts.join('|')}${struck ? '~' : ''}`;
     const held = byAmounts.get(key);
     if (!held || order(option, held) < 0) byAmounts.set(key, option);
