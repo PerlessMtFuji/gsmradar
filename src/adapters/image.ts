@@ -12,8 +12,11 @@ function absolute(raw: string | null | undefined, pageUrl: string): string | und
   }
 }
 
-/** Smallest candidate of at least 128w; the largest one when all are smaller. */
+/** Smallest candidate of at least 128w; the largest one when all are smaller; a lone bare address as is. */
 function fromSrcset(srcset: string): string | undefined {
+  const lone = srcset.trim();
+  if (lone && !/[\s,]/.test(lone)) return lone; // GSMOK: <source srcset="…webp"> without a width
+
   const candidates = srcset
     .split(/,\s+/)
     .map((part) => part.trim().split(/\s+/))

@@ -90,9 +90,20 @@ export async function runStoreSearch(
           await sleep(o.settleMs ?? 600, o.signal);
           if (o.signal.aborted) return null;
         }
-        const { html, url } = await d.snapshot();
-        const doc = o.parse(html, url);
-        const guest = doc.querySelector(a.selectors.loggedIn) === null;
+        let { html, url } = await d.snapshot();
+        let doc = o.parse(html, url);
+        let guest = doc.querySelector(a.selectors.loggedIn) === null;
+        if (guest && a.loggedInWaitMs) {
+          const until = Math.min(Date.now() + a.loggedInWaitMs, deadline);
+          while (Date.now() < until && (await d.probe([a.selectors.loggedIn])) === null) {
+            if (o.signal.aborted) return null;
+            await sleep(pollMs, o.signal);
+          }
+          if (o.signal.aborted) return null;
+          ({ html, url } = await d.snapshot());
+          doc = o.parse(html, url);
+          guest = doc.querySelector(a.selectors.loggedIn) === null;
+        }
         if (a.requiresLogin && guest) return end({ kind: 'login' });
         if (hit === a.selectors.empty) return end({ kind: 'empty' });
         // Some shops render every card twice (e.g. a list and a grid layout); a product is one address.

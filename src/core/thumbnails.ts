@@ -11,6 +11,13 @@ const PREFIX = `${THUMB_SCHEME}://t/`;
 
 export interface ThumbTarget { storeId: string; url: string }
 
+/**
+ * Referer for a thumbnail request: the store's origin only. Chromium blocks a request
+ * (ERR_BLOCKED_BY_CLIENT) whose hand-set Referer carries a path to another site, as
+ * Mobileparts' home page `/pl` did for images on images.mobileparts.shop.
+ */
+export const thumbReferer = (homeUrl: string): string => `${new URL(homeUrl).origin}/`;
+
 export interface ThumbRegistry {
   /** Zwraca `thumb://t/<żeton>` albo null, gdy adres nie jest http(s) ze sklepu. Ten sam (storeId,url) → ten sam żeton. */
   register(storeId: string, homeUrl: string, url: string): string | null;

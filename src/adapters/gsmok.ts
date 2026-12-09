@@ -3,7 +3,11 @@ import { imageFromImg } from './image';
 import { parsePrice } from '../shared/price';
 import type { Product } from '../shared/types';
 
-const CARD = '#products-list > li.product-block';
+// Older layout: cards are direct children of #products-list. Since 2026-12 the list is drawn
+// client-side (Typesense/InstantSearch): div.ais-Hits > ol > li.ais-Hits-item > li.product-block.
+// That nested <li> exists only in the live page; a saved copy, once re-read, flattens it into
+// siblings, so the selector must not depend on the exact depth.
+const CARD = '#products-list li.product-block';
 
 const text = (el: Element | null): string => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
 
@@ -19,9 +23,11 @@ export const gsmok: StoreAdapter = {
   requiresLogin: false,
   selectors: {
     results: CARD,
-    // The "Brak wyników" box carries no class of its own, only layout utilities.
-    empty: 'section.category-right > div.bg-light.p-5.text-center',
-    // Guess, not verified with an account: guests get no logout link anywhere on the page.
+    // The "Brak wyników" box carries no class of its own, only layout utilities. The new layout draws it
+    // inside .ais-Hits--empty; we wait for the box itself (it quotes the query, so results have arrived).
+    empty:
+      'section.category-right > div.bg-light.p-5.text-center, #products-list > .ais-Hits--empty > div.bg-light.p-5.text-center',
+    // Logged in: `<a href="logout">Wyloguj się</a>` (checked on a page saved 2026-12-07); guests have none.
     loggedIn: 'a[href*="logout"], a[href*="wyloguj"]',
   },
   startSearch: (query) => ({
@@ -34,14 +40,17 @@ export const gsmok: StoreAdapter = {
   extract: (doc, pageUrl) =>
     [...doc.querySelectorAll<HTMLElement>(CARD)].flatMap((card): Product[] => {
       const link = card.querySelector('.product-block-left a[href]');
-      const title = text(card.querySelector('h3.title')) || text(link);
+      const title = text(card.querySelector('h3.title, h3.product-title')) || text(link);
       const href = link?.getAttribute('href');
       if (!title || !href) return [];
 
       // Cards show no stock label when available; only data-availability says so ("1"/"0").
       const availability = card.dataset.availability;
       const sku = card.dataset.product;
-      const imageUrl = imageFromImg(card.querySelector('img.p-2'), pageUrl);
+      // The new layout's <img> holds only the placeholder; the picture is in <source srcset>.
+      const imageUrl =
+        imageFromImg(card.querySelector('img.p-2'), pageUrl) ??
+        imageFromImg(card.querySelector('picture source[srcset]'), pageUrl);
       return [
         {
           storeId: 'gsmok',

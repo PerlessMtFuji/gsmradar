@@ -6,6 +6,7 @@ import {
   THUMB_MAX_BYTES,
   THUMB_SCHEME,
   THUMB_TIMEOUT_MS,
+  thumbReferer,
   type ThumbRegistry,
 } from '../core/thumbnails';
 import { isStoreUrl } from '../core/diagnostics';
@@ -54,7 +55,8 @@ export function serveThumbnails(registry: ThumbRegistry, homeUrlOf: (storeId: st
       if (!target || registry.hasFailed(thumbUrl)) return notFound();
       // One store request per token, however many rows show it at once; a failure is not retried.
       const thumb = cache.get(thumbUrl) ?? (await once(thumbUrl, async () => {
-        const got = await fetchThumb(target.storeId, target.url, homeUrlOf(target.storeId), homeUrlOf(target.storeId)).catch(() => null);
+        const home = homeUrlOf(target.storeId);
+        const got = await fetchThumb(target.storeId, target.url, thumbReferer(home), home).catch(() => null);
         if (got) cache.set(thumbUrl, got);
         else registry.markFailed(thumbUrl);
         return got;

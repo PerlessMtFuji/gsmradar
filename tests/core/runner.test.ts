@@ -123,6 +123,31 @@ describe('runStoreSearch', () => {
     expect((await settle(run(d)))?.status).toEqual({ kind: 'ok', count: 1, guest: false });
   });
 
+  it('waits for a logged-in marker the shop draws after the results', async () => {
+    const d = new FakeDriver({
+      hits: ['.p', null, '.logout'],
+      html: '<div class="p">A</div>',
+      lateHtml: { afterMs: 800, html: '<div class="p">A</div><a class="logout"></a>' },
+    });
+    const out = await settle(run(d, { ...adapter, loggedInWaitMs: 2000 }));
+    expect(out?.status).toEqual({ kind: 'ok', count: 1, guest: false });
+  });
+
+  it('reports a guest once the logged-in marker wait runs out', async () => {
+    const d = new FakeDriver({ hits: ['.p', null], html: '<div class="p">A</div>' });
+    const out = await settle(run(d, { ...adapter, loggedInWaitMs: 2000 }));
+    expect(out?.status).toEqual({ kind: 'ok', count: 1, guest: true });
+  });
+
+  it('does not wait for a logged-in marker unless the store asks for it', async () => {
+    const d = new FakeDriver({
+      hits: ['.p', '.logout'],
+      html: '<div class="p">A</div>',
+      lateHtml: { afterMs: 700, html: '<div class="p">A</div><a class="logout"></a>' },
+    });
+    expect((await settle(run(d)))?.status).toEqual({ kind: 'ok', count: 1, guest: true });
+  });
+
   it('reports empty when the no-results marker shows', async () => {
     const out = await settle(run(new FakeDriver({ hits: ['.none'] })));
     expect(out).toEqual({ status: { kind: 'empty' }, products: [] });

@@ -22,6 +22,9 @@ describe('imageFromImg', () => {
     const img = el('<img src="/i?w=3840" srcset="/i?w=32 32w, /i?w=64 64w">');
     expect(imageFromImg(img, PAGE)).toBe('https://shop.pl/i?w=64');
   });
+  it('takes a single srcset address that has no width', () => {
+    expect(imageFromImg(el('<source srcset="/p.webp">'), PAGE)).toBe('https://shop.pl/p.webp');
+  });
   it('rejects placeholder pictures', () => {
     expect(imageFromImg(el('<img src="https://gsmok.pl/images/brak-zdjecia.png">'), PAGE)).toBeUndefined();
   });

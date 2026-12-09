@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createLru, createSingleFlight, createThumbRegistry, withThumbnails } from '../../src/core/thumbnails';
+import { createLru, createSingleFlight, createThumbRegistry, thumbReferer, withThumbnails } from '../../src/core/thumbnails';
 import type { StoreUpdate } from '../../src/shared/types';
 
 const MB = 'https://magboss.pl/';
@@ -99,5 +99,12 @@ describe('single flight', () => {
     const once = createSingleFlight<string>();
     const [a, b] = await Promise.all([once('a', async () => 'A'), once('b', async () => 'B')]);
     expect([a, b]).toEqual(['A', 'B']);
+  });
+});
+
+describe('thumbReferer', () => {
+  it('sends only the store origin, which Chromium accepts for a cross-site image', () => {
+    expect(thumbReferer('https://www.mobileparts.shop/pl')).toBe('https://www.mobileparts.shop/');
+    expect(thumbReferer('https://magboss.pl/')).toBe('https://magboss.pl/');
   });
 });

@@ -28,6 +28,11 @@ export interface StoreAdapter {
     /** Store-specific bot check, in addition to CHALLENGE_SELECTORS. */
     challenge?: string;
   };
+  /**
+   * How long to keep looking for `selectors.loggedIn` after the results showed without it,
+   * for shops that draw their account links in the browser after the page loads.
+   */
+  loggedInWaitMs?: number;
   startSearch(query: string): SearchStart;
   /** Pure: reads products out of a results page. URLs must be absolute. */
   extract(doc: Document, pageUrl: string): Product[];

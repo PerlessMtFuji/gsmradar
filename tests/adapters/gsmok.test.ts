@@ -55,6 +55,61 @@ describe('gsmok adapter', () => {
   });
 });
 
+// Since December 2026 the search page draws its cards client-side (Typesense / InstantSearch):
+// they sit in div.ais-Hits > ol inside #products-list, the title is h3.product-title and the
+// picture is a <picture> whose <img> holds only the placeholder.
+describe('gsmok adapter, client-side results list (logged in)', () => {
+  const LOGGED_IN = 'tests/fixtures/gsmok/s21-bateria-logged-in.html';
+  const EMPTY_LOGGED_IN = 'tests/fixtures/gsmok/empty-logged-in.html';
+  adapterContract(gsmok, { results: LOGGED_IN, empty: EMPTY_LOGGED_IN });
+
+  const doc = loadFixture(LOGGED_IN, PAGE_URL);
+  const products = gsmok.extract(doc, PAGE_URL);
+
+  it('reads the first product exactly', () => {
+    expect(products[0]).toMatchObject({
+      title: 'BATERIA DO SAMSUNG G990 GALAXY S21 FE EB-BG990ABY 4370MAH',
+      url: 'https://gsmok.pl/bateria-do-samsung-g990-galaxy-s21-fe-eb-bg990aby-4370mah-a106573',
+      sku: '106573',
+      inStock: true,
+      imageUrl:
+        'https://gsmok.pl/pliki_opis/norm_bateria-do-samsung-g990-galaxy-s21-fe-eb-bg990aby-4370mah-a106573-4769-1.webp',
+    });
+    expect(products[0]?.price).toMatchObject({ amount: 11.11, currency: 'PLN', vatMode: 'netto' });
+  });
+
+  it('extracts every card', () => {
+    expect(products).toHaveLength(6);
+  });
+
+  it('reads an unavailable card', () => {
+    expect(products[5]).toMatchObject({ inStock: false, availabilityText: 'Produkt niedostępny' });
+  });
+
+  it('sees the session as logged in', () => {
+    expect(doc.querySelector(gsmok.selectors.loggedIn)).not.toBeNull();
+  });
+
+  it('does not see the no-results message on a results page', () => {
+    expect(doc.querySelector(gsmok.selectors.empty)).toBeNull();
+  });
+
+  // The item template returns an <li>, which InstantSearch puts inside its own li.ais-Hits-item.
+  // The live page keeps that nesting; only a saved and re-read copy flattens the cards into siblings.
+  it('recognizes the live page, where each card sits inside li.ais-Hits-item', () => {
+    const live = loadFixture(LOGGED_IN, PAGE_URL);
+    for (const card of [...live.querySelectorAll('li.product-block')]) {
+      const item = live.createElement('li');
+      item.className = 'ais-Hits-item';
+      card.replaceWith(item);
+      item.append(card);
+    }
+    expect(live.querySelector('.ais-Hits-item > li.product-block')).not.toBeNull();
+    expect(live.querySelector(gsmok.selectors.results)).not.toBeNull();
+    expect(gsmok.extract(live, PAGE_URL)).toHaveLength(6);
+  });
+});
+
 describe('gsmok thumbnails', () => {
   const products = gsmok.extract(loadFixture(RESULTS, gsmok.homeUrl), gsmok.homeUrl);
   it('reads the product picture', () => {

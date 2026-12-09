@@ -28,6 +28,9 @@ export const magboss: StoreAdapter = {
     // Guests get a single "Moje konto" link to /account itself, and no logout link exists at all.
     loggedIn: 'a[href^="/account/"]',
   },
+  // Those /account/… links sit only in the footer, which the shop draws in the browser after
+  // the results (they are not in the server's page data), so they can be missing at first.
+  loggedInWaitMs: 3000,
   // inDesc=true is what the shop's own search box sends.
   startSearch: (query) => ({
     kind: 'url',
