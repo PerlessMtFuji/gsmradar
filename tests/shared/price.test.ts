@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { convertVat, parsePrice } from '../../src/shared/price';
+import { convertVat, labelledVat, parsePrice } from '../../src/shared/price';
 
 const d = { currency: 'PLN', vatMode: 'nieznane' } as const;
 
@@ -81,6 +81,27 @@ describe('parsePrice refuses to guess', () => {
     expect(parsePrice('1.299,00 zł', d).amount).toBe(1299);
     expect(parsePrice('€1,299.00', d).amount).toBe(1299);
     expect(parsePrice('1.299.000 zł', d).amount).toBe(1299000);
+  });
+});
+
+describe('labelledVat', () => {
+  it.each([
+    ['100,00 zł netto', 'netto'],
+    ['100,00 zł ex. VAT', 'netto'],
+    ['100,00 zł excl. VAT', 'netto'],
+    ['100,00 zł bez VAT', 'netto'],
+    ['123,00 zł brutto', 'brutto'],
+    ['123,00 zł inc. VAT', 'brutto'],
+    ['123,00 zł incl. VAT', 'brutto'],
+    ['123,00 zł z VAT', 'brutto'],
+  ] as const)('%s → %s', (text, vat) => {
+    expect(labelledVat(text)).toBe(vat);
+  });
+  it('returns null for an unlabelled price', () => {
+    expect(labelledVat('129,00 zł')).toBeNull();
+  });
+  it('returns null when the text carries both labels', () => {
+    expect(labelledVat('100,00 zł netto / 123,00 zł brutto')).toBeNull();
   });
 });
 

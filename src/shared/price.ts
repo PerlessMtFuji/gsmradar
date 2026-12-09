@@ -56,6 +56,17 @@ export function parsePrice(text: string, defaults: { currency: Currency; vatMode
   return { amount, currency, vatMode, text: clean };
 }
 
+// Whole words only: "bez VAT" must not read as "z VAT".
+const NET_LABEL = /(?<!\p{L})(?:netto|ex(?:cl)?\.?\s*vat|bez\s+vat)(?!\p{L})/iu;
+const GROSS_LABEL = /(?<!\p{L})(?:brutto|incl?\.?\s*vat|z\s+vat)(?!\p{L})/iu;
+
+/** 'netto' dla netto / ex. VAT / excl. VAT / bez VAT; 'brutto' dla brutto / inc. VAT / incl. VAT / z VAT; inaczej null. */
+export function labelledVat(text: string): 'netto' | 'brutto' | null {
+  const net = NET_LABEL.test(text);
+  const gross = GROSS_LABEL.test(text);
+  return net === gross ? null : net ? 'netto' : 'brutto';
+}
+
 export function convertVat(amount: number, from: 'netto' | 'brutto', to: 'netto' | 'brutto'): number {
   if (from === to) return amount;
   const v = from === 'netto' ? amount * (1 + VAT_RATE) : amount / (1 + VAT_RATE);
