@@ -10,12 +10,12 @@ function cssEscape(value: string): string {
     const ch = value.charAt(i);
     const code = value.charCodeAt(i);
     if (code === 0) out += '�';
-    else if ((code >= 1 && code <= 0x1f) || code === 0x7f) out += `\${code.toString(16)} `;
-    else if (i === 0 && code >= 48 && code <= 57) out += `\${code.toString(16)} `;
-    else if (i === 1 && code >= 48 && code <= 57 && value.charAt(0) === '-') out += `\${code.toString(16)} `;
-    else if (i === 0 && ch === '-' && value.length === 1) out += `\${ch}`;
+    else if ((code >= 1 && code <= 0x1f) || code === 0x7f) out += '\\' + code.toString(16) + ' ';
+    else if (i === 0 && code >= 48 && code <= 57) out += '\\' + code.toString(16) + ' ';
+    else if (i === 1 && code >= 48 && code <= 57 && value.charAt(0) === '-') out += '\\' + code.toString(16) + ' ';
+    else if (i === 0 && ch === '-' && value.length === 1) out += '\\' + ch;
     else if (code >= 0x80 || ch === '-' || ch === '_' || /[0-9A-Za-z]/.test(ch)) out += ch;
-    else out += `\${ch}`;
+    else out += '\\' + ch;
   }
   return out;
 }
@@ -104,7 +104,11 @@ export function relativeSelector(el: Element, root: Element): string {
 export function absoluteSelector(el: Element): string {
   const root = el.ownerDocument.documentElement;
   if (el === root) return 'html';
-  return relativeSelector(el, root);
+  const sel = relativeSelector(el, root);
+  // Positional fallbacks are anchored with :scope; at document level anchor on the real <html> instead.
+  const doc = el.ownerDocument;
+  const anchored = sel.startsWith(':scope > ') ? `html > ${sel.slice(':scope > '.length)}` : sel;
+  return uniqueIn(doc, anchored, el) ? anchored : sel;
 }
 
 /** Jeden selektor trafiający we wszystkie `els` i w nic poza nimi w dokumencie; null, gdy się nie da. */

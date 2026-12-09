@@ -82,6 +82,16 @@ describe('relativeSelector', () => {
     const r = d.getElementById('r')!;
     const el = r.querySelector('span')!;
     const sel = relativeSelector(el, r);
+    expect(sel).toBe('.a\\.b');
+    expect(r.querySelector(sel)).toBe(el);
+  });
+
+  it('escapes digit-leading class names', () => {
+    const d = doc('<div id="r"><span class="9x">1</span><span class="c">2</span></div>');
+    const r = d.getElementById('r')!;
+    const el = r.querySelector('span')!;
+    const sel = relativeSelector(el, r);
+    expect(sel).toBe('.\\39 x');
     expect(r.querySelector(sel)).toBe(el);
   });
 
@@ -136,6 +146,17 @@ describe('absoluteSelector', () => {
     const d = doc('<main><div class="x"><p>a</p><p>b</p></div><div class="x"><p>c</p></div></main>');
     for (const el of Array.from(d.querySelectorAll('p'))) {
       const sel = absoluteSelector(el);
+      const found = d.querySelectorAll(sel);
+      expect(found.length).toBe(1);
+      expect(found[0]).toBe(el);
+    }
+  });
+
+  it('anchors positional paths on real elements, never on :scope', () => {
+    const d = doc('<div><span>a</span><span>b</span></div><div><span>c</span></div>');
+    for (const el of Array.from(d.querySelectorAll('span'))) {
+      const sel = absoluteSelector(el);
+      expect(sel).not.toContain(':scope');
       const found = d.querySelectorAll(sel);
       expect(found.length).toBe(1);
       expect(found[0]).toBe(el);
