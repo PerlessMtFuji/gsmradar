@@ -1,0 +1,288 @@
+// The store-teaching wizard's flow as a pure reducer: (state, event) -> { state, effects }.
+// A controller runs the effects against the store page and answers with events; the panel renders the state.
+// See docs/superpowers/specs/2026-12-09-kreator-hurtowni-design.md, "Kroki", "Gdy się nie uda", "Po dodaniu".
+import type { Currency, VatMode } from '../shared/types';
+import type { RunProblem } from './teachChecks';
+
+export type TeachStep =
+  | 'address' | 'login' | 'search' | 'confirm' | 'whats-wrong' | 'pick'
+  | 'vat' | 'currency' | 'phrase2' | 'checking' | 'summary' | 'failed' | 'done';
+export type FixTarget = 'title' | 'price' | 'availability' | 'cards' | 'wrong-results';
+export interface Reading { count: number; title: string; priceText: string; stock: boolean | null; hasAvailability: boolean }
+export interface TeachState {
+  step: TeachStep;
+  stepNo: number;                       // 1..7 for "Krok N z 7"
+  reteach: boolean;
+  run: 1 | 2;                           // which trial is being confirmed
+  rounds: number;                       // correction rounds, at most 3
+  name?: string;                        // store name, proposed by the controller, editable by the user
+  phrase?: string;                      // the second trial's phrase, once given
+  recheck?: boolean;                    // a fix was made during run 2: both trials must be confirmed again
+  reading?: Reading;
+  pickTarget?: FixTarget;
+  ask?: { amountText: string; labelled: 'netto' | 'brutto' | null; needCurrency: boolean };
+  loginAnswer?: 'logged-in' | 'none';   // 'none' -> the controller skips the login check
+  notes: string[];
+  message?: string;                     // error or request shown to the user
+  busy: boolean;
+  challenge: boolean;
+}
+export type TeachEvent =
+  | { type: 'address'; text: string } | { type: 'loaded'; ok: boolean; alreadyKnown?: boolean; name?: string }
+  | { type: 'name'; text: string }
+  | { type: 'logged-in' } | { type: 'no-login' }
+  | { type: 'results-visible' }
+  | { type: 'read'; reading: Reading | null; problem?: RunProblem | 'no-results'; ask?: TeachState['ask'] }
+  | { type: 'save-diagnostics' }
+  | { type: 'yes' } | { type: 'no' } | { type: 'fix'; target: FixTarget } | { type: 'no-availability' }
+  | { type: 'vat'; mode: VatMode } | { type: 'currency'; currency: Currency }
+  | { type: 'phrase2'; text: string }
+  | { type: 'checked'; notes: string[] }
+  | { type: 'save' } | { type: 'cancel' } | { type: 'closed' } | { type: 'challenge'; on: boolean };
+export type TeachEffect =
+  | { do: 'load'; url: string } | { do: 'watch-search' } | { do: 'guess' }
+  | { do: 'next-proposal'; target: FixTarget } | { do: 'pick'; target: FixTarget }
+  | { do: 'drop-availability' } | { do: 'set-vat'; mode: VatMode } | { do: 'set-currency'; currency: Currency }
+  | { do: 'search'; run: 1 | 2; query?: string } | { do: 'run-checks' }
+  | { do: 'save' } | { do: 'discard' } | { do: 'save-diagnostics' };
+
+export const MAX_ROUNDS = 3;
+
+export const MSG_NOT_HTTPS = 'Ta hurtownia nie ma bezpiecznego połączenia (https). Nie mogę jej dodać.';
+export const MSG_NOT_ADDRESS = 'To nie wygląda na adres hurtowni.';
+export const MSG_ALREADY_KNOWN = 'Ta hurtownia już jest na liście.';
+export const MSG_LOAD_FAILED = 'Nie udało się otworzyć tej strony. Sprawdź adres i spróbuj jeszcze raz.';
+export const MSG_POPULAR_PHRASE = 'Na liście jest mniej niż 3 produkty. Wyszukaj po lewej inną, popularniejszą część, np. baterię.';
+export const MSG_NO_RESULTS_SEARCH = 'Nie widzę listy wyników. Wyszukaj po lewej inną część, np. baterię.';
+export const MSG_OTHER_PART = 'Nie znalazłem tej części. Wpisz inną część, którą ta hurtownia ma.';
+export const MSG_EMPTY_PHRASE = 'Wpisz nazwę części.';
+export const MSG_FAILED = 'Nie umiem odczytać tej hurtowni.';
+export const MSG_DIAGNOSTICS_WARNING =
+  'Zapisany plik zawiera ceny i dane konta widoczne na stronie. Sam zdecyduj, komu go wyślesz.';
+export const MSG_CHALLENGE = 'Hurtownia prosi o weryfikację — rozwiąż ją po lewej';
+
+const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+const TLD = /\.[a-z][a-z0-9-]*[a-z0-9]$/;
+
+/** Turns what the user pasted into the store's https start page, or a message saying why it can't be used. */
+export function normalizeAddress(text: string): { url: string } | { error: string } {
+  const raw = text.trim();
+  if (!raw) return { error: MSG_NOT_ADDRESS };
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(raw)?.[1]?.toLowerCase();
+  if (scheme === 'http') return { error: MSG_NOT_HTTPS };
+  if (scheme !== undefined && scheme !== 'https') return { error: MSG_NOT_ADDRESS };
+  let u: URL;
+  try {
+    u = new URL(scheme ? raw : `https://${raw}`);
+  } catch {
+    return { error: MSG_NOT_ADDRESS };
+  }
+  const host = u.hostname;
+  if (host.startsWith('[') || IPV4.test(host) || !TLD.test(host) || host.split('.').some((l) => !l)) {
+    return { error: MSG_NOT_ADDRESS };
+  }
+  return { url: `https://${u.host}/` };
+}
+
+export function initialTeachState(mode: 'new' | 'reteach'): TeachState {
+  const reteach = mode === 'reteach';
+  return {
+    step: reteach ? 'login' : 'address',
+    stepNo: reteach ? 2 : 1,
+    reteach,
+    run: 1,
+    rounds: 0,
+    notes: [],
+    busy: false,
+    challenge: false,
+  };
+}
+
+type Result = { state: TeachState; effects: TeachEffect[] };
+
+/** "Krok N z 7": failed and done keep the last number. */
+function stepNumber(s: TeachState, previous: number): number {
+  switch (s.step) {
+    case 'address': return 1;
+    case 'login': return 2;
+    case 'search': return 3;
+    case 'confirm': case 'whats-wrong': case 'pick': return s.run === 1 ? 4 : 6;
+    case 'vat': case 'currency': return 5;
+    case 'phrase2': return 6;
+    case 'checking': case 'summary': return 7;
+    case 'failed': case 'done': return previous;
+  }
+}
+
+/** A handled event: the message is cleared unless the patch sets one, and the step number follows the step. */
+function to(s: TeachState, patch: Partial<TeachState>, effects: TeachEffect[] = []): Result {
+  const next: TeachState = { ...s, message: undefined, ...patch };
+  if (next.message === undefined) delete next.message;
+  next.stepNo = stepNumber(next, s.stepNo);
+  return { state: next, effects };
+}
+
+const ignore = (s: TeachState): Result => ({ state: s, effects: [] });
+
+/** Events the user makes on the panel; they wait while the controller is busy. */
+const USER_ANSWERS = new Set<TeachEvent['type']>([
+  'address', 'logged-in', 'no-login', 'results-visible',
+  'yes', 'no', 'fix', 'no-availability', 'vat', 'currency', 'phrase2', 'save',
+]);
+
+export function teachReduce(s: TeachState, e: TeachEvent): Result {
+  if (s.step === 'done') return ignore(s);
+  if (e.type === 'cancel' || e.type === 'closed') {
+    return to(s, { step: 'done', busy: false, challenge: false }, [{ do: 'discard' }]);
+  }
+  if (e.type === 'challenge') return to(s, { challenge: e.on, message: s.message });
+  if (e.type === 'name') {
+    const name = e.text.trim();
+    return name ? to(s, { name, message: s.message }) : ignore(s);
+  }
+  if (s.challenge) return ignore(s);
+  // While pointing at availability the user may still say it isn't shown on the list.
+  const pickingAvailability = s.step === 'pick' && s.pickTarget === 'availability' && e.type === 'no-availability';
+  if (s.busy && USER_ANSWERS.has(e.type) && !pickingAvailability) return ignore(s);
+
+  switch (e.type) {
+    case 'address': {
+      if (s.step !== 'address') return ignore(s);
+      const a = normalizeAddress(e.text);
+      if ('error' in a) return to(s, { message: a.error });
+      return to(s, { busy: true }, [{ do: 'load', url: a.url }]);
+    }
+    case 'loaded': {
+      if (s.step !== 'address' || !s.busy) return ignore(s);
+      if (!e.ok) return to(s, { busy: false, message: MSG_LOAD_FAILED });
+      if (e.alreadyKnown) return to(s, { busy: false, message: MSG_ALREADY_KNOWN });
+      const name = e.name?.trim();
+      return to(s, { step: 'login', busy: false, ...(name ? { name } : {}) });
+    }
+    case 'logged-in':
+    case 'no-login': {
+      if (s.step !== 'login') return ignore(s);
+      return to(s, { step: 'search', loginAnswer: e.type === 'logged-in' ? 'logged-in' : 'none' }, [{ do: 'watch-search' }]);
+    }
+    case 'results-visible': {
+      if (s.step !== 'search') return ignore(s);
+      return to(s, { busy: true }, [{ do: 'guess' }]);
+    }
+    case 'read':
+      return onRead(s, e);
+    case 'yes':
+      return onYes(s);
+    case 'no': {
+      if (s.step !== 'confirm') return ignore(s);
+      const rounds = s.rounds + 1;
+      if (rounds > MAX_ROUNDS) return to(s, { step: 'failed', rounds, message: MSG_FAILED });
+      return to(s, { step: 'whats-wrong', rounds });
+    }
+    case 'fix': {
+      if (s.step !== 'whats-wrong') return ignore(s);
+      if (e.target === 'wrong-results') {
+        if (s.run !== 2) return ignore(s);
+        // The search was recorded wrong: learn it again from step 3.
+        const { reading: _r, pickTarget: _p, ...rest } = s;
+        return to({ ...rest, recheck: false }, { step: 'search', run: 1 }, [{ do: 'watch-search' }]);
+      }
+      return to(s, { busy: true, pickTarget: e.target, recheck: s.recheck || s.run === 2 }, [
+        { do: 'next-proposal', target: e.target },
+      ]);
+    }
+    case 'no-availability': {
+      const allowed = s.step === 'whats-wrong'
+        || ((s.step === 'confirm' || s.step === 'pick') && s.pickTarget === 'availability');
+      if (!allowed) return ignore(s);
+      const reading = s.reading ? { ...s.reading, stock: null, hasAvailability: false } : undefined;
+      const { pickTarget: _p, ...rest } = s;
+      return to(rest, { step: 'confirm', busy: false, reading, recheck: s.recheck || s.run === 2 }, [
+        { do: 'drop-availability' },
+      ]);
+    }
+    case 'vat': {
+      if (s.step !== 'vat') return ignore(s);
+      return to(s, { step: s.ask?.needCurrency ? 'currency' : 'phrase2' }, [{ do: 'set-vat', mode: e.mode }]);
+    }
+    case 'currency': {
+      if (s.step !== 'currency') return ignore(s);
+      return to(s, { step: 'phrase2' }, [{ do: 'set-currency', currency: e.currency }]);
+    }
+    case 'phrase2': {
+      if (s.step !== 'phrase2') return ignore(s);
+      const phrase = e.text.trim();
+      if (!phrase) return to(s, { message: MSG_EMPTY_PHRASE });
+      return to(s, { phrase, run: 2, busy: true }, [{ do: 'search', run: 2, query: phrase }]);
+    }
+    case 'checked': {
+      if (s.step !== 'checking') return ignore(s);
+      return to(s, { step: 'summary', busy: false, notes: [...e.notes] });
+    }
+    case 'save': {
+      if (s.step !== 'summary') return ignore(s);
+      return to(s, { step: 'done' }, [{ do: 'save' }]);
+    }
+    case 'save-diagnostics': {
+      if (s.step !== 'failed') return ignore(s);
+      return { state: s, effects: [{ do: 'save-diagnostics' }] };
+    }
+  }
+}
+
+function onYes(s: TeachState): Result {
+  if (s.step !== 'confirm') return ignore(s);
+  const base = { pickTarget: undefined };
+  if (s.run === 1) {
+    if (s.phrase === undefined) return to(s, { ...base, step: 'vat' });
+    // Run 2 was already set up once: repeat it instead of asking about VAT again.
+    return to(s, { ...base, step: 'phrase2', run: 2, busy: true, reading: undefined }, [
+      { do: 'search', run: 2, query: s.phrase },
+    ]);
+  }
+  if (s.recheck) {
+    // After a fix in run 2, search the first phrase again and confirm both readings.
+    return to(s, { ...base, step: 'confirm', run: 1, busy: true, recheck: false, reading: undefined }, [
+      { do: 'search', run: 1 },
+    ]);
+  }
+  return to(s, { ...base, step: 'checking', busy: true }, [{ do: 'run-checks' }]);
+}
+
+function onRead(s: TeachState, e: Extract<TeachEvent, { type: 'read' }>): Result {
+  if (!s.busy) return ignore(s);
+  const ask = e.ask ?? s.ask;
+  switch (s.step) {
+    case 'search':
+    case 'confirm': {
+      if (s.step === 'confirm' && s.run !== 1) return ignore(s);
+      // Run 1: the guess after the user's search, or the repeated first search after a fix.
+      if (e.problem === 'too-few') {
+        return to(s, { step: 'search', run: 1, busy: false, ask, message: MSG_POPULAR_PHRASE }, [{ do: 'watch-search' }]);
+      }
+      if (e.problem === 'no-results') {
+        return to(s, { step: 'search', run: 1, busy: false, ask, message: MSG_NO_RESULTS_SEARCH }, [{ do: 'watch-search' }]);
+      }
+      if (!e.reading || e.problem) {
+        // The product list was not found: ask to point at the first and second product.
+        return to(s, { step: 'pick', run: 1, ask, pickTarget: 'cards' }, [{ do: 'pick', target: 'cards' }]);
+      }
+      return to(s, { step: 'confirm', run: 1, busy: false, ask, reading: e.reading });
+    }
+    case 'phrase2': {
+      if (!e.reading) return to(s, { busy: false, ask, message: MSG_OTHER_PART });
+      return to(s, { step: 'confirm', run: 2, busy: false, ask, reading: e.reading });
+    }
+    case 'whats-wrong': {
+      // The answer to next-proposal: another proposal, or none left and the user points instead.
+      const target = s.pickTarget ?? 'cards';
+      if (!e.reading) return to(s, { step: 'pick', ask }, [{ do: 'pick', target }]);
+      return to(s, { step: 'confirm', busy: false, ask, reading: e.reading });
+    }
+    case 'pick': {
+      if (!e.reading) return to(s, { step: 'failed', busy: false, message: MSG_FAILED });
+      return to(s, { step: 'confirm', busy: false, ask, reading: e.reading });
+    }
+    default:
+      return ignore(s);
+  }
+}
