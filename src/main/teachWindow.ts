@@ -12,15 +12,29 @@ import type { Settings } from '../shared/types';
 import { createElectronDriver, parseHtml, prepareStoreSession, storePartition } from './electronDriver';
 import { clearStoreSession, saveForDiagnostics } from './storeWindows';
 import { createTeachPage, waitForCard } from './teachPage';
+import { teachTargetOf, type TeachMode, wizardIsFor } from './teachTarget';
 
 const WIDTH = 1500;
 const HEIGHT = 900;
 const PANEL_WIDTH = 360;
 const GUEST_TIMEOUT_MS = 15_000;
+const VIEW_CLOSE_WAIT_MS = 3_000;
 /** Without `persist:` the session lives in memory only. */
 const GUEST_PARTITION = 'teach-guest';
 
 let current: BaseWindow | null = null;
+/** The store the open wizard re-teaches, and how to close it for good (its store gone). */
+let currentTarget: string | undefined;
+let closeCurrent: (() => Promise<void>) | null = null;
+
+/**
+ * Closes the open wizard when it is re-teaching `id` (the store is being removed): nothing it does is saved
+ * any more, and the returned promise resolves once its store page is gone, so the store's session can be
+ * cleared safely afterwards.
+ */
+export async function closeTeachWindowFor(id: string): Promise<void> {
+  if (current && !current.isDestroyed() && wizardIsFor(currentTarget, id) && closeCurrent) await closeCurrent();
+}
 
 interface StoreView {
   id: string;
@@ -88,7 +102,7 @@ function panelView(): WebContentsView {
 
 export function openTeachWindow(
   deps: { registry: StoreRegistry; getSettings: () => Settings },
-  mode: { kind: 'new' } | { kind: 'reteach'; id: string },
+  mode: TeachMode,
 ): void {
   if (current && !current.isDestroyed()) {
     if (current.isMinimized()) current.restore();
@@ -105,6 +119,9 @@ export function openTeachWindow(
     backgroundColor: '#f6f7f9',
   });
   current = win;
+  currentTarget = teachTargetOf(mode);
+  /** Set when the store was removed meanwhile: from then on the wizard saves nothing. */
+  let abandoned = false;
   const panel = panelView();
   win.contentView.addChildView(panel);
 
@@ -119,9 +136,18 @@ export function openTeachWindow(
     store?.view.setBounds({ x: 0, y: 0, width: left, height });
     panel.setBounds({ x: left, y: 0, width: width - left, height });
   };
-  const closeView = (s: StoreView): void => {
+  /** Removes and closes the store page; resolves once its page is really gone. */
+  const closeView = (s: StoreView): Promise<void> => {
     if (!win.isDestroyed()) win.contentView.removeChildView(s.view);
-    if (!s.view.webContents.isDestroyed()) s.view.webContents.close();
+    const wc = s.view.webContents;
+    if (wc.isDestroyed()) return Promise.resolve();
+    // Bounded, so a page that never reports back cannot hold up whoever waits for it.
+    const gone = new Promise<void>((resolve) => {
+      wc.once('destroyed', () => resolve());
+      setTimeout(resolve, VIEW_CLOSE_WAIT_MS);
+    });
+    wc.close();
+    return gone;
   };
   /** Clears the sessions one after another, waiting for each; errors only mean there was nothing to clear. */
   const clearSessions = (ids: string[]): void => {
@@ -135,7 +161,7 @@ export function openTeachWindow(
     if (store) {
       // Another address after a failed one: the first page is of no use any more. Closed before its
       // session is cleared, so it cannot write into it again.
-      closeView(store);
+      void closeView(store);
       if (!recipe) {
         used.delete(store.id);
         clearSessions([store.id]);
@@ -178,7 +204,13 @@ export function openTeachWindow(
       page: lazyPage,
       guestSearch: (start, card) => guestSearch(store?.id ?? 'teach', start, card),
       parse: parseHtml,
-      registry: deps.registry,
+      // A store removed while being taught again stays removed.
+      registry: {
+        hasHost: (url) => deps.registry.hasHost(url),
+        upsert: (r) => {
+          if (!abandoned) deps.registry.upsert(r);
+        },
+      },
       preferVat: deps.getSettings().compareVat,
       now: () => new Date(),
       onState: (s) => {
@@ -193,7 +225,7 @@ export function openTeachWindow(
         used.clear();
         // The page goes first, so nothing writes into the session once clearing has started.
         if (store) {
-          closeView(store);
+          void closeView(store);
           store = null;
         }
         clearSessions(ids);
@@ -227,14 +259,26 @@ export function openTeachWindow(
     ]),
   );
   win.on('resize', layout);
+  closeCurrent = async () => {
+    abandoned = true;
+    const s = store;
+    store = null;
+    // The store page goes first and is waited for; then the usual close path (nothing is saved).
+    if (s) await closeView(s);
+    if (!win.isDestroyed()) win.close();
+  };
   win.on('closed', () => {
-    if (current === win) current = null;
+    if (current === win) {
+      current = null;
+      currentTarget = undefined;
+      closeCurrent = null;
+    }
     ipcMain.removeHandler(CHANNELS.teachSend);
     void controller
       .send({ type: 'closed' })
       .catch(() => undefined)
       .finally(() => {
-        if (store) closeView(store);
+        if (store) void closeView(store);
         if (!panel.webContents.isDestroyed()) panel.webContents.close();
       });
   });

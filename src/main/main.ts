@@ -9,11 +9,12 @@ import { CHANNELS, type StoreInfo } from '../shared/api';
 import type { Settings, StoreStatus } from '../shared/types';
 import { runCapture } from './capture';
 import { createElectronDriver, parseHtml } from './electronDriver';
+import { removeStore } from './removeStore';
 import { createSearchSession } from './searchSession';
 import { lexiconPath, loadLexicon, loadRecipes, loadSettings, saveRecipes, saveSettings } from './settings';
 import { runSmoke } from './smoke';
 import { clearStoreSession, closeStoreWindow, openStoreWindow, revealSearchWindow } from './storeWindows';
-import { openTeachWindow } from './teachWindow';
+import { closeTeachWindowFor, openTeachWindow } from './teachWindow';
 import { registerThumbScheme, serveThumbnails } from './thumbnails';
 
 const storeInfos = (registry: StoreRegistry): StoreInfo[] =>
@@ -121,33 +122,39 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry): void {
     const id = ownStoreId(storeId);
     if (id) openTeachWindow(teachDeps, { kind: 'reteach', id });
   });
-  ipcMain.handle(CHANNELS.removeStore, async (_e, storeId: unknown) => {
-    const id = ownStoreId(storeId);
-    const recipe = id ? registry.recipe(id) : undefined;
-    if (!id || !recipe) return;
-    const { response } = await dialog.showMessageBox(mainWindow, {
-      type: 'question',
-      buttons: ['Usuń', 'Anuluj'],
-      defaultId: 1,
-      cancelId: 1,
-      message: `Usunąć hurtownię ${recipe.name}? Zostaniesz z niej wylogowany w programie.`,
-    });
-    // It may have gone while the question was open (a second click on "Usuń").
-    if (response !== 0 || !registry.recipe(id)) return;
-
-    // Nothing of a removed store stays alive or reachable: its search, its pages, its last state.
-    session.cancel(id);
-    const searchWindow = searchWindows.get(id);
-    searchWindows.delete(id);
-    if (searchWindow && !searchWindow.isDestroyed()) searchWindow.destroy();
-    closeStoreWindow(id);
-    lastStatus.delete(id);
-    registry.remove(id);
-    await clearStoreSession(id);
-    if (settings.disabledStores.includes(id)) {
-      settings = saveSettings({ ...settings, disabledStores: settings.disabledStores.filter((s) => s !== id) });
-    }
-  });
+  ipcMain.handle(CHANNELS.removeStore, (_e, storeId: unknown) =>
+    removeStore(
+      {
+        nameOf: (id) => registry.recipe(id)?.name,
+        confirm: async (name) => {
+          const { response } = await dialog.showMessageBox(mainWindow, {
+            type: 'question',
+            buttons: ['Usuń', 'Anuluj'],
+            defaultId: 1,
+            cancelId: 1,
+            message: `Usunąć hurtownię ${name}? Zostaniesz z niej wylogowany w programie.`,
+          });
+          return response === 0;
+        },
+        cancelSearch: (id) => session.cancel(id),
+        closeWindows: async (id) => {
+          const searchWindow = searchWindows.get(id);
+          searchWindows.delete(id);
+          if (searchWindow && !searchWindow.isDestroyed()) searchWindow.destroy();
+          closeStoreWindow(id);
+          await closeTeachWindowFor(id);
+        },
+        forgetStatus: (id) => lastStatus.delete(id),
+        remove: (id) => registry.remove(id),
+        dropFromDisabled: (id) => {
+          if (!settings.disabledStores.includes(id)) return;
+          settings = saveSettings({ ...settings, disabledStores: settings.disabledStores.filter((s) => s !== id) });
+        },
+        clearSession: clearStoreSession,
+      },
+      storeId,
+    ),
+  );
 }
 
 async function main(): Promise<void> {
