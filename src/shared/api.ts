@@ -3,6 +3,8 @@ import type { Lexicon, Settings, StoreUpdate } from './types';
 export interface StoreInfo {
   id: string;
   name: string;
+  /** Added by the user through the store wizard, not built into the program. */
+  userAdded: boolean;
 }
 
 /** What the main window may ask the main process to do (exposed as `window.api`). */
@@ -11,6 +13,8 @@ export interface Api {
   search(query: string): Promise<number>;
   onStoreUpdate(cb: (u: StoreUpdate) => void): void;
   getStores(): Promise<StoreInfo[]>;
+  /** Called with the whole new list whenever a store is added, changed or removed. */
+  onStoresChanged(cb: (stores: StoreInfo[]) => void): void;
   getSettings(): Promise<Settings>;
   setSettings(s: Settings): Promise<Settings>;
   getLexicon(): Promise<Lexicon>;
@@ -24,6 +28,7 @@ export const CHANNELS = {
   search: 'search',
   storeUpdate: 'store-update',
   getStores: 'get-stores',
+  storesChanged: 'stores-changed',
   getSettings: 'get-settings',
   setSettings: 'set-settings',
   getLexicon: 'get-lexicon',

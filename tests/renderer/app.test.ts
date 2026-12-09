@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Api } from '../../src/shared/api';
+import type { Api, StoreInfo } from '../../src/shared/api';
 import { DEFAULT_SETTINGS, type Product, type Settings, type StoreUpdate } from '../../src/shared/types';
 
 const html = readFileSync(resolve(__dirname, '../../src/renderer/index.html'), 'utf-8');
@@ -18,7 +18,9 @@ const product = (over: Partial<Product> = {}): Product => ({
 });
 
 let push: (u: StoreUpdate) => void;
+let changeStores: (stores: StoreInfo[]) => void;
 let api: { [K in keyof Api]: ReturnType<typeof vi.fn> };
+let initialStores: StoreInfo[] = [{ id: 'gsmok', name: 'GSMOK', userAdded: false }];
 const settings: Settings = { ...DEFAULT_SETTINGS, sort: 'title', availableFirst: false };
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -30,7 +32,8 @@ async function start(): Promise<void> {
   api = {
     search: vi.fn(async () => 1),
     onStoreUpdate: vi.fn((cb: (u: StoreUpdate) => void) => (push = cb)),
-    getStores: vi.fn(async () => [{ id: 'gsmok', name: 'GSMOK' }]),
+    onStoresChanged: vi.fn((cb: (stores: StoreInfo[]) => void) => (changeStores = cb)),
+    getStores: vi.fn(async () => initialStores),
     getSettings: vi.fn(async () => settings),
     setSettings: vi.fn(async (s: Settings) => s),
     getLexicon: vi.fn(async () => ({ synonyms: [], variants: [] })),
@@ -116,5 +119,58 @@ describe('main window', () => {
     $('td.thumb').click();
     expect(api.openStore).toHaveBeenCalledTimes(1);
     expect(api.openStore).toHaveBeenCalledWith('gsmok', 'https://gsmok.pl/p/1');
+  });
+});
+
+describe('main window with a store added by the user', () => {
+  const own: StoreInfo = { id: 'u-nowa-pl', name: 'Nowa', userAdded: true };
+  const chips = () => [...document.querySelectorAll<HTMLElement>('#status-bar button.store')];
+  const rowStores = () => [...document.querySelectorAll<HTMLElement>('tr.result')].map((tr) => tr.dataset['storeId']);
+
+  beforeEach(async () => {
+    initialStores = [{ id: 'gsmok', name: 'GSMOK', userAdded: false }, own];
+    await start();
+    initialStores = [{ id: 'gsmok', name: 'GSMOK', userAdded: false }];
+  });
+
+  async function searchBoth(): Promise<void> {
+    await searchFor('lcd', [product()]);
+    push({
+      searchId: 1,
+      storeId: own.id,
+      status: { kind: 'ok', count: 1, guest: true },
+      products: [product({ storeId: own.id, title: 'LCD iPhone 13 biały', url: 'https://nowa.pl/p/1' })],
+    });
+  }
+
+  it('shows the own-store marker in the store bar and on its rows', async () => {
+    await searchBoth();
+    expect(chips().map((c) => c.querySelector('.own-store')?.textContent ?? null)).toEqual([null, 'własna']);
+    const ownRow = document.querySelector('tr.result[data-store-id="u-nowa-pl"] td.store');
+    expect(ownRow?.querySelector('.own-store')?.textContent).toBe('własna');
+  });
+
+  it('drops a removed store from the bar together with its status and rows', async () => {
+    await searchBoth();
+    expect(rowStores().sort()).toEqual(['gsmok', 'u-nowa-pl']);
+
+    changeStores([{ id: 'gsmok', name: 'GSMOK', userAdded: false }]);
+    expect(chips().map((c) => c.dataset['storeId'])).toEqual(['gsmok']);
+    expect(chips()[0]?.dataset['status']).toBe('ok');
+    expect(rowStores()).toEqual(['gsmok']);
+
+    // A late answer from the removed store does not bring it back.
+    push({ searchId: 1, storeId: own.id, status: { kind: 'ok', count: 1, guest: true }, products: [product({ storeId: own.id })] });
+    expect(chips().map((c) => c.dataset['storeId'])).toEqual(['gsmok']);
+    expect(rowStores()).toEqual(['gsmok']);
+  });
+
+  it('shows a newly added store in the bar without a status until the next search', async () => {
+    await searchBoth();
+    const added: StoreInfo = { id: 'u-inna-pl', name: 'Inna', userAdded: true };
+    changeStores([{ id: 'gsmok', name: 'GSMOK', userAdded: false }, own, added]);
+    expect(chips().map((c) => c.dataset['storeId'])).toEqual(['gsmok', 'u-nowa-pl', 'u-inna-pl']);
+    expect(chips().map((c) => c.dataset['status'])).toEqual(['ok', 'ok', 'idle']);
+    expect(rowStores().sort()).toEqual(['gsmok', 'u-nowa-pl']);
   });
 });

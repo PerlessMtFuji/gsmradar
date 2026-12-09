@@ -23,6 +23,9 @@ function priceText(row: Row, groupKey: string, compareVat: 'netto' | 'brutto'): 
   return row.price.vatMode === 'nieznane' ? amount : `${amount} ${row.price.vatMode}`;
 }
 
+/** The quiet marker of a store the user added themselves. */
+const ownStoreMarker = (): HTMLSpanElement => el('span', 'own-store', 'własna');
+
 function availabilityText(row: Row): string {
   if (row.availabilityText) return row.availabilityText;
   return row.inStock === true ? 'jest' : row.inStock === false ? 'brak' : '—';
@@ -33,6 +36,8 @@ export function renderResults(
   arranged: Arranged,
   storeNames: Map<string, string>,
   compareVat: 'netto' | 'brutto',
+  /** Ids of the stores the user added; their rows carry the "własna" marker. */
+  ownStores: ReadonlySet<string> = new Set(),
 ): void {
   container.replaceChildren();
 
@@ -78,9 +83,12 @@ export function renderResults(
         if (badge) title.append(el('span', `badge badge-${row.quality}`, badge), ' ');
         title.append(row.title);
 
+        const store = el('td', 'store', storeNames.get(row.storeId) ?? row.storeId);
+        if (ownStores.has(row.storeId)) store.append(' ', ownStoreMarker());
+
         tr.append(
           thumb,
-          el('td', 'store', storeNames.get(row.storeId) ?? row.storeId),
+          store,
           title,
           price,
           el('td', 'availability', availabilityText(row)),
@@ -107,7 +115,7 @@ export function renderResults(
 
 export function renderStatusBar(
   container: HTMLElement,
-  stores: { id: string; name: string }[],
+  stores: { id: string; name: string; userAdded?: boolean }[],
   statuses: Map<string, StoreStatus>,
 ): void {
   container.replaceChildren(
@@ -118,6 +126,7 @@ export function renderStatusBar(
       chip.dataset['storeId'] = store.id;
       chip.dataset['status'] = status?.kind ?? 'idle';
       chip.append(el('span', 'store-name', store.name));
+      if (store.userAdded) chip.append(' ', ownStoreMarker());
       if (status) chip.append(' ', el('span', 'store-status', statusLabel(status)));
       return chip;
     }),

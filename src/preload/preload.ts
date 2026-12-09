@@ -7,6 +7,9 @@ const api: Api = {
     ipcRenderer.on(CHANNELS.storeUpdate, (_event, update) => cb(update));
   },
   getStores: () => ipcRenderer.invoke(CHANNELS.getStores),
+  onStoresChanged: (cb) => {
+    ipcRenderer.on(CHANNELS.storesChanged, (_event, stores) => cb(stores));
+  },
   getSettings: () => ipcRenderer.invoke(CHANNELS.getSettings),
   setSettings: (s) => ipcRenderer.invoke(CHANNELS.setSettings, s),
   getLexicon: () => ipcRenderer.invoke(CHANNELS.getLexicon),

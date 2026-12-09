@@ -162,6 +162,16 @@ describe('renderResults', () => {
   it('shows no filtered note when filters hide nothing', () => {
     expect(render([group('pln', '', [row()])]).querySelector('.filtered-note')).toBeNull();
   });
+
+  it('marks a row of a store added by the user as its own', () => {
+    const el = document.createElement('div');
+    const own = row({ storeId: 'u-nowa-pl', url: 'https://nowa.pl/p/1' });
+    renderResults(el, arranged([group('pln', '', [row(), own])]), new Map([...names, ['u-nowa-pl', 'Nowa']]), 'netto', new Set(['u-nowa-pl']));
+    const [builtIn, user] = [...el.querySelectorAll('tr.result td.store')];
+    expect(builtIn?.querySelector('.own-store')).toBeNull();
+    expect(user?.querySelector('.own-store')?.textContent).toBe('własna');
+    expect(user?.firstChild?.textContent).toBe('Nowa');
+  });
 });
 
 describe('renderStatusBar', () => {
@@ -176,5 +186,23 @@ describe('renderStatusBar', () => {
     expect(chips.map(text)).toEqual(['GSMOK ✓ 12', 'CCS zaloguj', 'Nowa']);
     expect(chips.map((c) => c.dataset['storeId'])).toEqual(['gsmok', 'ccs', 'new']);
     expect(chips.map((c) => c.dataset['status'])).toEqual(['ok', 'login', 'idle']);
+  });
+
+  it('marks a store added by the user as its own, and only that one', () => {
+    const el = document.createElement('div');
+    const statuses = new Map<string, StoreStatus>([['u-nowa-pl', { kind: 'ok', count: 3, guest: true }]]);
+    renderStatusBar(
+      el,
+      [
+        { id: 'gsmok', name: 'GSMOK', userAdded: false },
+        { id: 'u-nowa-pl', name: 'Nowa', userAdded: true },
+      ],
+      statuses,
+    );
+    const [builtIn, own] = [...el.querySelectorAll<HTMLElement>('button.store')];
+    expect(builtIn?.querySelector('.own-store')).toBeNull();
+    expect(own?.querySelector('.own-store')?.textContent).toBe('własna');
+    expect(own?.querySelector('.store-name')?.textContent).toBe('Nowa');
+    expect(own?.querySelector('.store-status')).not.toBeNull();
   });
 });

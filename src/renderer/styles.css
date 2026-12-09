@@ -396,6 +396,18 @@ td.thumb:not(.thumb-missing):hover::after {
   background: #8a94a6;
 }
 
+/* A store the user added: a quiet outline, not a coloured badge. */
+.own-store {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 400;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--muted);
+  vertical-align: 1px;
+}
+
 .filtered-note {
   color: var(--muted);
   padding: 10px;

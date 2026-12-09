@@ -52,11 +52,15 @@ function driver(readyAfterPolls: number): PageDriver {
 
 const parse = (html: string, url: string) => new JSDOM(html, { url }).window.document;
 
-function setup(settings: Settings = DEFAULT_SETTINGS, readyAfterPolls: () => number = () => 0) {
+function setup(
+  settings: Settings = DEFAULT_SETTINGS,
+  readyAfterPolls: () => number = () => 0,
+  stores: StoreAdapter[] = [adapter('a'), adapter('b')],
+) {
   const updates: StoreUpdate[] = [];
   const made: string[] = [];
   const session = createSearchSession({
-    adapters: [adapter('a'), adapter('b')],
+    getAdapters: () => stores,
     makeDriver: (id) => {
       made.push(id);
       return driver(readyAfterPolls());
@@ -122,6 +126,23 @@ describe('createSearchSession', () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(session.search('lcd')).toBeGreaterThan(first);
     expect(made).toEqual(['a', 'b', 'a', 'b']);
+  });
+
+  it('includes a store added to the list between two searches in the second one', async () => {
+    const stores = [adapter('a')];
+    const { session, updates, made } = setup(DEFAULT_SETTINGS, () => 0, stores);
+    session.search('lcd');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(made).toEqual(['a']);
+
+    stores.push(adapter('u-nowa-pl'));
+    const second = session.search('lcd');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(made).toEqual(['a', 'a', 'u-nowa-pl']);
+    expect(updates.filter((u) => u.searchId === second && u.storeId === 'u-nowa-pl').map((u) => u.status.kind)).toEqual([
+      'searching',
+      'ok',
+    ]);
   });
 
   it('hands out increasing search ids', () => {

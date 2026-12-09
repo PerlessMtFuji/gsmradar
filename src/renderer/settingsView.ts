@@ -24,7 +24,7 @@ function input(type: string, attrs: Partial<HTMLInputElement>): HTMLInputElement
   return node;
 }
 
-export function renderSettings(container: HTMLElement, stores: StoreInfo[], settings: Settings): void {
+export function renderSettings(container: HTMLElement, stores: Pick<StoreInfo, 'id' | 'name'>[], settings: Settings): void {
   const storeSet = fieldset('Przeszukiwane hurtownie');
   for (const store of stores) {
     const checked = !settings.disabledStores.includes(store.id);

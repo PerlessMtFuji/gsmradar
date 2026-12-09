@@ -3,7 +3,8 @@ import { type PageDriver, type RunOptions, runStoreSearch } from '../core/runner
 import type { Settings, StoreUpdate } from '../shared/types';
 
 export interface SearchSessionDeps {
-  adapters: StoreAdapter[];
+  /** Read at the start of every search, so stores added or removed in between are taken into account. */
+  getAdapters: () => StoreAdapter[];
   makeDriver: (storeId: string) => PageDriver;
   parse: RunOptions['parse'];
   getSettings: () => Settings;
@@ -31,7 +32,7 @@ export function createSearchSession(deps: SearchSessionDeps): { search(query: st
       const searchId = ++lastId;
       const settings = deps.getSettings();
 
-      for (const adapter of deps.adapters) {
+      for (const adapter of deps.getAdapters()) {
         const storeId = adapter.id;
         if (settings.disabledStores.includes(storeId)) {
           deps.emit({ searchId, storeId, status: { kind: 'disabled' }, products: [] });

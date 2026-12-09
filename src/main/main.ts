@@ -2,18 +2,20 @@ import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import { join } from 'node:path';
 import { adapters } from '../adapters';
 import { isStoreUrl } from '../core/diagnostics';
+import { createStoreRegistry, type StoreRegistry } from '../core/recipeStore';
 import { createThumbRegistry, withThumbnails } from '../core/thumbnails';
 import { CHANNELS, type StoreInfo } from '../shared/api';
 import type { Settings, StoreStatus } from '../shared/types';
 import { runCapture } from './capture';
 import { createElectronDriver, parseHtml } from './electronDriver';
 import { createSearchSession } from './searchSession';
-import { lexiconPath, loadLexicon, loadSettings, saveSettings } from './settings';
+import { lexiconPath, loadLexicon, loadRecipes, loadSettings, saveRecipes, saveSettings } from './settings';
 import { runSmoke } from './smoke';
 import { clearStoreSession, openStoreWindow, revealSearchWindow } from './storeWindows';
 import { registerThumbScheme, serveThumbnails } from './thumbnails';
 
-const homeUrlOf = (storeId: string): string => adapters.find((a) => a.id === storeId)?.homeUrl ?? '';
+const storeInfos = (registry: StoreRegistry): StoreInfo[] =>
+  registry.all().map(({ id, name, userAdded }) => ({ id, name, userAdded: userAdded === true }));
 
 function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -34,8 +36,13 @@ function createMainWindow(): BrowserWindow {
   return win;
 }
 
-function registerIpc(mainWindow: BrowserWindow): void {
+function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry): void {
   let settings = loadSettings();
+  const homeUrlOf = (storeId: string): string => registry.find(storeId)?.homeUrl ?? '';
+
+  registry.onChange(() => {
+    if (!mainWindow.isDestroyed()) mainWindow.webContents.send(CHANNELS.storesChanged, storeInfos(registry));
+  });
 
   // The newest search page per store. It outlives its search only when a bot check stopped it.
   const searchWindows = new Map<string, BrowserWindow>();
@@ -47,7 +54,7 @@ function registerIpc(mainWindow: BrowserWindow): void {
   let thumbsSearchId: number | undefined;
 
   const session = createSearchSession({
-    adapters,
+    getAdapters: () => registry.all(),
     makeDriver: (storeId) => {
       const stale = searchWindows.get(storeId);
       if (stale && !stale.isDestroyed() && !stale.isVisible()) stale.destroy();
@@ -72,16 +79,16 @@ function registerIpc(mainWindow: BrowserWindow): void {
     const q = typeof query === 'string' ? query.trim() : '';
     return q === '' ? 0 : session.search(q);
   });
-  ipcMain.handle(CHANNELS.getStores, (): StoreInfo[] => adapters.map(({ id, name }) => ({ id, name })));
+  ipcMain.handle(CHANNELS.getStores, (): StoreInfo[] => storeInfos(registry));
   ipcMain.handle(CHANNELS.getSettings, () => settings);
   ipcMain.handle(CHANNELS.setSettings, (_e, next: Settings) => (settings = saveSettings(next)));
   ipcMain.handle(CHANNELS.getLexicon, () => loadLexicon());
   ipcMain.handle(CHANNELS.openLexiconFile, async () => void (await shell.openPath(lexiconPath())));
   ipcMain.handle(CHANNELS.clearSession, (_e, storeId: unknown) => {
-    if (adapters.some((a) => a.id === storeId)) return clearStoreSession(storeId as string);
+    if (typeof storeId === 'string' && registry.find(storeId)) return clearStoreSession(storeId);
   });
   ipcMain.handle(CHANNELS.openStore, (_e, storeId: unknown, url: unknown) => {
-    const adapter = adapters.find((a) => a.id === storeId);
+    const adapter = typeof storeId === 'string' ? registry.find(storeId) : undefined;
     if (!adapter) return;
     if (typeof url === 'string') {
       // Product links come from shop pages; only ever follow them to the shop itself.
@@ -130,8 +137,14 @@ async function main(): Promise<void> {
     return;
   }
 
+  // The smoke check runs on the built-in stores only, whatever the user has added.
+  const registry =
+    smokeAt !== -1
+      ? createStoreRegistry({ builtIn: adapters, load: () => [], save: () => {} })
+      : createStoreRegistry({ builtIn: adapters, load: loadRecipes, save: saveRecipes });
+
   const mainWindow = createMainWindow();
-  registerIpc(mainWindow);
+  registerIpc(mainWindow, registry);
 
   if (smokeAt !== -1) {
     const [query, screenshot] = process.argv.slice(smokeAt + 1);

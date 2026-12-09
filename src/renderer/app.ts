@@ -30,6 +30,7 @@ const settingsToggle = $('settings-toggle');
 
 let stores: StoreInfo[] = [];
 let storeNames = new Map<string, string>();
+let ownStores = new Set<string>();
 let settings: Settings = DEFAULT_SETTINGS;
 let lexicon: Lexicon = { synonyms: [], variants: [] };
 /** Narrows the current results only; every new search starts unfiltered. */
@@ -55,7 +56,7 @@ function render(): void {
     filters,
   });
   filtersBar.update(arranged.facets, filters);
-  renderResults(results, arranged, storeNames, settings.compareVat);
+  renderResults(results, arranged, storeNames, settings.compareVat, ownStores);
   observeThumbs(results);
 }
 
@@ -86,6 +87,8 @@ function apply(update: (typeof early)[number]): void {
     return;
   }
   if (update.searchId !== currentSearchId) return;
+  // A store removed while it was still searching stays gone.
+  if (!storeNames.has(update.storeId)) return;
   statuses.set(update.storeId, update.status);
   productsByStore.set(update.storeId, update.products);
   render();
@@ -147,16 +150,36 @@ settingsPanel.addEventListener('click', (event) => {
   if ((event.target as HTMLElement).closest('.edit-lexicon')) void window.api.openLexiconFile();
 });
 
+function setStores(next: StoreInfo[]): void {
+  stores = next;
+  storeNames = new Map(stores.map((s) => [s.id, s.name]));
+  ownStores = new Set(stores.filter((s) => s.userAdded).map((s) => s.id));
+}
+
+/** A removed store takes its status and rows along; a new one waits for the next search. */
+function storesChanged(next: StoreInfo[]): void {
+  setStores(next);
+  for (const storeId of [...statuses.keys(), ...productsByStore.keys()]) {
+    if (storeNames.has(storeId)) continue;
+    statuses.delete(storeId);
+    productsByStore.delete(storeId);
+  }
+  if (!settingsPanel.hidden) renderSettings(settingsPanel, stores, settings);
+  render();
+}
+
 async function init(): Promise<void> {
-  [stores, settings, lexicon] = await Promise.all([
+  let initial: StoreInfo[];
+  [initial, settings, lexicon] = await Promise.all([
     window.api.getStores(),
     window.api.getSettings(),
     window.api.getLexicon(),
   ]);
-  storeNames = new Map(stores.map((s) => [s.id, s.name]));
+  setStores(initial);
   sortSelect.value = settings.sort;
   availableFirst.checked = settings.availableFirst;
   window.api.onStoreUpdate(apply);
+  window.api.onStoresChanged(storesChanged);
   render();
   queryInput.focus();
 }
