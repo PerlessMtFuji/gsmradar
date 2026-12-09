@@ -38,7 +38,9 @@ export type TeachEvent =
   | { type: 'yes' } | { type: 'no' } | { type: 'fix'; target: FixTarget } | { type: 'no-availability' }
   | { type: 'vat'; mode: VatMode } | { type: 'currency'; currency: Currency }
   | { type: 'phrase2'; text: string }
-  | { type: 'checked'; notes: string[] }
+  | { type: 'checked'; notes: string[]; failed?: true }
+  /** The user's click gave nothing usable; `target` switches what to point at next. */
+  | { type: 'pick-missed'; target?: FixTarget }
   | { type: 'save' } | { type: 'cancel' } | { type: 'closed' } | { type: 'challenge'; on: boolean };
 export type TeachEffect =
   | { do: 'load'; url: string } | { do: 'watch-search' } | { do: 'guess' }
@@ -61,6 +63,7 @@ export const MSG_FAILED = 'Nie umiem odczytać tej hurtowni.';
 export const MSG_DIAGNOSTICS_WARNING =
   'Zapisany plik zawiera ceny i dane konta widoczne na stronie. Sam zdecyduj, komu go wyślesz.';
 export const MSG_CHALLENGE = 'Hurtownia prosi o weryfikację — rozwiąż ją po lewej';
+export const MSG_PICK_AGAIN = 'To nie pasuje. Kliknij jeszcze raz w to samo miejsce w pierwszym produkcie.';
 
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 const TLD = /\.[a-z][a-z0-9-]*[a-z0-9]$/;
@@ -134,7 +137,7 @@ const USER_ANSWERS = new Set<TeachEvent['type']>([
 ]);
 
 /** Events the controller sends in answer to an effect. */
-const CONTROLLER_ANSWERS = new Set<TeachEvent['type']>(['loaded', 'read', 'checked']);
+const CONTROLLER_ANSWERS = new Set<TeachEvent['type']>(['loaded', 'read', 'checked', 'pick-missed']);
 
 export function teachReduce(s: TeachState, e: TeachEvent): Result {
   if (s.step === 'done') return ignore(s);
@@ -224,7 +227,17 @@ export function teachReduce(s: TeachState, e: TeachEvent): Result {
     }
     case 'checked': {
       if (s.step !== 'checking') return ignore(s);
+      // Checks that could not run never offer saving.
+      if (e.failed) return to(s, { step: 'failed', busy: false, message: MSG_FAILED });
       return to(s, { step: 'summary', busy: false, notes: [...e.notes] });
+    }
+    case 'pick-missed': {
+      if (s.step !== 'pick') return ignore(s);
+      // A click that gave nothing usable is a correction round: point again, until the rounds run out.
+      const rounds = s.rounds + 1;
+      if (rounds > MAX_ROUNDS) return to(s, { step: 'failed', rounds, busy: false, message: MSG_FAILED });
+      const target = e.target ?? s.pickTarget ?? 'cards';
+      return to(s, { rounds, pickTarget: target, busy: true, message: MSG_PICK_AGAIN }, [{ do: 'pick', target }]);
     }
     case 'save': {
       if (s.step !== 'summary') return ignore(s);

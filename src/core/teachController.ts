@@ -96,6 +96,8 @@ const MAX_NAME = 80;
 const PRICE_DEFAULTS = { currency: 'PLN', vatMode: 'nieznane' } as const;
 
 type Mode = { kind: 'new' } | { kind: 'reteach'; recipe: StoreRecipe };
+/** A proposed change to the draft. */
+type Patch = (d: Draft) => Draft;
 
 export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: TeachEvent): Promise<void> } {
   const { page } = deps;
@@ -118,7 +120,7 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
   let currencyChosen = false;
   let vatMode: VatMode = 'nieznane';
   const trials: { 1?: Trial; 2?: Trial } = {};
-  let proposals = new Map<FixTarget, Draft[]>();
+  let proposals = new Map<FixTarget, Patch[]>();
   let checks: CheckResult | null = null;
 
   const finished = (): boolean => state.step === 'done';
@@ -206,10 +208,17 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     if (watching) await stopWatching();
     try {
       await page.watchSearch();
-      watching = true;
     } catch {
       watching = false;
+      return;
     }
+    if (finished()) {
+      // Cancelled while the watch was starting: the discard found nothing to stop, so stop it here.
+      await quietly(() => page.stopWatch());
+      watching = false;
+      return;
+    }
+    watching = true;
   }
 
   async function onGuess(): Promise<void> {
@@ -243,30 +252,42 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     return n > 0 && n < minCards(1);
   }
 
-  /** Proposals for a target, made once per trial page; each is taken off the list when shown. */
-  function proposalList(target: FixTarget): Draft[] {
+  /**
+   * Proposals for a target, made once per trial page; each is taken off the list when shown. A proposal is a
+   * change to the draft as it is when shown (only the price, or only the card group), so earlier corrections stay.
+   */
+  function proposalList(target: FixTarget): Patch[] {
     let list = proposals.get(target);
     if (list) return list;
     const d = draft;
     list = [];
     if (d && target === 'price') {
       const g = guesses.find((x) => x.card === d.card);
-      for (const p of g?.prices ?? []) if (p.read.selector !== d.fields.price.selector) list.push({ ...d, fields: { ...d.fields, price: p.read }, priceVat: p.vat });
+      for (const p of g?.prices ?? []) {
+        if (p.read.selector !== d.fields.price.selector) list.push((x) => ({ ...x, fields: { ...x.fields, price: p.read }, priceVat: p.vat }));
+      }
     } else if (target === 'cards') {
-      for (const g of guesses) if (g.card !== d?.card) list.push(draftFromGuess(g));
+      for (const g of guesses) if (g.card !== d?.card) list.push(() => draftFromGuess(g));
     }
     // A name or availability is guessed once per card: nothing else to offer, the user points instead.
     proposals.set(target, list);
     return list;
   }
 
+  /** The card changed: lists made for the old card's fields no longer apply. */
+  function cardChanged(): void {
+    const cards = proposals.get('cards');
+    proposals = new Map(cards ? [['cards', cards]] : []);
+  }
+
   async function onNextProposal(target: FixTarget): Promise<void> {
     const trial = trials[state.run];
     const list = proposalList(target);
-    while (trial && list.length > 0) {
-      const next = list.shift()!;
+    while (trial && draft && list.length > 0) {
+      const next = list.shift()!(draft);
       const run = read(next, trial);
       if (checkRun(run, minCards(state.run)) !== null) continue;
+      if (next.card !== draft.card) cardChanged();
       draft = next;
       return answerRead(next, run);
     }
@@ -286,16 +307,29 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     return { trial: shot, picked: [...shot.doc.querySelectorAll('[data-wc-pick="1"]')] };
   }
 
+  /** A click that gives nothing usable is a missed click: the flow counts a round and asks to point again. */
   async function onPick(target: FixTarget): Promise<void> {
     const run = state.run;
     const next = target === 'cards' ? await pickCards(run) : await pickField(target);
-    if (!next) return answerRead(null, null);
+    if (finished()) return;
+    if (!next) return send({ type: 'pick-missed' });
     const result = read(next.draft, next.trial);
     // A pointed reading must pass the run checks, or saving would be refused later anyway.
-    if (checkRun(result, minCards(run)) !== null) return answerRead(null, null);
+    const problem = checkRun(result, minCards(run));
+    if (problem === 'few-prices' && target !== 'price') {
+      // The pointed part is right, only the prices are not read: keep it and point at the price.
+      adoptPicked(run, next);
+      return send({ type: 'pick-missed', target: 'price' });
+    }
+    if (problem) return send({ type: 'pick-missed' });
+    adoptPicked(run, next);
+    await answerRead(next.draft, result);
+  }
+
+  function adoptPicked(run: 1 | 2, next: { draft: Draft; trial: Trial }): void {
+    if (draft?.card !== next.draft.card) cardChanged();
     draft = next.draft;
     trials[run] = next.trial;
-    await answerRead(next.draft, result);
   }
 
   async function pickField(target: FixTarget): Promise<{ draft: Draft; trial: Trial } | null> {
@@ -371,7 +405,10 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     if (first !== 'challenge') return first;
     await send({ type: 'challenge', on: true });
     let outcome: 'results' | 'nothing' = 'nothing';
-    for (let waited = 0; waited < timing.challengeTimeoutMs && !finished(); waited += timing.challengePollMs) {
+    const since = deps.now().getTime();
+    // Wall time, including the time spent inside `page.search`.
+    const waiting = (): boolean => !finished() && deps.now().getTime() - since < timing.challengeTimeoutMs;
+    while (waiting()) {
       await timing.wait(timing.challengePollMs);
       const shot = await snapshot();
       if (!shot || CHALLENGE_SELECTORS.some((s) => shot.doc.querySelector(s))) continue;
@@ -392,7 +429,8 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
   async function onRunChecks(): Promise<void> {
     const t1 = trials[1];
     const t2 = trials[2];
-    if (!draft || !t1 || !t2) return send({ type: 'checked', notes: [] });
+    // Never a summary without computed checks: it would offer saving a store that was not checked.
+    if (!draft || !t1 || !t2) return send({ type: 'checked', notes: [], failed: true });
     const d = draft;
     const empty = await emptyCheck(d, [t1.doc, t2.doc]);
     if (finished()) return;
@@ -439,7 +477,11 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
 
   async function onSave(): Promise<void> {
     await quietly(() => page.highlight(null));
-    if (!draft || !search || !checks || !storeId) return;
+    if (!draft || !search || !checks || !storeId) {
+      // Nothing to save (cannot happen through the flow): at least let the caller clean up.
+      deps.onDiscard(storeId, reteach !== null);
+      return;
+    }
     const name = (state.name ?? '').slice(0, MAX_NAME) || hostName(homeUrl);
     deps.registry.upsert(
       buildRecipe({
@@ -487,8 +529,9 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     switch (effect.do) {
       case 'load': return { type: 'loaded', ok: false };
       case 'guess': case 'search': return { type: 'read', reading: null, problem: 'no-results' };
-      case 'next-proposal': case 'pick': return { type: 'read', reading: null };
-      case 'run-checks': return { type: 'checked', notes: [] };
+      case 'next-proposal': return { type: 'read', reading: null };
+      case 'pick': return { type: 'pick-missed' };
+      case 'run-checks': return { type: 'checked', notes: [], failed: true };
       default: return null;
     }
   }
@@ -527,12 +570,20 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     }
   }
 
-  if (reteach) {
-    void send({ type: 'name', text: reteach.name });
-    void quietly(() => page.load(reteach.loginUrl));
-  }
+  // A reteach starts at login with the old name and the old login page; events wait until that is done.
+  const ready: Promise<void> = reteach
+    ? (async () => {
+        await send({ type: 'name', text: reteach.name });
+        await quietly(() => page.load(reteach.loginUrl));
+      })().catch(() => {})
+    : Promise.resolve();
 
-  return { send };
+  return {
+    send: async (e) => {
+      await ready;
+      await send(e);
+    },
+  };
 }
 
 function hasCard(doc: Document, card: string): boolean {

@@ -7,6 +7,7 @@ import {
   MSG_NOT_ADDRESS,
   MSG_NOT_HTTPS,
   MSG_OTHER_PART,
+  MSG_PICK_AGAIN,
   MSG_POPULAR_PHRASE,
   normalizeAddress,
   teachReduce,
@@ -581,5 +582,59 @@ describe('teachReduce — busy', () => {
     const r = teachReduce(s, { type: 'results-visible' });
     expect(r.effects).toEqual([]);
     expect(r.state).toBe(s);
+  });
+});
+
+describe('teachReduce — missed clicks', () => {
+  /** At pointing at the price after the proposals ran out: round 1 used by the "no". */
+  const atPick = (): TeachState =>
+    drive(atConfirm1(), { type: 'no' }, { type: 'fix', target: 'price' }, { type: 'read', reading: null }).state;
+
+  it('counts a round, asks again and points again at the same target', () => {
+    const s = atPick();
+    expect(s.rounds).toBe(1);
+    const r = teachReduce(s, { type: 'pick-missed' });
+    expect(r.state).toMatchObject({ step: 'pick', pickTarget: 'price', busy: true, rounds: 2, message: MSG_PICK_AGAIN });
+    expect(r.effects).toEqual([{ do: 'pick', target: 'price' }]);
+  });
+
+  it('switches the target when the controller says what to point at', () => {
+    const s = drive(atConfirm1(), { type: 'no' }, { type: 'fix', target: 'cards' }, { type: 'read', reading: null }).state;
+    const r = teachReduce(s, { type: 'pick-missed', target: 'price' });
+    expect(r.state).toMatchObject({ step: 'pick', pickTarget: 'price', busy: true });
+    expect(r.effects).toEqual([{ do: 'pick', target: 'price' }]);
+  });
+
+  it('fails on the fourth counted round', () => {
+    let s = atPick();
+    s = drive(s, { type: 'pick-missed' }, { type: 'pick-missed' }).state;
+    expect(s).toMatchObject({ step: 'pick', rounds: 3 });
+    const r = teachReduce(s, { type: 'pick-missed' });
+    expect(r.state).toMatchObject({ step: 'failed', busy: false, message: MSG_FAILED });
+    expect(r.effects).toEqual([]);
+  });
+
+  it('a good click after a miss is read as usual and clears the message', () => {
+    const s = drive(atPick(), { type: 'pick-missed' }, { type: 'read', reading: R3 }).state;
+    expect(s.step).toBe('confirm');
+    expect(s.message).toBeUndefined();
+  });
+
+  it('is ignored outside pointing', () => {
+    const s = atConfirm1();
+    const r = teachReduce(s, { type: 'pick-missed' });
+    expect(r.state).toBe(s);
+    expect(r.effects).toEqual([]);
+  });
+});
+
+describe('teachReduce — checks that could not run', () => {
+  it('ends in failed with the diagnostics offer, not in a summary', () => {
+    const checking = drive(atConfirm2(), { type: 'yes' }).state;
+    expect(checking.step).toBe('checking');
+    const r = teachReduce(checking, { type: 'checked', notes: [], failed: true });
+    expect(r.state).toMatchObject({ step: 'failed', busy: false, message: MSG_FAILED });
+    expect(teachReduce(r.state, { type: 'save' }).effects).toEqual([]);
+    expect(teachReduce(r.state, { type: 'save-diagnostics' }).effects).toEqual([{ do: 'save-diagnostics' }]);
   });
 });

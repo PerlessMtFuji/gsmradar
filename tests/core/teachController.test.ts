@@ -15,7 +15,14 @@ import {
   type TeachPage,
   createTeachController,
 } from '../../src/core/teachController';
-import { MSG_ALREADY_KNOWN, MSG_LOAD_FAILED, MSG_NO_RESULTS_SEARCH, MSG_POPULAR_PHRASE, type TeachState } from '../../src/core/teachFlow';
+import {
+  MSG_ALREADY_KNOWN,
+  MSG_LOAD_FAILED,
+  MSG_NO_RESULTS_SEARCH,
+  MSG_PICK_AGAIN,
+  MSG_POPULAR_PHRASE,
+  type TeachState,
+} from '../../src/core/teachFlow';
 import type { StoreRecipe } from '../../src/shared/recipe';
 
 const FX = 'tests/fixtures';
@@ -57,6 +64,8 @@ class FakePage implements TeachPage {
   picks = 0;
   failLoad = false;
   failSnapshot = false;
+  /** Holds `watchSearch` until it resolves, like a page still setting up its listeners. */
+  watchGate: Promise<void> = Promise.resolve();
 
   constructor(private o: FakeOptions) {}
 
@@ -72,6 +81,7 @@ class FakePage implements TeachPage {
   }
   async watchSearch() {
     this.log.push('watch');
+    await this.watchGate;
     this.watching = true;
   }
   async stopWatch() {
@@ -381,6 +391,8 @@ describe('createTeachController — Mar-Cell', { timeout: SLOW }, () => {
         route: (start) => ({ shown: { html: '<html><body><div id="challenge-running"></div></body></html>', url: startUrl(start) }, outcome: 'challenge' }),
       }),
     );
+    let clock = 0;
+    t.deps.now = () => new Date((clock += 10));
     t.deps.timing = { challengePollMs: 10, challengeTimeoutMs: 50, wait: async () => {} };
     const c = createTeachController(t.deps, { kind: 'new' });
     await toFirstConfirm(t, c.send);
@@ -418,17 +430,158 @@ describe('createTeachController — Mar-Cell', { timeout: SLOW }, () => {
     expect(t.onDiscard).toHaveBeenCalledWith(null, false);
   });
 
-  it('saves diagnostics when asked after failing', async () => {
+  it('asks to click again after a miss, and fails only when the correction rounds run out', async () => {
     const t = setup(marcellOptions({ onPick: () => {} }));
     const c = createTeachController(t.deps, { kind: 'new' });
     await toFirstConfirm(t, c.send);
     await c.send({ type: 'no' });
     await c.send({ type: 'fix', target: 'title' });
-    // No other name to offer; the click hit nothing → failed.
+    // No other name to offer, and every click hits nothing: round 1 was the "no", rounds 2 and 3 the misses,
+    // the third miss is the fourth round.
+    expect(t.page.picks).toBe(3);
+    expect(t.states.some((s) => s.step === 'pick' && s.message === MSG_PICK_AGAIN)).toBe(true);
     expect(t.last().step).toBe('failed');
     expect(t.page.marks[t.page.marks.length - 1]).toBeNull();
     await c.send({ type: 'save-diagnostics' });
     expect(t.deps.saveDiagnostics).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the name after a missed click and a good one', async () => {
+    const t = setup(
+      marcellOptions({
+        onPick: (doc, n) => {
+          if (n === 2) doc.querySelector('article.product-miniature .product-title a')!.setAttribute('data-wc-pick', '1');
+        },
+      }),
+    );
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await toFirstConfirm(t, c.send);
+    const title = t.last().reading!.title;
+    await c.send({ type: 'no' });
+    await c.send({ type: 'fix', target: 'title' });
+    expect(t.page.picks).toBe(2);
+    expect(t.last()).toMatchObject({ step: 'confirm', busy: false, rounds: 2, reading: { title } });
+    expect(t.last().message).toBeUndefined();
+  });
+
+  it('asks to point at the price when the pointed product list reads too few prices', async () => {
+    const t = setup(
+      marcellOptions({
+        onPick: (doc, n) => {
+          const cards = [...doc.querySelectorAll('article.product-miniature')];
+          if (n <= 2) cards[n - 1]!.querySelector('.product-title a')!.setAttribute('data-wc-pick', '1');
+          // The store now asks for most prices.
+          if (n === 2) {
+            for (const card of cards.slice(2)) {
+              card.querySelectorAll('.price, .pricenetto').forEach((p) => (p.textContent = 'Zapytaj o cenę'));
+            }
+          }
+        },
+      }),
+    );
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await toFirstConfirm(t, c.send);
+    await c.send({ type: 'no' });
+    await c.send({ type: 'fix', target: 'cards' });
+    const afterCards = t.states.findIndex((s) => s.step === 'pick' && s.pickTarget === 'price');
+    expect(afterCards).toBeGreaterThan(-1);
+    expect(t.states[afterCards]!.message).toBe(MSG_PICK_AGAIN);
+    expect(t.page.picks).toBeGreaterThanOrEqual(3);
+  });
+
+  it('fails instead of offering to save when the checks could not run', async () => {
+    const t = setup(marcellOptions(), {
+      parse: (html, url) => {
+        if (html === 'BOOM') throw new Error('broken page');
+        return parse(html, url);
+      },
+    });
+    t.guestSearch.mockImplementation(async () => ({ html: 'BOOM', url: MC_HOME }));
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await toFirstConfirm(t, c.send);
+    await c.send({ type: 'yes' });
+    await c.send({ type: 'vat', mode: 'brutto' });
+    await c.send({ type: 'phrase2', text: 'bateria' });
+    await c.send({ type: 'yes' });
+    expect(t.last()).toMatchObject({ step: 'failed', busy: false });
+    expect(t.states.some((s) => s.step === 'summary')).toBe(false);
+    await c.send({ type: 'save' });
+    expect(t.upsert).not.toHaveBeenCalled();
+  });
+
+  it('gives up a verification by elapsed time, counting the time spent searching', async () => {
+    const t = setup(
+      marcellOptions({
+        route: (start) => ({ shown: { html: '<html><body></body></html>', url: startUrl(start) }, outcome: 'challenge' }),
+      }),
+    );
+    let clock = 0;
+    t.deps.now = () => new Date((clock += 400));
+    t.deps.timing = { challengePollMs: 1, challengeTimeoutMs: 2000, wait: async () => {} };
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await toFirstConfirm(t, c.send);
+    await c.send({ type: 'yes' });
+    await c.send({ type: 'vat', mode: 'brutto' });
+    await c.send({ type: 'phrase2', text: 'bateria' });
+    expect(t.last()).toMatchObject({ step: 'phrase2', busy: false, challenge: false });
+    expect(t.page.log.filter((l) => l === 'search').length).toBeLessThan(10);
+  });
+
+  it('stops a watch that started after the wizard was cancelled', async () => {
+    const t = setup(marcellOptions());
+    let release!: () => void;
+    t.page.watchGate = new Promise<void>((r) => (release = r));
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await c.send({ type: 'address', text: 'mar-cell.pl' });
+    const loggedIn = c.send({ type: 'logged-in' });
+    await vi.waitFor(() => expect(t.page.log).toContain('watch'));
+    await c.send({ type: 'cancel' });
+    release();
+    await loggedIn;
+    expect(t.page.watching).toBe(false);
+    expect(t.page.log[t.page.log.length - 1]).toBe('stop');
+    expect(t.onDiscard).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// A plain shop with three prices on each card
+
+const SHOP_HOME = 'https://sklep-test.pl/';
+const SHOP_RESULTS: Shown = {
+  url: 'https://sklep-test.pl/szukaj?q=bateria',
+  html: `<!doctype html><html><head><title>Sklep</title></head><body><main><div class="list">${[1, 2, 3, 4, 5]
+    .map(
+      (i) => `<article class="product"><h2 class="name"><a href="/p/${i}">Bateria iPhone ${10 + i}</a></h2>
+        <span class="gross">${120 + i},00 zł brutto</span><span class="net">${100 + i},00 zł netto</span>
+        <del class="old">${150 + i},00 zł</del><span class="stock">Dostępny</span></article>`,
+    )
+    .join('')}</div></main></body></html>`,
+};
+
+describe('createTeachController — proposals', { timeout: SLOW }, () => {
+  it('applies a proposed price to the reading as it is now, keeping earlier corrections', async () => {
+    const t = setup({
+      title: 'Sklep',
+      observation: { query: 'bateria', pageUrl: SHOP_HOME, inputSelector: 'input[name="q"]' },
+      route: (start) => ({ shown: { html: SHOP_RESULTS.html, url: startUrl(start) }, outcome: 'results' }),
+    });
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await c.send({ type: 'address', text: 'sklep-test.pl' });
+    await c.send({ type: 'no-login' });
+    t.page.shown = { ...SHOP_RESULTS };
+    await c.send({ type: 'results-visible' });
+    expect(t.last().reading).toMatchObject({ priceText: '121,00 zł brutto', hasAvailability: true });
+    await c.send({ type: 'no' });
+    await c.send({ type: 'fix', target: 'price' });
+    expect(t.last().reading?.priceText).toBe('101,00 zł netto');
+    // Availability is said not to be on the list, then the next price is asked for.
+    await c.send({ type: 'no' });
+    await c.send({ type: 'no-availability' });
+    await c.send({ type: 'no' });
+    await c.send({ type: 'fix', target: 'price' });
+    expect(t.last().reading).toMatchObject({ priceText: '151,00 zł', hasAvailability: false });
+    expect(t.page.marks[t.page.marks.length - 1]!.fields).toHaveLength(2);
   });
 });
 
@@ -535,6 +688,8 @@ describe('createTeachController — reteach', { timeout: SLOW }, () => {
     const old = await taught();
     const t = setup(marcellOptions());
     const c = createTeachController(t.deps, { kind: 'reteach', recipe: old });
+    // Any event waits for the start (old login page loaded); then the user moves on while logging in.
+    await c.send({ type: 'name', text: old.name });
     t.page.shown = { html: '<html><body></body></html>', url: 'https://mar-cell.pl/logowanie?back=my-account' };
     await c.send({ type: 'no-login' });
     t.page.shown = { ...MC_RESULTS };
@@ -547,6 +702,16 @@ describe('createTeachController — reteach', { timeout: SLOW }, () => {
     const r = t.upsert.mock.calls[0]![0];
     expect(r.loginUrl).toBe('https://mar-cell.pl/logowanie?back=my-account');
     expect(r.id).toBe(old.id);
+  });
+
+  it('waits for the start of a reteach, even when the page fails to load', async () => {
+    const old = await taught();
+    const t = setup(marcellOptions());
+    t.page.failLoad = true;
+    const c = createTeachController(t.deps, { kind: 'reteach', recipe: old });
+    await c.send({ type: 'no-login' });
+    expect(t.page.log[0]).toBe(`load ${old.loginUrl}`);
+    expect(t.last()).toMatchObject({ step: 'search', name: old.name });
   });
 
   it('discards as a reteach', async () => {
