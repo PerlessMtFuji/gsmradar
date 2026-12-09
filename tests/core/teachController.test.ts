@@ -1,0 +1,560 @@
+import { readFileSync } from 'node:fs';
+import { JSDOM } from 'jsdom';
+import { describe, expect, it, vi } from 'vitest';
+import { marcell } from '../../src/adapters/marcell';
+import type { SearchStart } from '../../src/core/adapter';
+import { adapterFromRecipe } from '../../src/core/recipeAdapter';
+import { sanitizeRecipes } from '../../src/core/recipeStore';
+import { NONSENSE_QUERY, type SearchObservation } from '../../src/core/teachChecks';
+import {
+  NOTE_NO_AVAILABILITY,
+  NOTE_NO_EMPTY_MARKER,
+  NOTE_NO_LOGIN_MARKER,
+  NOTE_VAT_UNKNOWN,
+  type TeachDeps,
+  type TeachPage,
+  createTeachController,
+} from '../../src/core/teachController';
+import { MSG_ALREADY_KNOWN, MSG_LOAD_FAILED, MSG_NO_RESULTS_SEARCH, MSG_POPULAR_PHRASE, type TeachState } from '../../src/core/teachFlow';
+import type { StoreRecipe } from '../../src/shared/recipe';
+
+const FX = 'tests/fixtures';
+/** Guessing over whole saved store pages takes a second or two per trial; more when the suite runs in parallel. */
+const SLOW = 20_000;
+const file = (p: string): string => readFileSync(`${FX}/${p}`, 'utf8');
+const parse = (html: string, url: string): Document => new JSDOM(html, { url }).window.document;
+
+const probe = parse('<!doctype html><html><body></body></html>', 'https://example.pl/');
+const isSelector = (s: string): boolean => {
+  try {
+    probe.querySelector(s);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+interface Shown { html: string; url: string }
+type Outcome = 'results' | 'nothing' | 'challenge';
+type Mark = { card: string; fields: string[] } | null;
+
+interface FakeOptions {
+  title?: string;
+  observation: Omit<SearchObservation, 'resultUrl'> | null;
+  /** What the store shows for a search the program starts. */
+  route: (start: SearchStart) => { shown: Shown; outcome: Outcome };
+  /** Stamps `data-wc-pick="1"` like a click would; called with the page and the pick's number (1, 2...). */
+  onPick?: (doc: Document, n: number) => void;
+}
+
+/** A store page that serves saved files. */
+class FakePage implements TeachPage {
+  log: string[] = [];
+  shown: Shown = { html: '<html><body></body></html>', url: 'about:blank' };
+  marks: Mark[] = [];
+  starts: SearchStart[] = [];
+  watching = false;
+  picks = 0;
+  failLoad = false;
+  failSnapshot = false;
+
+  constructor(private o: FakeOptions) {}
+
+  async load(url: string) {
+    this.log.push(`load ${url}`);
+    if (this.failLoad) throw new Error('net::ERR_NAME_NOT_RESOLVED');
+    this.shown = { html: '<html><head><title>x</title></head><body><a href="/konto">Konto</a></body></html>', url };
+    return { ok: true, title: this.o.title ?? '' };
+  }
+  async snapshot() {
+    if (this.failSnapshot) throw new Error('gone');
+    return { ...this.shown };
+  }
+  async watchSearch() {
+    this.log.push('watch');
+    this.watching = true;
+  }
+  async stopWatch() {
+    this.log.push('stop');
+    const was = this.watching;
+    this.watching = false;
+    return was ? this.o.observation : null;
+  }
+  async search(start: SearchStart, _card: string, _timeoutMs: number) {
+    this.log.push('search');
+    this.starts.push(start);
+    const r = this.o.route(start);
+    this.shown = r.shown;
+    return r.outcome;
+  }
+  async highlight(mark: Mark) {
+    this.marks.push(mark);
+  }
+  async pick() {
+    this.picks++;
+    const doc = parse(this.shown.html, this.shown.url);
+    doc.querySelectorAll('[data-wc-pick]').forEach((e) => e.removeAttribute('data-wc-pick'));
+    this.o.onPick?.(doc, this.picks);
+    this.shown = { html: doc.documentElement.outerHTML, url: this.shown.url };
+    return true;
+  }
+}
+
+const startUrl = (s: SearchStart): string => (s.kind === 'url' ? s.url : `${s.url}#${s.query}`);
+
+function setup(o: FakeOptions, extra: Partial<TeachDeps> = {}) {
+  const page = new FakePage(o);
+  const states: TeachState[] = [];
+  const upsert = vi.fn<(r: StoreRecipe) => void>();
+  const onDiscard = vi.fn<(id: string | null, reteach: boolean) => void>();
+  const guestSearch = vi.fn<TeachDeps['guestSearch']>(async () => null);
+  const deps: TeachDeps = {
+    page,
+    guestSearch,
+    parse,
+    registry: { hasHost: () => false, upsert },
+    preferVat: 'brutto',
+    now: () => new Date('2026-12-09T10:00:00Z'),
+    onState: (s) => states.push(s),
+    onDiscard,
+    saveDiagnostics: vi.fn(),
+    timing: { challengePollMs: 1, challengeTimeoutMs: 1000, wait: async () => {} },
+    ...extra,
+  };
+  const last = (): TeachState => states[states.length - 1]!;
+  return { page, states, upsert, onDiscard, guestSearch, deps, last };
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Mar-Cell
+
+const MC_HOME = 'https://mar-cell.pl/';
+const MC_RESULTS: Shown = {
+  html: file('marcell/lcd-iphone-13.html'),
+  url: 'https://mar-cell.pl/szukaj?controller=search&s=lcd+iphone+13',
+};
+const MC_EMPTY = file('marcell/empty.html');
+
+const marcellOptions = (over: Partial<FakeOptions> = {}): FakeOptions => ({
+  title: '  Mar-Cell – części GSM  ',
+  observation: { query: 'lcd iphone 13', pageUrl: MC_HOME, inputSelector: 'input[name="s"]' },
+  route: (start) => {
+    const url = startUrl(start);
+    return url.includes(NONSENSE_QUERY)
+      ? { shown: { html: MC_EMPTY, url }, outcome: 'nothing' }
+      : { shown: { html: MC_RESULTS.html, url }, outcome: 'results' };
+  },
+  ...over,
+});
+
+/** Address → logged in → the user's search shows Mar-Cell results → the guess. */
+async function toFirstConfirm(t: ReturnType<typeof setup>, send: (e: Parameters<ReturnType<typeof createTeachController>['send']>[0]) => Promise<void>) {
+  await send({ type: 'address', text: 'mar-cell.pl' });
+  await send({ type: 'logged-in' });
+  t.page.shown = { ...MC_RESULTS };
+  await send({ type: 'results-visible' });
+}
+
+describe('createTeachController — Mar-Cell', { timeout: SLOW }, () => {
+  it('runs the whole happy path and saves a recipe that reads like the built-in adapter', async () => {
+    const t = setup(marcellOptions());
+    t.guestSearch.mockImplementation(async (start) => ({ html: MC_RESULTS.html, url: startUrl(start) }));
+    const c = createTeachController(t.deps, { kind: 'new' });
+
+    await toFirstConfirm(t, c.send);
+    const expected = marcell.extract(parse(MC_RESULTS.html, MC_RESULTS.url), MC_RESULTS.url)[0]!;
+    expect(t.last().step).toBe('confirm');
+    expect(t.last().name).toBe('Mar-Cell – części GSM');
+    expect(t.last().reading?.title).toBe(expected.title);
+    expect(t.last().reading?.priceText).toBe(expected.price.text);
+    expect(t.last().ask).toEqual({ amountText: expected.price.text, labelled: 'brutto', needCurrency: false });
+
+    await c.send({ type: 'yes' });
+    expect(t.last().step).toBe('vat');
+    await c.send({ type: 'vat', mode: 'brutto' });
+    expect(t.last().step).toBe('phrase2');
+    await c.send({ type: 'phrase2', text: 'bateria' });
+    expect(t.last().step).toBe('confirm');
+    expect(t.last().run).toBe(2);
+    await c.send({ type: 'yes' });
+    expect(t.last().step).toBe('summary');
+    expect(t.last().busy).toBe(false);
+    expect(t.last().notes).toContain(NOTE_NO_LOGIN_MARKER);
+    expect(t.last().notes).toContain(NOTE_NO_AVAILABILITY);
+    expect(t.last().notes).not.toContain(NOTE_VAT_UNKNOWN);
+
+    // The guest check used the first search, as a guest would run it.
+    expect(t.guestSearch).toHaveBeenCalledTimes(1);
+    expect(startUrl(t.guestSearch.mock.calls[0]![0])).toBe('https://mar-cell.pl/szukaj?controller=search&s=lcd%20iphone%2013');
+    // The nonsense phrase was searched for the "no results" check.
+    expect(t.page.starts.some((s) => startUrl(s).includes(NONSENSE_QUERY))).toBe(true);
+
+    await c.send({ type: 'save' });
+    expect(t.upsert).toHaveBeenCalledTimes(1);
+    const r = t.upsert.mock.calls[0]![0];
+    expect(sanitizeRecipes([r], isSelector)).toEqual([r]);
+    expect(r.id).toBe('u-mar-cell-pl');
+    expect(r.homeUrl).toBe(MC_HOME);
+    expect(r.name).toBe('Mar-Cell – części GSM');
+    expect(r.taughtAt).toBe('2026-12-09T10:00:00.000Z');
+    expect(r.vatMode).toBe('brutto');
+    expect(r.currency).toBe('PLN');
+    expect(r.priceRate).toBeGreaterThanOrEqual(0.8);
+    expect(r.login).toEqual({ mode: 'unknown' });
+    expect(r.search).toEqual({ kind: 'url', template: 'https://mar-cell.pl/szukaj?controller=search&s={query}' });
+    // Neither phrase is kept in the recipe.
+    expect(JSON.stringify(r)).not.toMatch(/lcd|iphone|bateria/i);
+
+    const doc = parse(MC_RESULTS.html, MC_RESULTS.url);
+    const mine = adapterFromRecipe(r).extract(doc, MC_RESULTS.url).map((p) => p.url);
+    expect(mine).toEqual(marcell.extract(doc, MC_RESULTS.url).map((p) => p.url));
+
+    expect(t.last().step).toBe('done');
+    expect(t.page.marks[t.page.marks.length - 1]).toBeNull();
+    expect(t.onDiscard).not.toHaveBeenCalled();
+  });
+
+  it('highlights the card, name and price on every way into confirm, and clears it on cancel', async () => {
+    const t = setup(marcellOptions());
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await toFirstConfirm(t, c.send);
+    expect(t.page.marks).toHaveLength(1);
+    const mark = t.page.marks[0]!;
+    expect(mark).not.toBeNull();
+    const doc = parse(MC_RESULTS.html, MC_RESULTS.url);
+    const first = doc.querySelector(mark!.card)!;
+    expect(first.querySelector(mark!.fields[0]!)?.textContent?.trim()).toBe(t.last().reading!.title);
+    expect(first.querySelector(mark!.fields[1]!)?.textContent?.replace(/\s+/g, ' ').trim()).toBe(t.last().reading!.priceText);
+    expect(mark!.fields).toHaveLength(2);
+
+    await c.send({ type: 'yes' });
+    await c.send({ type: 'vat', mode: 'brutto' });
+    await c.send({ type: 'phrase2', text: 'bateria' });
+    expect(t.page.marks).toHaveLength(2);
+    expect(t.page.marks[1]).toEqual(mark);
+
+    await c.send({ type: 'cancel' });
+    expect(t.page.marks[t.page.marks.length - 1]).toBeNull();
+    expect(t.onDiscard).toHaveBeenCalledWith('u-mar-cell-pl', false);
+    expect(t.upsert).not.toHaveBeenCalled();
+  });
+
+  it('offers the next price, then lets the user point at a price', async () => {
+    const t = setup(
+      marcellOptions({
+        onPick: (doc) => {
+          // A click on the netto price of the first product.
+          doc.querySelector('article.product-miniature .pricenetto')!.setAttribute('data-wc-pick', '1');
+        },
+      }),
+    );
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await toFirstConfirm(t, c.send);
+    expect(t.last().reading?.priceText).toMatch(/brutto/);
+
+    await c.send({ type: 'no' });
+    await c.send({ type: 'fix', target: 'price' });
+    expect(t.last().step).toBe('confirm');
+    expect(t.last().proposal).toBe(true);
+    expect(t.last().reading?.priceText).toMatch(/netto/);
+
+    // The list is not started again: the only other price was shown, so the user points.
+    await c.send({ type: 'no' });
+    await c.send({ type: 'fix', target: 'price' });
+    expect(t.page.picks).toBe(1);
+    expect(t.last().step).toBe('confirm');
+    expect(t.last().proposal).toBeUndefined();
+    expect(t.last().reading?.priceText).toMatch(/^cena netto: 145[.,]53/);
+    expect(t.last().ask?.labelled).toBe('netto');
+    expect(t.page.marks).toHaveLength(3);
+    expect(t.page.marks[2]!.fields[1]).toMatch(/pricenetto/);
+  });
+
+  it('builds the product list from two pointed names', async () => {
+    const t = setup(
+      marcellOptions({
+        onPick: (doc, n) => {
+          const titles = doc.querySelectorAll('article.product-miniature .product-title a');
+          titles[n - 1]!.setAttribute('data-wc-pick', '1');
+        },
+      }),
+    );
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await toFirstConfirm(t, c.send);
+    const before = t.last().reading;
+    await c.send({ type: 'no' });
+    await c.send({ type: 'fix', target: 'cards' });
+    expect(t.page.picks).toBe(2);
+    expect(t.last().step).toBe('confirm');
+    expect(t.last().reading?.title).toBe(before?.title);
+    expect(t.last().reading?.priceText).toBe(before?.priceText);
+  });
+
+  it('puts the store name from the host when the page has no title', async () => {
+    const t = setup(marcellOptions({ title: '   ' }));
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await c.send({ type: 'address', text: 'https://www.mar-cell.pl/sklep' });
+    expect(t.last().name).toBe('mar-cell.pl');
+  });
+
+  it('refuses a store that is already known', async () => {
+    const t = setup(marcellOptions(), { registry: { hasHost: () => true, upsert: vi.fn() } });
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await c.send({ type: 'address', text: 'mar-cell.pl' });
+    expect(t.last().step).toBe('address');
+    expect(t.last().message).toBe(MSG_ALREADY_KNOWN);
+    expect(t.last().busy).toBe(false);
+  });
+
+  it('turns a failed load into a message, not a busy wizard', async () => {
+    const t = setup(marcellOptions());
+    t.page.failLoad = true;
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await c.send({ type: 'address', text: 'mar-cell.pl' });
+    expect(t.last()).toMatchObject({ step: 'address', busy: false, message: MSG_LOAD_FAILED });
+  });
+
+  it('turns a failed snapshot into "no results" and watches the next search', async () => {
+    const t = setup(marcellOptions());
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await c.send({ type: 'address', text: 'mar-cell.pl' });
+    await c.send({ type: 'logged-in' });
+    t.page.failSnapshot = true;
+    await c.send({ type: 'results-visible' });
+    expect(t.last()).toMatchObject({ step: 'search', busy: false, message: MSG_NO_RESULTS_SEARCH });
+    expect(t.page.watching).toBe(true);
+  });
+
+  it('asks for a more popular part when the list is short, restarting the watch', async () => {
+    const t = setup(marcellOptions());
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await c.send({ type: 'address', text: 'mar-cell.pl' });
+    await c.send({ type: 'logged-in' });
+    const doc = parse(MC_RESULTS.html, MC_RESULTS.url);
+    [...doc.querySelectorAll('article.product-miniature')].slice(2).forEach((a) => a.remove());
+    t.page.shown = { html: doc.documentElement.outerHTML, url: MC_RESULTS.url };
+    await c.send({ type: 'results-visible' });
+    expect(t.last()).toMatchObject({ step: 'search', busy: false, message: MSG_POPULAR_PHRASE });
+    expect(t.page.log.filter((l) => l === 'watch' || l === 'stop')).toEqual(['watch', 'stop', 'watch']);
+    expect(t.page.watching).toBe(true);
+  });
+
+  it('waits out a verification and goes on once the results show', async () => {
+    let solved = false;
+    const challengePage = '<html><body><form id="challenge-form"></form></body></html>';
+    const t = setup(
+      marcellOptions({
+        route: (start) => {
+          const url = startUrl(start);
+          if (!solved) return { shown: { html: challengePage, url }, outcome: 'challenge' };
+          return { shown: { html: MC_RESULTS.html, url }, outcome: 'results' };
+        },
+      }),
+    );
+    let polls = 0;
+    t.deps.timing = {
+      challengePollMs: 1,
+      challengeTimeoutMs: 1000,
+      wait: async () => {
+        polls++;
+        if (polls === 3) {
+          solved = true;
+          t.page.shown = { html: MC_RESULTS.html, url: t.page.shown.url };
+        }
+      },
+    };
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await toFirstConfirm(t, c.send);
+    await c.send({ type: 'yes' });
+    await c.send({ type: 'vat', mode: 'brutto' });
+    await c.send({ type: 'phrase2', text: 'bateria' });
+    const on = t.states.findIndex((s) => s.challenge);
+    expect(on).toBeGreaterThan(-1);
+    const off = t.states.findIndex((s, i) => i > on && !s.challenge);
+    expect(off).toBeGreaterThan(on);
+    expect(t.last()).toMatchObject({ step: 'confirm', run: 2, busy: false, challenge: false });
+  });
+
+  it('gives up waiting for a verification after the time limit', async () => {
+    const t = setup(
+      marcellOptions({
+        route: (start) => ({ shown: { html: '<html><body><div id="challenge-running"></div></body></html>', url: startUrl(start) }, outcome: 'challenge' }),
+      }),
+    );
+    t.deps.timing = { challengePollMs: 10, challengeTimeoutMs: 50, wait: async () => {} };
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await toFirstConfirm(t, c.send);
+    await c.send({ type: 'yes' });
+    await c.send({ type: 'vat', mode: 'brutto' });
+    await c.send({ type: 'phrase2', text: 'bateria' });
+    expect(t.last()).toMatchObject({ step: 'phrase2', busy: false, challenge: false });
+  });
+
+  it('records no-login stores without a guest check', async () => {
+    const t = setup(marcellOptions());
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await c.send({ type: 'address', text: 'mar-cell.pl' });
+    await c.send({ type: 'no-login' });
+    t.page.shown = { ...MC_RESULTS };
+    await c.send({ type: 'results-visible' });
+    await c.send({ type: 'yes' });
+    await c.send({ type: 'vat', mode: 'nieznane' });
+    await c.send({ type: 'phrase2', text: 'bateria' });
+    await c.send({ type: 'yes' });
+    expect(t.guestSearch).not.toHaveBeenCalled();
+    expect(t.last().notes).toContain(NOTE_VAT_UNKNOWN);
+    expect(t.last().notes).not.toContain(NOTE_NO_LOGIN_MARKER);
+    await c.send({ type: 'save' });
+    const r = t.upsert.mock.calls[0]![0];
+    expect(r.login).toEqual({ mode: 'none' });
+    expect(r.vatMode).toBe('nieznane');
+    expect(sanitizeRecipes([r], isSelector)).toEqual([r]);
+  });
+
+  it('discards with no id when no address was accepted', async () => {
+    const t = setup(marcellOptions());
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await c.send({ type: 'closed' });
+    expect(t.onDiscard).toHaveBeenCalledWith(null, false);
+  });
+
+  it('saves diagnostics when asked after failing', async () => {
+    const t = setup(marcellOptions({ onPick: () => {} }));
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await toFirstConfirm(t, c.send);
+    await c.send({ type: 'no' });
+    await c.send({ type: 'fix', target: 'title' });
+    // No other name to offer; the click hit nothing → failed.
+    expect(t.last().step).toBe('failed');
+    expect(t.page.marks[t.page.marks.length - 1]).toBeNull();
+    await c.send({ type: 'save-diagnostics' });
+    expect(t.deps.saveDiagnostics).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// CCS
+
+const CCS_HOME = 'https://ccsonline.biz.pl/';
+const CCS_RESULTS: Shown = { html: file('ccsonline/logged-in-results.html'), url: 'https://ccsonline.biz.pl/szukaj?controller=search&s=lcd' };
+const CCS_EMPTY = '<html><body><main><section id="content"><p class="no-products">Brak produktów</p></section></main></body></html>';
+
+const ccsOptions = (): FakeOptions => ({
+  title: 'CCS Online',
+  observation: { query: 'lcd', pageUrl: CCS_HOME, inputSelector: 'input[name="s"]' },
+  route: (start) => {
+    const url = startUrl(start);
+    return url.includes(NONSENSE_QUERY)
+      ? { shown: { html: CCS_EMPTY, url }, outcome: 'nothing' }
+      : { shown: { html: CCS_RESULTS.html, url }, outcome: 'results' };
+  },
+});
+
+describe('createTeachController — CCS', { timeout: SLOW }, () => {
+  it('marks availability too, and stops marking it once the user says it is not on the list', async () => {
+    const t = setup(ccsOptions());
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await c.send({ type: 'address', text: 'ccsonline.biz.pl' });
+    await c.send({ type: 'no-login' });
+    t.page.shown = { ...CCS_RESULTS };
+    await c.send({ type: 'results-visible' });
+    expect(t.last().reading?.hasAvailability).toBe(true);
+    expect(t.page.marks[0]!.fields).toHaveLength(3);
+    await c.send({ type: 'no' });
+    await c.send({ type: 'no-availability' });
+    expect(t.last()).toMatchObject({ step: 'confirm', reading: { hasAvailability: false, stock: null } });
+    expect(t.page.marks).toHaveLength(2);
+    expect(t.page.marks[1]!.fields).toEqual(t.page.marks[0]!.fields.slice(0, 2));
+  });
+
+  it('detects the login marker and that guests see no prices', async () => {
+    const t = setup(ccsOptions());
+    t.guestSearch.mockImplementation(async (start) => ({ html: file('ccsonline/guest-results.html'), url: startUrl(start) }));
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await c.send({ type: 'address', text: 'ccsonline.biz.pl' });
+    await c.send({ type: 'logged-in' });
+    t.page.shown = { ...CCS_RESULTS };
+    await c.send({ type: 'results-visible' });
+    expect(t.last().step).toBe('confirm');
+    await c.send({ type: 'yes' });
+    await c.send({ type: 'vat', mode: 'brutto' });
+    await c.send({ type: 'phrase2', text: 'lcd' });
+    await c.send({ type: 'yes' });
+    expect(t.last().step).toBe('summary');
+    expect(t.last().notes).not.toContain(NOTE_NO_LOGIN_MARKER);
+    expect(t.last().notes).not.toContain(NOTE_NO_EMPTY_MARKER);
+    await c.send({ type: 'save' });
+    const r = t.upsert.mock.calls[0]![0];
+    expect(r.login).toMatchObject({ mode: 'detected', requiresLogin: true });
+    expect(r.empty).toHaveProperty('selector');
+    expect(sanitizeRecipes([r], isSelector)).toEqual([r]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Teaching again
+
+describe('createTeachController — reteach', { timeout: SLOW }, () => {
+  let once: Promise<StoreRecipe> | undefined;
+  const taught = (): Promise<StoreRecipe> => (once ??= teach());
+  async function teach(): Promise<StoreRecipe> {
+    const t = setup(marcellOptions());
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await toFirstConfirm(t, c.send);
+    await c.send({ type: 'yes' });
+    await c.send({ type: 'vat', mode: 'brutto' });
+    await c.send({ type: 'phrase2', text: 'bateria' });
+    await c.send({ type: 'yes' });
+    await c.send({ type: 'save' });
+    return { ...t.upsert.mock.calls[0]![0], name: 'Mój Mar-Cell', loginUrl: 'https://mar-cell.pl/moje-konto' };
+  }
+
+  it('keeps the id, address and name, starting from the login step', async () => {
+    const old = await taught();
+    const t = setup(marcellOptions({ title: 'Inny tytuł' }));
+    const c = createTeachController(t.deps, { kind: 'reteach', recipe: old });
+    expect(t.last()).toMatchObject({ step: 'login', reteach: true, name: 'Mój Mar-Cell' });
+    await c.send({ type: 'logged-in' });
+    t.page.shown = { ...MC_RESULTS };
+    await c.send({ type: 'results-visible' });
+    await c.send({ type: 'yes' });
+    await c.send({ type: 'vat', mode: 'netto' });
+    await c.send({ type: 'phrase2', text: 'bateria' });
+    await c.send({ type: 'yes' });
+    await c.send({ type: 'save' });
+    const r = t.upsert.mock.calls[0]![0];
+    expect(r.id).toBe(old.id);
+    expect(r.homeUrl).toBe(old.homeUrl);
+    expect(r.loginUrl).toBe(old.loginUrl);
+    expect(r.name).toBe('Mój Mar-Cell');
+    expect(r.vatMode).toBe('netto');
+    expect(sanitizeRecipes([r], isSelector)).toEqual([r]);
+  });
+
+  it('takes the page the user ended up on during login as the login page', async () => {
+    const old = await taught();
+    const t = setup(marcellOptions());
+    const c = createTeachController(t.deps, { kind: 'reteach', recipe: old });
+    t.page.shown = { html: '<html><body></body></html>', url: 'https://mar-cell.pl/logowanie?back=my-account' };
+    await c.send({ type: 'no-login' });
+    t.page.shown = { ...MC_RESULTS };
+    await c.send({ type: 'results-visible' });
+    await c.send({ type: 'yes' });
+    await c.send({ type: 'vat', mode: 'brutto' });
+    await c.send({ type: 'phrase2', text: 'bateria' });
+    await c.send({ type: 'yes' });
+    await c.send({ type: 'save' });
+    const r = t.upsert.mock.calls[0]![0];
+    expect(r.loginUrl).toBe('https://mar-cell.pl/logowanie?back=my-account');
+    expect(r.id).toBe(old.id);
+  });
+
+  it('discards as a reteach', async () => {
+    const old = await taught();
+    const t = setup(marcellOptions());
+    const c = createTeachController(t.deps, { kind: 'reteach', recipe: old });
+    await c.send({ type: 'cancel' });
+    expect(t.onDiscard).toHaveBeenCalledWith(old.id, true);
+    expect(t.upsert).not.toHaveBeenCalled();
+  });
+});
