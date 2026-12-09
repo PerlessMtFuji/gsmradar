@@ -18,7 +18,7 @@ export async function runCapture(storeId: string, query: string, outFile: string
       await driver.start(adapter.startSearch(query));
       const deadline = Date.now() + 15000;
       while (Date.now() < deadline) {
-        if (await driver.probe([adapter.selectors.results, adapter.selectors.empty])) break;
+        if (await driver.probe([adapter.selectors.results, ...(adapter.selectors.empty ? [adapter.selectors.empty] : [])])) break;
         await sleep(250);
       }
       await sleep(1000); // let late-rendering prices settle

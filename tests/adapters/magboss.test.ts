@@ -62,7 +62,7 @@ describe('magboss adapter', () => {
   });
 
   it('does not see the no-results message on a results page', () => {
-    expect(doc.querySelector(magboss.selectors.empty)).toBeNull();
+    expect(doc.querySelector(magboss.selectors.empty!)).toBeNull();
   });
 
   it('points at the login page the shop links to', () => {

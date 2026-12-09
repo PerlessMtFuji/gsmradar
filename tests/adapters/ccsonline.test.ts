@@ -10,7 +10,7 @@ describe('ccsonline adapter, as a guest', () => {
     expect(ccsonline.requiresLogin).toBe(true);
   });
   it('sees the shop\'s "no results" message', () => {
-    expect(guestSearch().querySelector(ccsonline.selectors.empty)).not.toBeNull();
+    expect(guestSearch().querySelector(ccsonline.selectors.empty!)).not.toBeNull();
   });
   it('is recognized as not logged in', () => {
     expect(guestSearch().querySelector(ccsonline.selectors.loggedIn)).toBeNull();
@@ -30,7 +30,7 @@ describe('ccsonline adapter, product cards', () => {
 
   it('recognizes the results page', () => {
     expect(doc.querySelector(ccsonline.selectors.results)).not.toBeNull();
-    expect(doc.querySelector(ccsonline.selectors.empty)).toBeNull();
+    expect(doc.querySelector(ccsonline.selectors.empty!)).toBeNull();
   });
   it('extracts every card', () => {
     expect(products).toHaveLength(13);

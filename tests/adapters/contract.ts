@@ -33,7 +33,7 @@ export function adapterContract(a: StoreAdapter, fixtures: { results: string; em
 
   it('recognizes a no-results page', () => {
     const doc = loadFixture(fixtures.empty, a.homeUrl);
-    expect(doc.querySelector(a.selectors.empty)).not.toBeNull();
+    expect(doc.querySelector(a.selectors.empty!)).not.toBeNull();
     expect(doc.querySelector(a.selectors.results)).toBeNull();
   });
 }

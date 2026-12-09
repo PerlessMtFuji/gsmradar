@@ -57,7 +57,7 @@ export async function runStoreSearch(
     ...challenges,
     ...(a.selectors.loginPage ? [a.selectors.loginPage] : []),
     a.selectors.results,
-    a.selectors.empty,
+    ...(a.selectors.empty ? [a.selectors.empty] : []),
   ];
   let keepPage = false;
   const end = (status: StoreStatus, products: Product[] = []): StoreOutcome => ({ status, products });

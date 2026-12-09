@@ -70,7 +70,7 @@ describe('mobileparts adapter', () => {
   });
 
   it('does not see the no-results message on a results page', () => {
-    expect(doc.querySelector(mobileparts.selectors.empty)).toBeNull();
+    expect(doc.querySelector(mobileparts.selectors.empty!)).toBeNull();
   });
 });
 

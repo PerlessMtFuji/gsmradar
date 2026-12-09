@@ -1,0 +1,40 @@
+import type { Currency, VatMode } from './types';
+
+/** Where to read one value on a card. `selector: ''` is the card itself; no `attr` means the element's text. */
+export interface FieldRead { selector: string; attr?: string }
+export interface ImageRead { selector: string; from: 'img' | 'background' }
+export type RecipeSearch =
+  /** `template` holds exactly one `{query}`. */
+  | { kind: 'url'; template: string }
+  | { kind: 'form'; url: string; inputSelector: string; submitSelector?: string };
+export type RecipeLogin =
+  | { mode: 'none' }
+  | { mode: 'detected'; selector: string; requiresLogin: boolean }
+  | { mode: 'unknown' };
+export interface RecipeFields {
+  title: FieldRead;
+  url: FieldRead;
+  price: FieldRead;
+  availability?: FieldRead;
+  image?: ImageRead;
+  sku?: FieldRead;
+}
+
+/** Everything the program learned about a store, as data. `adapterFromRecipe` turns it into a StoreAdapter. */
+export interface StoreRecipe {
+  version: 1;
+  id: string;
+  name: string;
+  homeUrl: string;
+  loginUrl: string;
+  taughtAt: string;
+  currency: Currency;
+  vatMode: VatMode;
+  search: RecipeSearch;
+  card: string;
+  fields: RecipeFields;
+  empty: { selector: string } | { unsure: true };
+  login: RecipeLogin;
+  /** 0..1: the lower of the two learning attempts' share of cards with an amount. */
+  priceRate: number;
+}

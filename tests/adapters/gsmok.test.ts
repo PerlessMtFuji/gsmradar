@@ -51,7 +51,7 @@ describe('gsmok adapter', () => {
   });
 
   it('does not see the no-results message on a results page', () => {
-    expect(doc.querySelector(gsmok.selectors.empty)).toBeNull();
+    expect(doc.querySelector(gsmok.selectors.empty!)).toBeNull();
   });
 });
 
@@ -91,7 +91,7 @@ describe('gsmok adapter, client-side results list (logged in)', () => {
   });
 
   it('does not see the no-results message on a results page', () => {
-    expect(doc.querySelector(gsmok.selectors.empty)).toBeNull();
+    expect(doc.querySelector(gsmok.selectors.empty!)).toBeNull();
   });
 
   // The item template returns an <li>, which InstantSearch puts inside its own li.ais-Hits-item.

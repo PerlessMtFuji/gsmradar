@@ -19,8 +19,8 @@ export interface StoreAdapter {
   selectors: {
     /** Present once the product list has rendered. */
     results: string;
-    /** Present when the store says there are no results. */
-    empty: string;
+    /** Present when the store says there are no results; absent when the recipe cannot name one. */
+    empty?: string;
     /** Present when the store sent us to its login page instead of results. */
     loginPage?: string;
     /** Present only for a logged-in session. */
@@ -33,6 +33,14 @@ export interface StoreAdapter {
    * for shops that draw their account links in the browser after the page loads.
    */
   loggedInWaitMs?: number;
+  /** True for a store the user taught the program (as opposed to a built-in adapter). */
+  userAdded?: boolean;
+  /** Absent = check `selectors.loggedIn`. 'none': the store has no login. 'unknown': we cannot tell. */
+  loginCheck?: 'none' | 'unknown';
+  /** Set: page loaded and this many ms without cards or anything recognised = "nothing found or the page changed". */
+  emptyUnsureAfterMs?: number;
+  /** Share of cards with an amount, measured when the store was taught. */
+  expectedPriceRate?: number;
   startSearch(query: string): SearchStart;
   /** Pure: reads products out of a results page. URLs must be absolute. */
   extract(doc: Document, pageUrl: string): Product[];
