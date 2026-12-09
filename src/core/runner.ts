@@ -60,6 +60,7 @@ export async function runStoreSearch(
     ...(a.selectors.empty ? [a.selectors.empty] : []),
   ];
   let keepPage = false;
+  let loadedSince: number | undefined;
   const end = (status: StoreStatus, products: Product[] = []): StoreOutcome => ({ status, products });
 
   try {
@@ -92,7 +93,9 @@ export async function runStoreSearch(
         }
         let { html, url } = await d.snapshot();
         let doc = o.parse(html, url);
-        let guest = doc.querySelector(a.selectors.loggedIn) === null;
+        // A store with loginCheck set has no marker to look for: it is never treated as a guest.
+        const checksLogin = a.loginCheck === undefined;
+        let guest = checksLogin && doc.querySelector(a.selectors.loggedIn) === null;
         if (guest && a.loggedInWaitMs) {
           const until = Math.min(Date.now() + a.loggedInWaitMs, deadline);
           while (Date.now() < until && (await d.probe([a.selectors.loggedIn])) === null) {
@@ -110,7 +113,26 @@ export async function runStoreSearch(
         const seen = new Set<string>();
         const products = a.extract(doc, url).filter((p) => !seen.has(p.url) && seen.add(p.url));
         if (products.length === 0) return end(UNRECOGNIZED);
-        return end({ kind: 'ok', count: products.length, guest }, products);
+        const status: StoreStatus = { kind: 'ok', count: products.length, guest };
+        if (a.loginCheck === 'unknown') status.login = 'unchecked';
+        if (a.expectedPriceRate !== undefined) {
+          const rate = products.filter((p) => p.price.amount !== null).length / products.length;
+          if (rate < a.expectedPriceRate / 2) status.priceDoubt = true;
+        }
+        return end(status, products);
+      }
+
+      if (a.emptyUnsureAfterMs !== undefined && (await d.loaded())) {
+        loadedSince ??= Date.now();
+        if (Date.now() - loadedSince >= a.emptyUnsureAfterMs) {
+          if (o.signal.aborted) return null;
+          const needsMarker = a.requiresLogin && a.loginCheck === undefined;
+          if (needsMarker && (await d.probe([a.selectors.loggedIn])) === null) return end({ kind: 'login' });
+          if (o.signal.aborted) return null;
+          return end({ kind: 'empty', unsure: true });
+        }
+      } else {
+        loadedSince = undefined;
       }
 
       if (Date.now() >= deadline) {
@@ -131,9 +153,13 @@ export function statusLabel(s: StoreStatus): string {
     case 'searching':
       return 'szuka…';
     case 'ok':
-      return `✓ ${s.count}${s.guest ? ' · ceny bez logowania' : ''}`;
+      return (
+        `✓ ${s.count}${s.guest ? ' · ceny bez logowania' : ''}` +
+        (s.login === 'unchecked' ? ' · logowanie niesprawdzane' : '') +
+        (s.priceDoubt ? ' · odczyt cen niepewny — naucz od nowa' : '')
+      );
     case 'empty':
-      return 'brak wyników';
+      return s.unsure ? 'nic nie znaleziono albo strona się zmieniła' : 'brak wyników';
     case 'login':
       return 'zaloguj';
     case 'challenge':

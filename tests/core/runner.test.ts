@@ -215,7 +215,112 @@ describe('runStoreSearch', () => {
   });
 });
 
+describe('runStoreSearch for user-added stores', () => {
+  const cards = '<div class="p">A</div>';
+
+  it("loginCheck 'none': ok as non-guest, no login note, loggedIn never probed or awaited", async () => {
+    const probed: string[][] = [];
+    const d = new FakeDriver({ hits: ['.p'], html: cards });
+    const orig = d.probe.bind(d);
+    d.probe = async (s) => {
+      probed.push(s);
+      return orig(s);
+    };
+    const out = await settle(run(d, { ...adapter, loginCheck: 'none', loggedInWaitMs: 2000, selectors: { ...adapter.selectors, loggedIn: ':not(*)' } }));
+    expect(out?.status).toEqual({ kind: 'ok', count: 1, guest: false });
+    expect(probed.flat()).not.toContain(':not(*)');
+  });
+
+  it("loginCheck 'unknown': ok as non-guest with login unchecked", async () => {
+    const d = new FakeDriver({ hits: ['.p'], html: cards });
+    const out = await settle(run(d, { ...adapter, requiresLogin: true, loginCheck: 'unknown' }));
+    expect(out?.status).toEqual({ kind: 'ok', count: 1, guest: false, login: 'unchecked' });
+  });
+
+  it('reports unsure-empty when the page loaded and nothing showed for emptyUnsureAfterMs', async () => {
+    const d = new FakeDriver({ hits: [null], loaded: true });
+    const out = await settle(run(d, { ...adapter, emptyUnsureAfterMs: 4000 }));
+    expect(out).toEqual({ status: { kind: 'empty', unsure: true }, products: [] });
+    expect(d.disposed).toBe(true);
+  });
+
+  it('reports unsure-empty not earlier than emptyUnsureAfterMs', async () => {
+    const d = new FakeDriver({ hits: [null], loaded: true });
+    const pending = run(d, { ...adapter, emptyUnsureAfterMs: 4000 });
+    let done = false;
+    void pending.then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(done).toBe(true);
+  });
+
+  it('reports login when a login-only store shows nothing and no logged-in marker', async () => {
+    const d = new FakeDriver({ hits: [null], loaded: true });
+    const out = await settle(run(d, { ...adapter, requiresLogin: true, emptyUnsureAfterMs: 4000 }));
+    expect(out?.status).toEqual({ kind: 'login' });
+  });
+
+  it('keeps waiting while the page is still loading, then times out', async () => {
+    const d = new FakeDriver({ hits: [null], loaded: false });
+    const out = await settle(run(d, { ...adapter, emptyUnsureAfterMs: 4000 }));
+    expect(out?.status).toEqual({ kind: 'timeout' });
+  });
+
+  it('without emptyUnsureAfterMs and an empty selector, an unknown page is unrecognized after the limit', async () => {
+    const { empty: _e, ...selectors } = adapter.selectors;
+    void _e;
+    const d = new FakeDriver({ hits: [null], loaded: true });
+    const out = await settle(run(d, { ...adapter, selectors }));
+    expect(out?.status).toEqual({ kind: 'error', message: 'nie rozpoznano strony' });
+  });
+
+  const tenCards = (withPrice: number) => ({
+    ...adapter,
+    expectedPriceRate: 0.9,
+    extract: (doc: Document) =>
+      [...doc.querySelectorAll('.p')].map((el, i) => ({
+        storeId: 'test',
+        title: el.textContent ?? '',
+        price: i < withPrice ? parsePrice('10,00 zł', { currency: 'PLN', vatMode: 'netto' }) : { amount: null, currency: 'PLN', vatMode: 'netto' },
+        availabilityText: '',
+        inStock: null,
+        url: 'https://shop.test/p/' + i,
+      })),
+  }) as StoreAdapter;
+  const ten = Array.from({ length: 10 }, (_, i) => `<div class="p">${i}</div>`).join('');
+
+  it('flags priceDoubt when the share of priced products is under half the expected rate', async () => {
+    const out = await settle(run(new FakeDriver({ hits: ['.p'], html: ten }), tenCards(4)));
+    expect(out?.status).toEqual({ kind: 'ok', count: 10, guest: true, priceDoubt: true });
+  });
+
+  it('does not flag priceDoubt at half the expected rate or above', async () => {
+    const out = await settle(run(new FakeDriver({ hits: ['.p'], html: ten }), tenCards(5)));
+    expect(out?.status).toEqual({ kind: 'ok', count: 10, guest: true });
+  });
+
+  it('never flags priceDoubt without expectedPriceRate', async () => {
+    const { expectedPriceRate: _r, ...a } = tenCards(0);
+    void _r;
+    const out = await settle(run(new FakeDriver({ hits: ['.p'], html: ten }), a));
+    expect(out?.status).toEqual({ kind: 'ok', count: 10, guest: true });
+  });
+});
+
 describe('statusLabel', () => {
+  it.each([
+    [{ kind: 'ok', count: 4, guest: false, login: 'unchecked' }, '✓ 4 · logowanie niesprawdzane'],
+    [{ kind: 'ok', count: 4, guest: false, priceDoubt: true }, '✓ 4 · odczyt cen niepewny — naucz od nowa'],
+    [
+      { kind: 'ok', count: 4, guest: false, login: 'unchecked', priceDoubt: true },
+      '✓ 4 · logowanie niesprawdzane · odczyt cen niepewny — naucz od nowa',
+    ],
+    [{ kind: 'empty', unsure: true }, 'nic nie znaleziono albo strona się zmieniła'],
+  ] as const)('labels %j as %s', (status, label) => {
+    expect(statusLabel(status)).toBe(label);
+  });
+
   it.each([
     [{ kind: 'searching' }, 'szuka…'],
     [{ kind: 'ok', count: 12, guest: false }, '✓ 12'],
