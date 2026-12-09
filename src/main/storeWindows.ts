@@ -10,11 +10,12 @@ const windows = new Map<string, BrowserWindow>();
 /** Kept outside AppData on purpose: both the user and the adapter author must find these files. */
 export const diagnosticsDir = (): string => join(app.getPath('documents'), 'WycenaCzesci', 'diagnostyka');
 
-async function saveForDiagnostics(a: StoreAdapter, win: BrowserWindow): Promise<void> {
-  const html: string = await win.webContents.executeJavaScript('document.documentElement.outerHTML');
+/** Saves the page shown in `wc` to the diagnostics folder and shows the file. */
+export async function saveForDiagnostics(storeId: string, wc: Electron.WebContents): Promise<void> {
+  const html: string = await wc.executeJavaScript('document.documentElement.outerHTML');
   const dir = diagnosticsDir();
   mkdirSync(dir, { recursive: true });
-  const file = diagnosticsPath(dir, a.id, new Date());
+  const file = diagnosticsPath(dir, storeId, new Date());
   writeFileSync(file, html, 'utf8');
   shell.showItemInFolder(file);
 }
@@ -45,7 +46,7 @@ function storeMenu(a: StoreAdapter, win: BrowserWindow): Menu {
     { label: 'Wstecz', click: () => wc.navigationHistory.goBack() },
     { label: 'Odśwież', accelerator: 'F5', click: () => wc.reload() },
     { label: 'Strona logowania', click: () => void win.loadURL(a.loginUrl) },
-    { label: 'Zapisz stronę do diagnostyki', click: () => void saveForDiagnostics(a, win) },
+    { label: 'Zapisz stronę do diagnostyki', click: () => void saveForDiagnostics(a.id, win.webContents) },
     { label: 'Wyczyść sesję', click: () => void confirmAndClear(a, win) },
   ]);
 }

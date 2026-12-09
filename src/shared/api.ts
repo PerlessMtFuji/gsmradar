@@ -1,4 +1,5 @@
-import type { Lexicon, Settings, StoreUpdate } from './types';
+import type { FixTarget, TeachEvent, TeachState } from '../core/teachFlow';
+import type { Currency, Lexicon, Settings, StoreUpdate, VatMode } from './types';
 
 export interface StoreInfo {
   id: string;
@@ -35,4 +36,40 @@ export const CHANNELS = {
   openStore: 'open-store',
   clearSession: 'clear-session',
   openLexiconFile: 'open-lexicon-file',
+  teachState: 'teach-state',
+  teachSend: 'teach-send',
 } as const;
+
+/** What the store wizard's panel may ask the main process (exposed as `window.teach`). */
+export interface TeachApi {
+  onState(cb: (s: TeachState) => void): void;
+  send(e: TeachEvent): Promise<void>;
+}
+
+const MAX_PANEL_TEXT = 2000;
+const NO_FIELDS = ['logged-in', 'no-login', 'results-visible', 'yes', 'no', 'no-availability', 'save', 'cancel', 'save-diagnostics'] as const;
+const TEXT_EVENTS = ['address', 'name', 'phrase2'] as const;
+const FIX_TARGETS: readonly FixTarget[] = ['title', 'price', 'availability', 'cards', 'wrong-results'];
+const VAT_MODES: readonly VatMode[] = ['netto', 'brutto', 'nieznane'];
+const CURRENCIES: readonly Currency[] = ['PLN', 'EUR', 'USD', 'GBP'];
+
+const isIn = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === 'string' && (list as readonly string[]).includes(v);
+
+/**
+ * An event sent by the wizard panel, rebuilt from known fields only; null for anything the panel may not send
+ * (the controller's own answers included).
+ */
+export function panelEvent(raw: unknown): TeachEvent | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  const type = r['type'];
+  if (isIn(NO_FIELDS, type)) return { type };
+  if (isIn(TEXT_EVENTS, type)) {
+    const text = r['text'];
+    return typeof text === 'string' && text.length <= MAX_PANEL_TEXT ? { type, text } : null;
+  }
+  if (type === 'fix') return isIn(FIX_TARGETS, r['target']) ? { type, target: r['target'] } : null;
+  if (type === 'vat') return isIn(VAT_MODES, r['mode']) ? { type, mode: r['mode'] } : null;
+  if (type === 'currency') return isIn(CURRENCIES, r['currency']) ? { type, currency: r['currency'] } : null;
+  return null;
+}

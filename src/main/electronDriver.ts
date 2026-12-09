@@ -10,7 +10,11 @@ const preparedPartitions = new Set<string>();
 
 /** Stores see a plain Chromium user agent; some reject browsers they do not know. */
 export function prepareStoreSession(storeId: string): Electron.Session {
-  const partition = storePartition(storeId);
+  return prepareSession(storePartition(storeId));
+}
+
+/** The same preparation for any partition (the wizard's temporary guest pages use in-memory ones). */
+export function prepareSession(partition: string): Electron.Session {
   const ses = session.fromPartition(partition);
   if (!preparedPartitions.has(partition)) {
     ses.setUserAgent(ses.getUserAgent().replace(/\s(Electron|wycena-czesci)\/\S+/gi, ''));
@@ -62,25 +66,36 @@ function firstPresent(selectors: string[]): string | null {
   return selectors.find((s) => document.querySelector(s) !== null) ?? null;
 }
 
-/** A hidden browser window in the store's own persistent session. */
-export function createElectronDriver(storeId: string): PageDriver & { window: BrowserWindow } {
-  prepareStoreSession(storeId);
+/**
+ * A hidden browser window in the store's own persistent session, or in `o.partition` when given
+ * (a partition without `persist:` lives in memory only).
+ */
+export function createElectronDriver(storeId: string, o: { partition?: string } = {}): PageDriver & { window: BrowserWindow } {
+  const partition = o.partition ?? storePartition(storeId);
+  prepareSession(partition);
   const window = new BrowserWindow({
     show: false,
     width: 1280,
     height: 900,
-    webPreferences: { partition: storePartition(storeId), backgroundThrottling: false, sandbox: true },
+    webPreferences: { partition, backgroundThrottling: false, sandbox: true },
   });
   const wc = window.webContents;
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
   wc.setAudioMuted(true);
+  const driver = createPageDriver(wc, () => {
+    if (!window.isDestroyed()) window.destroy();
+  });
+  return { ...driver, window };
+}
 
+/** Drives one page (a hidden window's or a view's); `dispose` gets rid of what holds it. */
+export function createPageDriver(wc: Electron.WebContents, dispose: () => void): PageDriver {
   // Resolves as soon as the document is there to look at. Waiting for the full load would let one
   // slow advert or tracker hold up results that are already on the page.
   const load = (url: string) =>
     new Promise<void>((resolve, reject) => {
       wc.once('dom-ready', () => resolve());
-      window.loadURL(url).then(resolve, (e: unknown) => {
+      wc.loadURL(url).then(resolve, (e: unknown) => {
         // A redirect or a script-driven navigation cancels the first load; the page still arrives.
         if (isAbortedNavigation(e)) resolve();
         else reject(new Error(describeLoadError(e)));
@@ -88,7 +103,6 @@ export function createElectronDriver(storeId: string): PageDriver & { window: Br
     });
 
   return {
-    window,
     async start(s: SearchStart) {
       await load(s.url);
       if (s.kind === 'form') {
@@ -103,7 +117,7 @@ export function createElectronDriver(storeId: string): PageDriver & { window: Br
       }
     },
     async probe(selectors) {
-      if (window.isDestroyed()) return null;
+      if (wc.isDestroyed()) return null;
       try {
         return await wc.executeJavaScript(`(${firstPresent.toString()})(${JSON.stringify(selectors)})`);
       } catch {
@@ -111,14 +125,12 @@ export function createElectronDriver(storeId: string): PageDriver & { window: Br
       }
     },
     async loaded() {
-      return !window.isDestroyed() && !wc.isLoading();
+      return !wc.isDestroyed() && !wc.isLoading();
     },
     async snapshot() {
       const html: string = await wc.executeJavaScript('document.documentElement.outerHTML');
       return { html, url: wc.getURL() };
     },
-    dispose() {
-      if (!window.isDestroyed()) window.destroy();
-    },
+    dispose,
   };
 }

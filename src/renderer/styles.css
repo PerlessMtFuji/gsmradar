@@ -420,3 +420,142 @@ td.thumb:not(.thumb-missing):hover::after {
   padding: 0;
   text-decoration: underline;
 }
+
+/* The store wizard's panel (teach.html): one question at a time beside the store page. */
+body.teach-panel {
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+}
+
+#teach {
+  flex: 1;
+  overflow: auto;
+  padding: 20px 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  line-height: 1.45;
+}
+
+#teach p {
+  margin: 0;
+}
+
+#teach .step-no {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+#teach h1.question,
+#teach p.question {
+  font-size: 17px;
+  font-weight: 600;
+  margin: 0;
+}
+
+#teach .reading {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+#teach .reading-label {
+  color: var(--muted);
+}
+
+#teach .reading-value {
+  overflow-wrap: anywhere;
+}
+
+#teach .hint,
+#teach .busy {
+  color: var(--muted);
+}
+
+#teach .message {
+  color: var(--warn);
+}
+
+#teach .notice {
+  padding: 8px 10px;
+  border: 1px solid var(--warn);
+  border-radius: 6px;
+  color: var(--warn);
+  font-weight: 600;
+}
+
+#teach .warning {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+#teach .notes {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+#teach .field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+#teach .field-label {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+#teach input[type='text'] {
+  font: inherit;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+#teach input[type='text']:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+#teach .answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#teach .answers button {
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+#teach .answers button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+#teach button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+#teach button.cancel {
+  align-self: flex-start;
+  margin-top: 12px;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--muted);
+  text-decoration: underline;
+}
