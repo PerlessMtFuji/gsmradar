@@ -27,6 +27,34 @@ Program nie zna Twoich haseł — pamięta tylko sesję, tak jak przeglądarka. 
 Stany na pasku: `zaloguj` (sesja wygasła), `wymaga weryfikacji` (sklep pokazał captchę — kliknij i rozwiąż ją w oknie),
 `błąd: nie rozpoznano strony` (sklep zmienił wygląd, wtyczka wymaga poprawki).
 
+## Jak dodać własną hurtownię
+
+1. Otwórz Ustawienia ⚙, w sekcji **Przeszukiwane hurtownie** kliknij **Dodaj hurtownię**.
+2. Wklej adres hurtowni (musi zaczynać się od `https`). Po lewej pojawi się jej prawdziwa strona, po prawej wąski panel programu z pytaniami.
+3. Zaloguj się po lewej, tak jak zwykle. Jeśli hurtownia nie wymaga logowania, kliknij to w panelu.
+4. Wyszukaj po lewej popularną część, np. baterię. Gdy zobaczysz listę wyników, kliknij **Widzę wyniki**.
+5. Program zaznaczy pierwszy produkt, jego nazwę i cenę. Jeśli się zgadza, kliknij **Tak**. Jeśli nie, kliknij **Nie**, wybierz, co jest złe, i wskaż właściwe miejsce kliknięciem po lewej.
+6. Odpowiedz, czy cena na stronie jest już z VAT (brutto), czy bez (netto). Jeśli sklep sam podpisuje cenę, program tylko to potwierdzi.
+7. Wyszukaj drugą część. Program sprawdzi, czy odczytuje ją tak samo dobrze.
+8. Na koniec zobaczysz podsumowanie. Kliknij **Dodaj hurtownię**. Przycisk **Przerwij dodawanie** jest w każdym kroku — nic wtedy nie zostaje zapisane.
+
+Dodaną hurtownię znajdziesz w Ustawieniach. Przy niej są przyciski:
+- **Naucz od nowa** — gdy sklep zmienił wygląd i ceny źle się czytają. Logowanie zostaje.
+- **Usuń** — usuwa hurtownię razem z logowaniem.
+
+Co znaczą napisy:
+- **własna** — hurtownia dodana przez Ciebie, nie jedna z sześciu wbudowanych.
+- **logowanie niesprawdzane** — program nie umie sprawdzić, czy jesteś zalogowany. Ceny mogą być gościnne, więc sprawdź to sam w oknie hurtowni.
+- **odczyt cen niepewny — naucz od nowa** — ceny przestały wyglądać wiarygodnie. Kliknij **Naucz od nowa**.
+- **nic nie znaleziono albo strona się zmieniła** — sklep nie pokazał wyników. Jeśli fraza na pewno ma wyniki, naucz hurtownię od nowa.
+
+### Ograniczenia
+
+- Program czyta ceny tak, jak Ty je potwierdzisz. Pilnuje, żeby odczyt był spójny, ale nie sprawdzi, czy to prawda.
+- Gdy sklep zmieni wygląd, odczyt się psuje. Program to pokaże przy nazwie hurtowni. Nie zauważy jednak, gdy sklep w tym samym miejscu zacznie pokazywać inną cenę (np. bez VAT zamiast z VAT).
+- Niektórych hurtowni nie da się dodać: mają nietypową budowę, wyniki bez powtarzalnych kart albo cenę widoczną dopiero na stronie produktu. Kreator powie to wprost.
+- Każda dodana hurtownia to jedno ukryte okno więcej przy każdym szukaniu. Przy kilkunastu hurtowniach wyszukiwanie będzie wolniejsze. Limitu w tej wersji nie ma.
+
 ## Gdy hurtownia przestaje działać
 
 W oknie hurtowni wyszukaj cokolwiek ręcznie i wybierz **Zapisz stronę do diagnostyki**.
