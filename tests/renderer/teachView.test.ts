@@ -174,6 +174,16 @@ describe('renderTeach: steps', () => {
     expect(eventOf(summary, 'Dodaj hurtownię')).toEqual({ type: 'save' });
   });
 
+  it('the summary gives both runs and the VAT choice', () => {
+    const at = (vatMode: 'netto' | 'brutto' | 'nieznane', run1 = 24, run2 = 7) =>
+      text(panel(state('summary', { stepNo: 7, name: 'S', reading, summary: { run1, run2, vatMode } })));
+    expect(at('brutto')).toContain('W pierwszej próbie odczytałem 24 produkty, w drugiej 7.');
+    expect(at('brutto', 1, 5)).toContain('W pierwszej próbie odczytałem 1 produkt, w drugiej 5.');
+    expect(at('brutto')).toContain('Ceny: brutto');
+    expect(at('netto')).toContain('Ceny: netto');
+    expect(at('nieznane')).toContain('Ceny: nie wiem — będą pokazywane osobno');
+  });
+
   it('a failure offers saving the page for diagnostics with the warning', () => {
     const el = panel(state('failed', { stepNo: 4, message: MSG_FAILED }));
     expect(text(el)).toContain('Nie umiem odczytać tej hurtowni.');

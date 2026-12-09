@@ -3,7 +3,7 @@
 // with that name. Everything read from the store page goes in through textContent or an input's value.
 // See docs/superpowers/specs/2026-12-09-kreator-hurtowni-design.md, "Jak to wygląda dla użytkownika".
 import { MSG_CHALLENGE, MSG_DIAGNOSTICS_WARNING, MSG_FAILED, type FixTarget, type TeachEvent, type TeachState } from '../core/teachFlow';
-import type { Currency } from '../shared/types';
+import type { Currency, VatMode } from '../shared/types';
 
 const TOTAL_STEPS = 7;
 
@@ -50,6 +50,12 @@ const PICK_QUESTION: Record<FixTarget, string> = {
   availability: 'Kliknij po lewej dostępność pierwszego produktu.',
   cards: 'Kliknij po lewej nazwę pierwszego produktu, potem drugiego.',
   'wrong-results': 'Kliknij po lewej nazwę pierwszego produktu.',
+};
+
+const VAT_TEXT: Record<VatMode, string> = {
+  brutto: 'brutto',
+  netto: 'netto',
+  nieznane: 'nie wiem — będą pokazywane osobno',
 };
 
 const CURRENCIES: Array<[Currency, string]> = [
@@ -176,7 +182,13 @@ function body(s: TeachState): Body {
       return { details: [], answers: [] };
     case 'summary': {
       const details: HTMLElement[] = [];
-      if (s.reading) details.push(node('p', '', `W ostatniej próbie odczytałem ${products(s.reading.count)}.`));
+      const sum = s.summary;
+      if (sum) {
+        details.push(node('p', '', `W pierwszej próbie odczytałem ${products(sum.run1)}, w drugiej ${sum.run2}.`));
+        details.push(node('p', '', `Ceny: ${VAT_TEXT[sum.vatMode]}`));
+      } else if (s.reading) {
+        details.push(node('p', '', `W ostatniej próbie odczytałem ${products(s.reading.count)}.`));
+      }
       if (s.notes.length > 0) {
         const list = node('ul', 'notes');
         for (const note of s.notes) list.append(node('li', '', note));

@@ -86,6 +86,16 @@ describe('watch / stopWatch', () => {
     expect(JSON.stringify(seen ?? null)).not.toContain('tajne-haslo');
   });
 
+  it('ignores a field next to a password field when there is no form', () => {
+    document.body.innerHTML = '<div class="login"><div><input id="u" type="text"></div><div><input type="password"></div><button>Zaloguj</button></div>';
+    const user = document.querySelector<HTMLInputElement>('#u')!;
+    run(pageScripts.watch);
+    type(user, 'jan.kowalski');
+    enter(user);
+    document.querySelector('button')!.click();
+    expect(run(pageScripts.stopWatch)).toBeNull();
+  });
+
   it('ignores account fields such as e-mail', () => {
     document.body.innerHTML = '<input type="email" id="m"><input type="text" autocomplete="username" id="u">';
     run(pageScripts.watch);

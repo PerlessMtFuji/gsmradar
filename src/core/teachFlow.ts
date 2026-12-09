@@ -9,6 +9,8 @@ export type TeachStep =
   | 'vat' | 'currency' | 'phrase2' | 'checking' | 'summary' | 'failed' | 'done';
 export type FixTarget = 'title' | 'price' | 'availability' | 'cards' | 'wrong-results';
 export interface Reading { count: number; title: string; priceText: string; stock: boolean | null; hasAvailability: boolean }
+/** Products read in the first and the second trial, and the VAT choice. */
+export interface TeachSummary { run1: number; run2: number; vatMode: VatMode }
 export interface TeachState {
   step: TeachStep;
   stepNo: number;                       // 1..7 for "Krok N z 7"
@@ -24,7 +26,8 @@ export interface TeachState {
   ask?: { amountText: string; labelled: 'netto' | 'brutto' | null; needCurrency: boolean };
   loginAnswer?: 'logged-in' | 'none';   // 'none' -> the controller skips the login check
   notes: string[];
-  message?: string;                     // error or request shown to the user
+  summary?: TeachSummary;               // what the summary shows besides the notes, once the checks passed
+  message?: string;                    // error or request shown to the user
   busy: boolean;
   challenge: boolean;
 }
@@ -38,7 +41,7 @@ export type TeachEvent =
   | { type: 'yes' } | { type: 'no' } | { type: 'fix'; target: FixTarget } | { type: 'no-availability' }
   | { type: 'vat'; mode: VatMode } | { type: 'currency'; currency: Currency }
   | { type: 'phrase2'; text: string }
-  | { type: 'checked'; notes: string[]; failed?: true }
+  | { type: 'checked'; notes: string[]; failed?: true; summary?: TeachSummary }
   /** The user's click gave nothing usable; `target` switches what to point at next. */
   | { type: 'pick-missed'; target?: FixTarget }
   | { type: 'save' } | { type: 'cancel' } | { type: 'closed' } | { type: 'challenge'; on: boolean };
@@ -229,7 +232,7 @@ export function teachReduce(s: TeachState, e: TeachEvent): Result {
       if (s.step !== 'checking') return ignore(s);
       // Checks that could not run never offer saving.
       if (e.failed) return to(s, { step: 'failed', busy: false, message: MSG_FAILED });
-      return to(s, { step: 'summary', busy: false, notes: [...e.notes] });
+      return to(s, { step: 'summary', busy: false, notes: [...e.notes], ...(e.summary ? { summary: { ...e.summary } } : {}) });
     }
     case 'pick-missed': {
       if (s.step !== 'pick') return ignore(s);

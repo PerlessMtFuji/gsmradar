@@ -82,6 +82,12 @@ function watchScript(nonce: string | null): void {
     if (target.type !== 'text' && target.type !== 'search') return null;
     const form = target.form;
     if (form && [...form.elements].some((e) => e instanceof HTMLInputElement && e.type === 'password')) return null;
+    // A login without a <form>: a password field close by.
+    let box: Element | null = target;
+    for (let i = 0; i < 3 && box; i++) {
+      box = box.parentElement;
+      if (box && [...box.querySelectorAll('input')].some((e) => e.type === 'password')) return null;
+    }
     if (/user|mail|pass|tel|cc-|one-time/i.test(target.getAttribute('autocomplete') ?? '')) return null;
     return target;
   };
@@ -96,6 +102,9 @@ function watchScript(nonce: string | null): void {
     };
     t.observed = observed;
     t.observedAt = Date.now();
+    // Only the search phrase (and where it was typed) crosses this channel; the program keeps the phrase in
+    // memory to find it in the result address and never saves it. The nonce is random per watch and lives only
+    // in this isolated world, which the page's scripts cannot see, so the page cannot forge such a message.
     if (nonce) console.debug(nonce + JSON.stringify(observed));
   };
   /** Whether the click on `b` plausibly submits the search typed into `field`. */

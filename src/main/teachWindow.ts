@@ -17,9 +17,10 @@ const WIDTH = 1500;
 const HEIGHT = 900;
 const PANEL_WIDTH = 360;
 const GUEST_TIMEOUT_MS = 15_000;
+/** Without `persist:` the session lives in memory only. */
+const GUEST_PARTITION = 'teach-guest';
 
 let current: BaseWindow | null = null;
-let guestCounter = 0;
 
 interface StoreView {
   id: string;
@@ -27,9 +28,12 @@ interface StoreView {
   page: TeachPage;
 }
 
-/** The temporary guest search for the login check: an in-memory session, wiped and closed after use. */
+/**
+ * The temporary guest search for the login check: one in-memory session (Electron never frees a partition's
+ * session, so it is reused), wiped after every use; the page is closed.
+ */
 async function guestSearch(storeId: string, start: SearchStart, card: string): Promise<{ html: string; url: string } | null> {
-  const partition = `teach-guest-${++guestCounter}`;
+  const partition = GUEST_PARTITION;
   const driver = createElectronDriver(storeId, { partition });
   try {
     const deadline = Date.now() + GUEST_TIMEOUT_MS;
@@ -41,7 +45,9 @@ async function guestSearch(storeId: string, start: SearchStart, card: string): P
     return null;
   } finally {
     driver.dispose();
-    await session.fromPartition(partition).clearStorageData().catch(() => undefined);
+    const ses = session.fromPartition(partition);
+    await ses.clearStorageData().catch(() => undefined);
+    await ses.clearCache().catch(() => undefined);
   }
 }
 
@@ -117,15 +123,22 @@ export function openTeachWindow(
     if (!win.isDestroyed()) win.contentView.removeChildView(s.view);
     if (!s.view.webContents.isDestroyed()) s.view.webContents.close();
   };
+  /** Clears the sessions one after another, waiting for each; errors only mean there was nothing to clear. */
+  const clearSessions = (ids: string[]): void => {
+    void (async () => {
+      for (const id of ids) await clearStoreSession(id).catch(() => undefined);
+    })();
+  };
   /** The store page, created when its id is known: a new store's address goes straight into its own session. */
   const openStore = (id: string): StoreView => {
     if (store?.id === id) return store;
     if (store) {
-      // Another address after a failed one: the first page is of no use any more.
+      // Another address after a failed one: the first page is of no use any more. Closed before its
+      // session is cleared, so it cannot write into it again.
       closeView(store);
       if (!recipe) {
         used.delete(store.id);
-        void clearStoreSession(store.id).catch(() => undefined);
+        clearSessions([store.id]);
       }
     }
     const view = storeView(id);
@@ -176,8 +189,14 @@ export function openTeachWindow(
       onDiscard: (id, reteach) => {
         if (reteach) return;
         if (id) used.add(id);
-        for (const x of used) void clearStoreSession(x).catch(() => undefined);
+        const ids = [...used];
         used.clear();
+        // The page goes first, so nothing writes into the session once clearing has started.
+        if (store) {
+          closeView(store);
+          store = null;
+        }
+        clearSessions(ids);
       },
       saveDiagnostics: () => {
         if (store && !store.view.webContents.isDestroyed()) {

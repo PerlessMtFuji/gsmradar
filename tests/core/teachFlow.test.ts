@@ -545,6 +545,17 @@ describe('teachReduce — store verification', () => {
     expect(teachReduce(s, { type: 'yes' }).state.step).toBe('vat');
   });
 
+  it('keeps the summary data the checks send: both runs and the VAT choice', () => {
+    const summary = { run1: 24, run2: 7, vatMode: 'brutto' as const };
+    const s = drive(atConfirm2(), { type: 'yes' }, { type: 'checked', notes: [], summary }).state;
+    expect(s.step).toBe('summary');
+    expect(s.summary).toEqual(summary);
+    // A failed check shows no summary data.
+    const failed = drive(atConfirm2(), { type: 'yes' }, { type: 'checked', notes: [], failed: true, summary }).state;
+    expect(failed.step).toBe('failed');
+    expect(failed.summary).toBeUndefined();
+  });
+
   it('applies the check results that arrive during the verification, then carries on', () => {
     let s = drive(atConfirm2(), { type: 'yes' }, { type: 'challenge', on: true }).state;
     expect(s.step).toBe('checking');
@@ -552,6 +563,7 @@ describe('teachReduce — store verification', () => {
     expect(s.step).toBe('summary');
     expect(s.notes).toEqual(['Uwaga']);
     expect(s.busy).toBe(false);
+    expect(s.summary).toBeUndefined();
     s = teachReduce(s, { type: 'challenge', on: false }).state;
     const r = teachReduce(s, { type: 'save' });
     expect(r.state.step).toBe('done');

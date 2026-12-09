@@ -192,6 +192,10 @@ describe('createTeachController — Mar-Cell', { timeout: SLOW }, () => {
     expect(t.last().notes).toContain(NOTE_NO_LOGIN_MARKER);
     expect(t.last().notes).toContain(NOTE_NO_AVAILABILITY);
     expect(t.last().notes).not.toContain(NOTE_VAT_UNKNOWN);
+    // Both runs' product counts, as confirmed, and the VAT choice.
+    const confirmed = (run: 1 | 2) => t.states.filter((s) => s.step === 'confirm' && s.run === run && s.reading).at(-1)?.reading?.count;
+    expect(confirmed(1)).toBeGreaterThanOrEqual(3);
+    expect(t.last().summary).toEqual({ run1: confirmed(1), run2: confirmed(2), vatMode: 'brutto' });
 
     // The guest check used the first search, as a guest would run it.
     expect(t.guestSearch).toHaveBeenCalledTimes(1);
@@ -415,6 +419,7 @@ describe('createTeachController — Mar-Cell', { timeout: SLOW }, () => {
     await c.send({ type: 'yes' });
     expect(t.guestSearch).not.toHaveBeenCalled();
     expect(t.last().notes).toContain(NOTE_VAT_UNKNOWN);
+    expect(t.last().summary?.vatMode).toBe('nieznane');
     expect(t.last().notes).not.toContain(NOTE_NO_LOGIN_MARKER);
     await c.send({ type: 'save' });
     const r = t.upsert.mock.calls[0]![0];

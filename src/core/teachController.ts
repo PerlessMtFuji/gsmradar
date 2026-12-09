@@ -436,14 +436,16 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     if (finished()) return;
     const login = await loginCheck(d, [t1.doc, t2.doc]);
     if (finished()) return;
-    checks = { empty, login, priceRate: Math.min(priceRate(read(d, t1)), priceRate(read(d, t2))) };
+    const run1 = read(d, t1);
+    const run2 = read(d, t2);
+    checks = { empty, login, priceRate: Math.min(priceRate(run1), priceRate(run2)) };
     const notes = [
       ...('unsure' in empty ? [NOTE_NO_EMPTY_MARKER] : []),
       ...(login.mode === 'unknown' ? [NOTE_NO_LOGIN_MARKER] : []),
       ...(vatMode === 'nieznane' ? [NOTE_VAT_UNKNOWN] : []),
       ...(d.fields.availability ? [] : [NOTE_NO_AVAILABILITY]),
     ];
-    await send({ type: 'checked', notes });
+    await send({ type: 'checked', notes, summary: { run1: run1.products.length, run2: run2.products.length, vatMode } });
   }
 
   /** Searches nonsense and looks for the "nothing found" sign that the result pages lack. */
