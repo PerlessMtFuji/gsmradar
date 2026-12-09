@@ -133,6 +133,9 @@ const USER_ANSWERS = new Set<TeachEvent['type']>([
   'yes', 'no', 'fix', 'no-availability', 'vat', 'currency', 'phrase2', 'save',
 ]);
 
+/** Events the controller sends in answer to an effect. */
+const CONTROLLER_ANSWERS = new Set<TeachEvent['type']>(['loaded', 'read', 'checked']);
+
 export function teachReduce(s: TeachState, e: TeachEvent): Result {
   if (s.step === 'done') return ignore(s);
   if (e.type === 'cancel' || e.type === 'closed') {
@@ -143,7 +146,8 @@ export function teachReduce(s: TeachState, e: TeachEvent): Result {
     const name = e.text.trim();
     return name ? to(s, { name, message: s.message }) : ignore(s);
   }
-  if (s.challenge) return ignore(s);
+  // During a verification only the user waits; the controller's answers still land, or the wizard would stay busy.
+  if (s.challenge && !CONTROLLER_ANSWERS.has(e.type)) return ignore(s);
   // While pointing at availability the user may still say it isn't shown on the list.
   const pickingAvailability = s.step === 'pick' && s.pickTarget === 'availability' && e.type === 'no-availability';
   if (s.busy && USER_ANSWERS.has(e.type) && !pickingAvailability) return ignore(s);
@@ -267,8 +271,10 @@ function onRead(s: TeachState, e: Extract<TeachEvent, { type: 'read' }>): Result
         return to(s, { step: 'search', run: 1, busy: false, ask, message: MSG_NO_RESULTS_SEARCH }, [{ do: 'watch-search' }]);
       }
       if (!e.reading || e.problem) {
-        // The product list was not found: ask to point at the first and second product.
-        return to(s, { step: 'pick', run: 1, ask, pickTarget: 'cards' }, [{ do: 'pick', target: 'cards' }]);
+        // Most prices missing: ask to point at the price. Otherwise the product list was not found:
+        // ask to point at the first and second product.
+        const target: FixTarget = e.problem === 'few-prices' ? 'price' : 'cards';
+        return to(s, { step: 'pick', run: 1, ask, pickTarget: target }, [{ do: 'pick', target }]);
       }
       return to(s, { step: 'confirm', run: 1, busy: false, ask, reading: e.reading });
     }

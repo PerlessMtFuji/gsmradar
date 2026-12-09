@@ -271,6 +271,13 @@ describe('teachReduce — search step problems', () => {
     expect(r.effects).toEqual([{ do: 'pick', target: 'cards' }]);
   });
 
+  it('asks to point at the price when most prices are missing', () => {
+    const r = teachReduce(searching(), { type: 'read', reading: R1, problem: 'few-prices' });
+    expect(r.state.step).toBe('pick');
+    expect(r.state.pickTarget).toBe('price');
+    expect(r.effects).toEqual([{ do: 'pick', target: 'price' }]);
+  });
+
   it('ignores a reading while the user is still searching', () => {
     const s = drive(initialTeachState('reteach'), { type: 'logged-in' }).state;
     const r = teachReduce(s, { type: 'read', reading: R1 });
@@ -500,10 +507,10 @@ describe('teachReduce — cancel and close', () => {
 });
 
 describe('teachReduce — store verification', () => {
-  it('pauses everything but cancel, close and the end of the verification', () => {
+  it('pauses the user answers but cancel, close, name and the end of the verification', () => {
     const s = drive(atConfirm1(), { type: 'challenge', on: true }).state;
     expect(s.challenge).toBe(true);
-    for (const e of [{ type: 'yes' }, { type: 'no' }, { type: 'save' }, { type: 'read', reading: R1 }] as TeachEvent[]) {
+    for (const e of [{ type: 'yes' }, { type: 'no' }, { type: 'save' }, { type: 'no-availability' }] as TeachEvent[]) {
       const r = teachReduce(s, e);
       expect(r.state).toBe(s);
       expect(r.effects).toEqual([]);
@@ -511,6 +518,43 @@ describe('teachReduce — store verification', () => {
     const back = teachReduce(s, { type: 'challenge', on: false }).state;
     expect(back.challenge).toBe(false);
     expect(teachReduce(back, { type: 'yes' }).state.step).toBe('vat');
+  });
+
+  it('applies a page load that finishes during the verification, then carries on', () => {
+    let s = drive(initialTeachState('new'), { type: 'address', text: 'sklep.pl' }, { type: 'challenge', on: true }).state;
+    s = teachReduce(s, { type: 'loaded', ok: true, name: 'Sklep' }).state;
+    expect(s.step).toBe('login');
+    expect(s.busy).toBe(false);
+    expect(s.challenge).toBe(true);
+    expect(teachReduce(s, { type: 'logged-in' }).state).toBe(s); // user answers still wait
+    s = teachReduce(s, { type: 'challenge', on: false }).state;
+    const r = teachReduce(s, { type: 'logged-in' });
+    expect(r.state.step).toBe('search');
+    expect(r.effects).toEqual([{ do: 'watch-search' }]);
+  });
+
+  it('applies a reading that arrives during the verification, then carries on', () => {
+    let s = drive(initialTeachState('reteach'), { type: 'logged-in' }, { type: 'results-visible' }, { type: 'challenge', on: true }).state;
+    s = teachReduce(s, { type: 'read', reading: R1, ask: ASK }).state;
+    expect(s.step).toBe('confirm');
+    expect(s.reading).toEqual(R1);
+    expect(s.busy).toBe(false);
+    expect(s.challenge).toBe(true);
+    s = teachReduce(s, { type: 'challenge', on: false }).state;
+    expect(teachReduce(s, { type: 'yes' }).state.step).toBe('vat');
+  });
+
+  it('applies the check results that arrive during the verification, then carries on', () => {
+    let s = drive(atConfirm2(), { type: 'yes' }, { type: 'challenge', on: true }).state;
+    expect(s.step).toBe('checking');
+    s = teachReduce(s, { type: 'checked', notes: ['Uwaga'] }).state;
+    expect(s.step).toBe('summary');
+    expect(s.notes).toEqual(['Uwaga']);
+    expect(s.busy).toBe(false);
+    s = teachReduce(s, { type: 'challenge', on: false }).state;
+    const r = teachReduce(s, { type: 'save' });
+    expect(r.state.step).toBe('done');
+    expect(r.effects).toEqual([{ do: 'save' }]);
   });
 });
 
