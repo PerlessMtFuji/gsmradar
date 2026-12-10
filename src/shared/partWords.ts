@@ -1,0 +1,93 @@
+import type { QueryLang } from './shipping';
+import { normalize, tokenize } from './text';
+import type { Lexicon } from './types';
+
+/** Pierwsze słowo to forma wysyłana do sklepu w danym języku. */
+export const PART_WORDS: readonly { pl: string[]; en: string[] }[] = [
+  { pl: ['wyświetlacz', 'ekran'], en: ['lcd', 'display', 'screen'] },
+  { pl: ['bateria', 'akumulator'], en: ['battery'] },
+  { pl: ['klapka', 'klapka baterii', 'tylna klapka'], en: ['back cover', 'battery cover'] },
+  { pl: ['złącze ładowania', 'gniazdo ładowania'], en: ['charging port', 'charge connector'] },
+  { pl: ['taśma'], en: ['flex'] },
+  { pl: ['szybka', 'szkło'], en: ['glass', 'lens'] },
+  { pl: ['głośnik'], en: ['speaker'] },
+  { pl: ['aparat', 'kamera'], en: ['camera'] },
+  { pl: ['ramka', 'korpus'], en: ['frame'] },
+  { pl: ['obudowa'], en: ['housing'] },
+  { pl: ['mikrofon'], en: ['microphone'] },
+  { pl: ['wibracja'], en: ['vibrator'] },
+  { pl: ['klej'], en: ['adhesive'] },
+  { pl: ['antena'], en: ['antenna'] },
+];
+
+interface Word {
+  token: string;
+  start: number;
+  end: number;
+}
+
+function wordsOf(query: string): Word[] {
+  const words: Word[] = [];
+  for (const m of query.matchAll(/[\p{L}\p{N}]+/gu)) {
+    const token = normalize(m[0]);
+    if (token !== '') words.push({ token, start: m.index, end: m.index + m[0].length });
+  }
+  return words;
+}
+
+/** Fraza dla sklepu: słowa ze słownika w drugim języku zamienione na pierwszą formę w `lang`. 'both' → bez zmian. */
+export function translateQuery(query: string, lang: QueryLang): string {
+  if (lang === 'both') return query;
+  const from = lang === 'pl' ? 'en' : 'pl';
+
+  const rules: { tokens: string[]; target: string }[] = [];
+  for (const entry of PART_WORDS) {
+    const target = entry[lang][0] as string;
+    for (const phrase of entry[from]) rules.push({ tokens: tokenize(phrase), target });
+  }
+
+  const words = wordsOf(query);
+  let out = '';
+  let copied = 0;
+  let i = 0;
+  while (i < words.length) {
+    let best: { length: number; target: string } | undefined;
+    for (const r of rules) {
+      if (r.tokens.length > (best?.length ?? 0) && r.tokens.every((t, j) => words[i + j]?.token === t)) {
+        best = { length: r.tokens.length, target: r.target };
+      }
+    }
+    if (best) {
+      const last = words[i + best.length - 1] as Word;
+      out += query.slice(copied, (words[i] as Word).start) + best.target;
+      copied = last.end;
+      i += best.length;
+    } else {
+      i += 1;
+    }
+  }
+  return out + query.slice(copied);
+}
+
+/** Lexicon użytkownika z dołożonymi grupami słownika (pl ∪ en każdej pary). */
+export function withPartWords(lexicon: Lexicon): Lexicon {
+  type Group = { phrases: string[]; keys: Set<string> };
+  const make = (phrases: string[]): Group => ({ phrases, keys: new Set(phrases.map((p) => tokenize(p).join(' '))) });
+
+  const groups: Group[] = lexicon.synonyms.map((g) => make([...g]));
+  for (const entry of PART_WORDS) {
+    let merged = make([...entry.pl, ...entry.en]);
+    // Merge into one every group (user's or dictionary's) that shares a phrase.
+    for (let k = groups.length - 1; k >= 0; k--) {
+      const g = groups[k] as Group;
+      if ([...merged.keys].some((key) => g.keys.has(key))) {
+        const seen = new Set(g.keys);
+        const extra = merged.phrases.filter((p) => !seen.has(tokenize(p).join(' ')));
+        merged = make([...g.phrases, ...extra]);
+        groups.splice(k, 1);
+      }
+    }
+    groups.push(merged);
+  }
+  return { ...lexicon, synonyms: groups.map((g) => g.phrases) };
+}

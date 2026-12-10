@@ -92,6 +92,18 @@ describe('arrangeResults', () => {
   });
 });
 
+describe('arrangeResults part words', () => {
+  it('matches a Polish query against an English title with an empty user lexicon', () => {
+    const r = arrangeResults([p('LCD iPhone 13 Incell', 100, 'PLN', 'netto', true)], {
+      ...base,
+      query: 'wyświetlacz iphone 13',
+      lexicon: { synonyms: [], variants: [] },
+    });
+    expect(r.groups[0]?.rows).toHaveLength(1);
+    expect(r.hidden.notMatching).toBe(0);
+  });
+});
+
 describe('arrangeResults sorting', () => {
   it('sorts descending by price, keeping available first', () => {
     const r = arrangeResults(items, { ...base, sort: 'price-desc' });
