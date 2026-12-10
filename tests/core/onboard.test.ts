@@ -517,6 +517,11 @@ describe('deliveryLinkOf', () => {
     expect(deliveryLinkOf(doc, home)).toBe(expected);
   });
 
+  it('does not take an anchor of the loaded page when the home page loaded under another address (parts4phones.eu/index.php)', () => {
+    const doc = parse(readFileSync(`${FX}/onboard/delivery-links-parts4phones.html`, 'utf8'), 'https://parts4phones.eu/index.php');
+    expect(deliveryLinkOf(doc, 'https://parts4phones.eu/')).toBe('https://parts4phones.eu/index.php?id_cms=1&controller=cms');
+  });
+
   it('takes no link to another host nor a plain http one', () => {
     const doc = page('<a href="https://inna.pl/dostawa">Dostawa</a><a href="http://x.pl/wysylka">Wysyłka</a>', 'https://x.pl/');
     expect(deliveryLinkOf(doc, 'https://x.pl/')).toBeNull();

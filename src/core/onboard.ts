@@ -391,10 +391,19 @@ const MAX_LINK_LABEL = 50;
 /**
  * Odnośnik do strony dostawy: https, na hoście sklepu, nie sama strona główna. Takes the link both labelled
  * and addressed as delivery, else one of the two, the first on the page among equals: ishoptor.pl's
- * "Adresy dostaw" (the customer's address book) is only labelled so, its "Koszty dostawy" is both.
+ * "Adresy dostaw" (the customer's address book) is only labelled so, its "Koszty dostawy" is both. The home
+ * page counts under its own address and under the one it loaded at (parts4phones.eu/index.php).
  */
 export function deliveryLinkOf(doc: Document, homeUrl: string): string | null {
-  const home = new URL(homeUrl);
+  const samePage = (url: URL): boolean =>
+    [homeUrl, doc.URL].some((page) => {
+      try {
+        const p = new URL(page);
+        return url.pathname === p.pathname && url.search === p.search;
+      } catch {
+        return false;
+      }
+    });
   let best: { url: string; score: number } | null = null;
   for (const a of Array.from(doc.querySelectorAll<HTMLAnchorElement>('a[href]'))) {
     let url: URL;
@@ -405,7 +414,7 @@ export function deliveryLinkOf(doc: Document, homeUrl: string): string | null {
     }
     url.hash = '';
     if (url.protocol !== 'https:' || !sameHost(homeUrl, url.href)) continue;
-    if (url.pathname === home.pathname && url.search === home.search) continue;
+    if (samePage(url)) continue;
     const label = (a.textContent ?? '').replace(/\s+/g, ' ').trim();
     let path = url.pathname;
     try {
