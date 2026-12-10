@@ -565,3 +565,18 @@ body.teach-panel {
   color: var(--muted);
   text-decoration: underline;
 }
+
+span.ship {
+  font-size: 11px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+span.ship-free {
+  color: var(--ok);
+}
+
+span.ship-cost,
+span.ship-info {
+  color: var(--muted);
+}

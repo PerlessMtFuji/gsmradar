@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderResults, renderStatusBar } from '../../src/renderer/view';
 import type { Arranged, ResultGroup, Row } from '../../src/shared/arrange';
+import type { ShippingInfo } from '../../src/shared/shipping';
 import type { StoreStatus } from '../../src/shared/types';
 
 function row(over: Partial<Row> = {}): Row {
@@ -171,6 +172,49 @@ describe('renderResults', () => {
     expect(builtIn?.querySelector('.own-store')).toBeNull();
     expect(user?.querySelector('.own-store')?.textContent).toBe('własna');
     expect(user?.firstChild?.textContent).toBe('Nowa');
+  });
+});
+
+describe('renderResults shipping badge', () => {
+  const info: ShippingInfo = {
+    currency: 'PLN',
+    vat: 'netto',
+    freeFrom: 300,
+    methods: [{ label: 'kurier', cost: 9.99 }],
+    checkedAt: '2026-12-01',
+    sourceUrl: 'https://gsmok.pl/dostawa',
+  };
+  const withShipping = (rows: Row[], shipping: Map<string, ShippingInfo | null>) => {
+    const el = document.createElement('div');
+    renderResults(el, arranged([group('pln', '', rows)]), names, 'netto', new Set(), shipping);
+    return el;
+  };
+
+  it('puts a cost badge behind the price, with the details as its title', () => {
+    const el = withShipping([row()], new Map([['gsmok', info]]));
+    const badge = el.querySelector('td.price span.ship.ship-cost');
+    expect(badge?.textContent).toBe('+9,99 zł wysyłka');
+    expect(badge?.getAttribute('title')).toContain('kurier: 9,99 zł netto');
+    expect(el.querySelector('td.price')?.firstChild?.textContent).toContain('129,00 zł netto');
+  });
+  it('marks a price at or above the free threshold', () => {
+    const el = withShipping([row({ price: { amount: 300, currency: 'PLN', vatMode: 'netto', text: '300' }, displayAmount: 300 })], new Map([['gsmok', info]]));
+    expect(el.querySelector('td.price span.ship.ship-free')?.textContent).toBe('wysyłka gratis');
+  });
+  it('marks an unreadable price with the info badge', () => {
+    const el = withShipping([row({ price: { amount: null, currency: 'PLN', vatMode: 'nieznane', text: '' }, displayAmount: null })], new Map([['gsmok', info]]));
+    expect(el.querySelector('td.price span.ship.ship-info')?.textContent).toContain('wysyłka');
+  });
+  it('shows no badge for a store without data, or without a map', () => {
+    expect(withShipping([row()], new Map([['gsmok', null]])).querySelector('.ship')).toBeNull();
+    expect(withShipping([row()], new Map()).querySelector('.ship')).toBeNull();
+    expect(render([group('pln', '', [row()])]).querySelector('.ship')).toBeNull();
+  });
+  it('writes the badge as text, never as markup', () => {
+    const evil: ShippingInfo = { ...info, methods: [{ label: '<img src=x>', cost: 1 }] };
+    const el = withShipping([row()], new Map([['gsmok', evil]]));
+    expect(el.querySelector('img')).toBeNull();
+    expect(el.querySelector('.ship')?.getAttribute('title')).toContain('<img src=x>');
   });
 });
 

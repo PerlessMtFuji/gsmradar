@@ -1,5 +1,6 @@
 import type { StoreInfo } from '../shared/api';
 import { sanitizeSettings } from '../shared/settings';
+import type { ShippingOverride } from '../shared/shipping';
 import type { Settings } from '../shared/types';
 
 function fieldset(legend: string): HTMLFieldSetElement {
@@ -48,6 +49,66 @@ function storeEntry(store: StoreInfo, checked: boolean): HTMLElement {
   return entry;
 }
 
+const decimal = (n: number): string => String(n).replace('.', ',');
+
+/** One number as typed; a comma counts as the decimal point. Null for empty or anything that is not a number. */
+function parseAmount(text: string): number | null {
+  const t = text.trim().replace(',', '.');
+  if (!/^\d+(\.\d+)?$/.test(t)) return null;
+  return Number(t);
+}
+
+const today = (): string => {
+  const d = new Date();
+  const two = (n: number): string => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+};
+
+function shipField(name: string, storeId: string, label: string, value: string, placeholder: string): HTMLLabelElement {
+  const field = input('text', { name, value, placeholder, inputMode: 'decimal' });
+  field.dataset['shipStore'] = storeId;
+  return labelled(field, label, true);
+}
+
+/** The user's shipping entry for every store; the placeholders show what the program itself knows. */
+function shippingFieldset(stores: StoreInfo[], settings: Settings): HTMLFieldSetElement {
+  const set = fieldset('Wysyłka (brutto, w walucie hurtowni)');
+  for (const store of stores) {
+    const own = settings.shippingOverrides[store.id];
+    const known = store.shipping;
+    const row = document.createElement('div');
+    row.className = 'ship-entry';
+    row.append(
+      `${store.name}: `,
+      shipField('shipFreeFrom', store.id, 'Darmowa wysyłka od', own?.freeFrom != null ? decimal(own.freeFrom) : '', known?.freeFrom !== undefined ? decimal(known.freeFrom) : ''),
+      ' ',
+      shipField('shipCost', store.id, 'Koszt wysyłki', own ? decimal(own.cost) : '', known?.methods[0] ? decimal(known.methods[0].cost) : ''),
+    );
+    set.append(row);
+  }
+  return set;
+}
+
+/** The user's entries as typed in the panel; an unchanged entry keeps its original date. */
+function readShipping(container: HTMLElement, base: Settings['shippingOverrides']): Settings['shippingOverrides'] {
+  const out: Record<string, ShippingOverride> = { ...base };
+  const costs = container.querySelectorAll<HTMLInputElement>('input[name=shipCost]');
+  for (const costField of costs) {
+    const id = costField.dataset['shipStore'] ?? '';
+    const free = [...container.querySelectorAll<HTMLInputElement>('input[name=shipFreeFrom]')].find((f) => f.dataset['shipStore'] === id);
+    const cost = parseAmount(costField.value);
+    if (cost === null) {
+      delete out[id];
+      continue;
+    }
+    const freeFrom = parseAmount(free?.value ?? '');
+    const old = base[id];
+    const same = old !== undefined && old.cost === cost && old.freeFrom === (freeFrom === 0 ? null : freeFrom);
+    out[id] = same ? old : { freeFrom: freeFrom === 0 ? null : freeFrom, cost, setAt: today() };
+  }
+  return out;
+}
+
 export function renderSettings(container: HTMLElement, stores: StoreInfo[], settings: Settings): void {
   const storeSet = fieldset('Przeszukiwane hurtownie');
   for (const store of stores) storeSet.append(storeEntry(store, !settings.disabledStores.includes(store.id)));
@@ -63,7 +124,7 @@ export function renderSettings(container: HTMLElement, stores: StoreInfo[], sett
   const lexicon = button('edit-lexicon', 'Edytuj synonimy');
   otherSet.append(labelled(timeout, 'Limit czasu na hurtownię (s):', true), lexicon);
 
-  container.replaceChildren(storeSet, vatSet, otherSet);
+  container.replaceChildren(storeSet, shippingFieldset(stores, settings), vatSet, otherSet);
 }
 
 /** Reads the panel back into valid settings (fields the panel does not show come from `base`); out-of-range or empty values fall to the nearest valid one. */
@@ -75,5 +136,6 @@ export function readSettings(container: HTMLElement, base: Settings): Settings {
     disabledStores: stores.filter((s) => !s.checked).map((s) => s.value),
     timeoutMs: Number.isFinite(seconds) ? seconds * 1000 : undefined,
     compareVat: container.querySelector<HTMLInputElement>('input[name=compareVat]:checked')?.value,
+    shippingOverrides: readShipping(container, base.shippingOverrides),
   });
 }

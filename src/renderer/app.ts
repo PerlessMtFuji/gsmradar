@@ -1,5 +1,6 @@
 import type { Api, StoreInfo } from '../shared/api';
 import { arrangeResults, NO_FILTERS, type Filters } from '../shared/arrange';
+import { effectiveShipping } from '../shared/shipping';
 import { DEFAULT_SETTINGS, type Lexicon, type Product, type Settings, type SortKey, type StoreStatus } from '../shared/types';
 import { createFilterBar } from './filtersView';
 import { readSettings, renderSettings } from './settingsView';
@@ -56,7 +57,8 @@ function render(): void {
     filters,
   });
   filtersBar.update(arranged.facets, filters);
-  renderResults(results, arranged, storeNames, settings.compareVat, ownStores);
+  const shippingByStore = new Map(stores.map((s) => [s.id, effectiveShipping(s.shipping, settings.shippingOverrides[s.id], s.currency)]));
+  renderResults(results, arranged, storeNames, settings.compareVat, ownStores, shippingByStore);
   observeThumbs(results);
 }
 

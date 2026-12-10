@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readSettings, renderSettings } from '../../src/renderer/settingsView';
+import type { StoreInfo } from '../../src/shared/api';
+import type { ShippingInfo } from '../../src/shared/shipping';
 import { DEFAULT_SETTINGS, type Settings } from '../../src/shared/types';
 
-const stores = [
-  { id: 'gsmok', name: 'GSMOK', userAdded: false },
-  { id: 'marcell', name: 'Mar-Cell', userAdded: false },
+const stores: StoreInfo[] = [
+  { id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN' },
+  { id: 'marcell', name: 'Mar-Cell', userAdded: false, currency: 'PLN' },
 ];
-const withOwn = [...stores, { id: 'u-nowa-pl', name: '<b>Nowa</b>', userAdded: true }];
+const withOwn: StoreInfo[] = [...stores, { id: 'u-nowa-pl', name: '<b>Nowa</b>', userAdded: true, currency: 'PLN' }];
 const settings: Settings = { ...DEFAULT_SETTINGS, disabledStores: ['marcell'], timeoutMs: 20000, compareVat: 'brutto' };
 
 function panel(): HTMLElement {
@@ -117,5 +119,94 @@ describe('readSettings', () => {
     expect(read.compareVat).toBe('netto');
     expect(read.sort).toBe('title');
     expect(read.availableFirst).toBe(false);
+  });
+});
+
+describe('shipping fields', () => {
+  const info: ShippingInfo = {
+    currency: 'PLN',
+    vat: 'brutto',
+    freeFrom: 300,
+    methods: [{ label: 'kurier', cost: 9.99 }],
+    checkedAt: '2026-12-01',
+    sourceUrl: 'https://gsmok.pl/dostawa',
+  };
+  const shipStores = [{ ...stores[0]!, shipping: info }, stores[1]!];
+  const fields = (el: HTMLElement, id: string) => ({
+    free: el.querySelector<HTMLInputElement>(`input[name=shipFreeFrom][data-ship-store="${id}"]`)!,
+    cost: el.querySelector<HTMLInputElement>(`input[name=shipCost][data-ship-store="${id}"]`)!,
+  });
+  const shipPanel = (overrides: Settings['shippingOverrides'] = {}) => {
+    const el = document.createElement('section');
+    renderSettings(el, shipStores, { ...settings, shippingOverrides: overrides });
+    return el;
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it('gives every store two decimal text fields with their labels', () => {
+    const el = shipPanel();
+    for (const id of ['gsmok', 'marcell']) {
+      const f = fields(el, id);
+      expect(f.free.inputMode).toBe('decimal');
+      expect(f.cost.inputMode).toBe('decimal');
+      expect(f.free.closest('label')?.textContent).toContain('Darmowa wysyłka od');
+      expect(f.cost.closest('label')?.textContent).toContain('Koszt wysyłki');
+    }
+  });
+  it('leaves the fields empty with the program data as placeholder when the user has no entry', () => {
+    const f = fields(shipPanel(), 'gsmok');
+    expect([f.free.value, f.cost.value]).toEqual(['', '']);
+    expect([f.free.placeholder, f.cost.placeholder]).toEqual(['300', '9,99']);
+    const none = fields(shipPanel(), 'marcell');
+    expect([none.free.placeholder, none.cost.placeholder]).toEqual(['', '']);
+  });
+  it('fills the fields from the user entry', () => {
+    const f = fields(shipPanel({ gsmok: { freeFrom: 250.5, cost: 12, setAt: '2026-11-02' } }), 'gsmok');
+    expect([f.free.value, f.cost.value]).toEqual(['250,5', '12']);
+    const g = fields(shipPanel({ gsmok: { freeFrom: null, cost: 12, setAt: '2026-11-02' } }), 'gsmok');
+    expect(g.free.value).toBe('');
+  });
+  it('reads no entry when both fields are empty, and drops an existing one', () => {
+    expect(readSettings(shipPanel(), settings).shippingOverrides).toEqual({});
+    const el = shipPanel({ gsmok: { freeFrom: null, cost: 12, setAt: '2026-11-02' } });
+    const f = fields(el, 'gsmok');
+    f.cost.value = '';
+    expect(readSettings(el, settings).shippingOverrides).toEqual({});
+  });
+  it('reads an entry dated today, accepting a comma', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 10, 12));
+    const el = shipPanel();
+    const f = fields(el, 'marcell');
+    f.cost.value = '14,5';
+    f.free.value = '200';
+    expect(readSettings(el, settings).shippingOverrides).toEqual({ marcell: { freeFrom: 200, cost: 14.5, setAt: '2026-12-10' } });
+  });
+  it('treats an empty threshold as none, and needs a cost', () => {
+    const el = shipPanel();
+    const f = fields(el, 'marcell');
+    f.cost.value = '10';
+    expect(readSettings(el, settings).shippingOverrides['marcell']?.freeFrom).toBeNull();
+    f.cost.value = '';
+    f.free.value = '200';
+    expect(readSettings(el, settings).shippingOverrides).toEqual({});
+  });
+  it('ignores a non-numeric field', () => {
+    const el = shipPanel();
+    const f = fields(el, 'marcell');
+    f.cost.value = '10';
+    f.free.value = 'abc';
+    expect(readSettings(el, settings).shippingOverrides['marcell']?.freeFrom).toBeNull();
+    f.cost.value = 'abc';
+    expect(readSettings(el, settings).shippingOverrides).toEqual({});
+  });
+  it('keeps the original date when the values did not change', () => {
+    const old = { freeFrom: 250, cost: 12, setAt: '2026-11-02' };
+    const el = shipPanel({ gsmok: old });
+    expect(readSettings(el, { ...settings, shippingOverrides: { gsmok: old } }).shippingOverrides).toEqual({ gsmok: old });
+  });
+  it('keeps entries of stores the panel does not list', () => {
+    const old = { freeFrom: null, cost: 5, setAt: '2026-11-02' };
+    expect(readSettings(shipPanel(), { ...settings, shippingOverrides: { gone: old } }).shippingOverrides).toEqual({ gone: old });
   });
 });

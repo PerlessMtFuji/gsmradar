@@ -18,7 +18,13 @@ import { closeTeachWindowFor, openTeachWindow } from './teachWindow';
 import { registerThumbScheme, serveThumbnails } from './thumbnails';
 
 const storeInfos = (registry: StoreRegistry): StoreInfo[] =>
-  registry.all().map(({ id, name, userAdded }) => ({ id, name, userAdded: userAdded === true }));
+  registry.all().map(({ id, name, userAdded, defaultCurrency, shipping }) => ({
+    id,
+    name,
+    userAdded: userAdded === true,
+    currency: defaultCurrency,
+    ...(shipping ? { shipping } : {}),
+  }));
 
 function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({

@@ -1,6 +1,7 @@
 import { statusLabel } from '../core/runner';
 import type { Arranged, Row } from '../shared/arrange';
 import { QUALITY_BADGES } from '../shared/classify';
+import { shippingBadge, type ShippingInfo } from '../shared/shipping';
 import type { StoreStatus } from '../shared/types';
 
 // Shop data is only ever written through textContent / dataset — never as markup.
@@ -38,6 +39,8 @@ export function renderResults(
   compareVat: 'netto' | 'brutto',
   /** Ids of the stores the user added; their rows carry the "własna" marker. */
   ownStores: ReadonlySet<string> = new Set(),
+  /** Shipping per store, already with the user's entry applied; a store missing or null gets no badge. */
+  shippingByStore: ReadonlyMap<string, ShippingInfo | null> = new Map(),
 ): void {
   container.replaceChildren();
 
@@ -65,6 +68,12 @@ export function renderResults(
 
         const price = el('td', 'price', priceText(row, group.key, compareVat));
         if (row.converted) price.title = row.price.text;
+        const ship = shippingBadge(row.price, shippingByStore.get(row.storeId) ?? null, compareVat);
+        if (ship) {
+          const badge = el('span', `ship ship-${ship.kind}`, ship.text);
+          badge.title = ship.tooltip;
+          price.append(' ', badge);
+        }
 
         const thumb = el('td', 'thumb');
         if (row.imageUrl) {

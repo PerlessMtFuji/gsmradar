@@ -20,7 +20,7 @@ const product = (over: Partial<Product> = {}): Product => ({
 let push: (u: StoreUpdate) => void;
 let changeStores: (stores: StoreInfo[]) => void;
 let api: { [K in keyof Api]: ReturnType<typeof vi.fn> };
-let initialStores: StoreInfo[] = [{ id: 'gsmok', name: 'GSMOK', userAdded: false }];
+let initialStores: StoreInfo[] = [{ id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN' }];
 const settings: Settings = { ...DEFAULT_SETTINGS, sort: 'title', availableFirst: false };
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -126,14 +126,14 @@ describe('main window', () => {
 });
 
 describe('main window with a store added by the user', () => {
-  const own: StoreInfo = { id: 'u-nowa-pl', name: 'Nowa', userAdded: true };
+  const own: StoreInfo = { id: 'u-nowa-pl', name: 'Nowa', userAdded: true, currency: 'PLN' };
   const chips = () => [...document.querySelectorAll<HTMLElement>('#status-bar button.store')];
   const rowStores = () => [...document.querySelectorAll<HTMLElement>('tr.result')].map((tr) => tr.dataset['storeId']);
 
   beforeEach(async () => {
-    initialStores = [{ id: 'gsmok', name: 'GSMOK', userAdded: false }, own];
+    initialStores = [{ id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN' }, own];
     await start();
-    initialStores = [{ id: 'gsmok', name: 'GSMOK', userAdded: false }];
+    initialStores = [{ id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN' }];
   });
 
   async function searchBoth(): Promise<void> {
@@ -157,7 +157,7 @@ describe('main window with a store added by the user', () => {
     await searchBoth();
     expect(rowStores().sort()).toEqual(['gsmok', 'u-nowa-pl']);
 
-    changeStores([{ id: 'gsmok', name: 'GSMOK', userAdded: false }]);
+    changeStores([{ id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN' }]);
     expect(chips().map((c) => c.dataset['storeId'])).toEqual(['gsmok']);
     expect(chips()[0]?.dataset['status']).toBe('ok');
     expect(rowStores()).toEqual(['gsmok']);
@@ -170,8 +170,8 @@ describe('main window with a store added by the user', () => {
 
   it('shows a newly added store in the bar without a status until the next search', async () => {
     await searchBoth();
-    const added: StoreInfo = { id: 'u-inna-pl', name: 'Inna', userAdded: true };
-    changeStores([{ id: 'gsmok', name: 'GSMOK', userAdded: false }, own, added]);
+    const added: StoreInfo = { id: 'u-inna-pl', name: 'Inna', userAdded: true, currency: 'PLN' };
+    changeStores([{ id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN' }, own, added]);
     expect(chips().map((c) => c.dataset['storeId'])).toEqual(['gsmok', 'u-nowa-pl', 'u-inna-pl']);
     expect(chips().map((c) => c.dataset['status'])).toEqual(['ok', 'ok', 'idle']);
     expect(rowStores().sort()).toEqual(['gsmok', 'u-nowa-pl']);
@@ -179,13 +179,13 @@ describe('main window with a store added by the user', () => {
 });
 
 describe('settings panel store management', () => {
-  const own: StoreInfo = { id: 'u-nowa-pl', name: 'Nowa', userAdded: true };
+  const own: StoreInfo = { id: 'u-nowa-pl', name: 'Nowa', userAdded: true, currency: 'PLN' };
   const openSettings = () => $('#settings-toggle').click();
 
   beforeEach(async () => {
-    initialStores = [{ id: 'gsmok', name: 'GSMOK', userAdded: false }, own];
+    initialStores = [{ id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN' }, own];
     await start();
-    initialStores = [{ id: 'gsmok', name: 'GSMOK', userAdded: false }];
+    initialStores = [{ id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN' }];
     openSettings();
   });
 
@@ -217,7 +217,7 @@ describe('settings panel store management', () => {
     await flush();
     expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ disabledStores: ['u-nowa-pl'] }));
 
-    changeStores([{ id: 'gsmok', name: 'GSMOK', userAdded: false }]);
+    changeStores([{ id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN' }]);
     const sort = $<HTMLSelectElement>('#sort');
     sort.value = 'price-desc';
     sort.dispatchEvent(new Event('change'));
@@ -226,7 +226,7 @@ describe('settings panel store management', () => {
   });
 
   it('redraws the open panel when the store list changes', () => {
-    changeStores([{ id: 'gsmok', name: 'GSMOK', userAdded: false }, { id: 'u-inna-pl', name: 'Inna', userAdded: true }]);
+    changeStores([{ id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN' }, { id: 'u-inna-pl', name: 'Inna', userAdded: true, currency: 'PLN' }]);
     const ids = [...document.querySelectorAll<HTMLElement>('#settings button.remove-store')].map((b) => b.dataset['storeId']);
     expect(ids).toEqual(['u-inna-pl']);
   });

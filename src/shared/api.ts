@@ -1,4 +1,5 @@
 import type { FixTarget, TeachEvent, TeachState } from '../core/teachFlow';
+import type { ShippingInfo } from './shipping';
 import type { Currency, Lexicon, Settings, StoreUpdate, VatMode } from './types';
 
 export interface StoreInfo {
@@ -6,6 +7,9 @@ export interface StoreInfo {
   name: string;
   /** Added by the user through the store wizard, not built into the program. */
   userAdded: boolean;
+  currency: Currency;
+  /** What the program knows about the store's shipping, as shipped with it or taught; absent when nothing is known. */
+  shipping?: ShippingInfo;
 }
 
 /** What the main window may ask the main process to do (exposed as `window.api`). */
