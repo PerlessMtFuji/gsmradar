@@ -23,6 +23,7 @@ export const ccsonline: StoreAdapter = {
   // Cards carry no netto/brutto label; the page's own settings say "display_prices_tax_incl": true.
   defaultVatMode: 'brutto',
   requiresLogin: true,
+  queryLang: 'pl',
   selectors: {
     results: CARD,
     empty: '#product-search-no-matches',

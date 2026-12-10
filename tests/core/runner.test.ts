@@ -87,6 +87,38 @@ describe('runStoreSearch', () => {
     expect(d.started).toEqual({ kind: 'url', url: 'https://shop.test/s?q=lcd' });
   });
 
+  it('sends a Polish store the Polish word and reports the sent query', async () => {
+    const d = new FakeDriver({ hits: ['.p'], html: '<div class="p">A</div>' });
+    const out = await settle(run(d, { ...adapter, queryLang: 'pl' }));
+    expect(d.started).toEqual({ kind: 'url', url: `https://shop.test/s?q=${encodeURIComponent('wyświetlacz')}` });
+    expect(out?.status).toEqual({ kind: 'ok', count: 1, guest: true, sent: 'wyświetlacz' });
+  });
+
+  it('reports the sent query on an empty result too', async () => {
+    const d = new FakeDriver({ hits: ['.none'] });
+    const out = await settle(run(d, { ...adapter, queryLang: 'pl' }));
+    expect(out?.status).toEqual({ kind: 'empty', sent: 'wyświetlacz' });
+  });
+
+  it('reports the sent query on an unsure empty result', async () => {
+    const d = new FakeDriver({ hits: [null] });
+    const out = await settle(run(d, { ...adapter, queryLang: 'pl', emptyUnsureAfterMs: 1000 }));
+    expect(out?.status).toEqual({ kind: 'empty', unsure: true, sent: 'wyświetlacz' });
+  });
+
+  it('sends the query unchanged and sets no sent when the store has no query language', async () => {
+    const d = new FakeDriver({ hits: ['.p'], html: '<div class="p">A</div>' });
+    const out = await settle(run(d));
+    expect(d.started).toEqual({ kind: 'url', url: 'https://shop.test/s?q=lcd' });
+    expect(out?.status).toEqual({ kind: 'ok', count: 1, guest: true });
+  });
+
+  it('sets no sent when the translation leaves the query as typed', async () => {
+    const d = new FakeDriver({ hits: ['.none'] });
+    const out = await settle(run(d, { ...adapter, queryLang: 'en' }));
+    expect(out?.status).toEqual({ kind: 'empty' });
+  });
+
   it('returns products as a guest when no logout marker is present', async () => {
     const d = new FakeDriver({ hits: [null, '.p'], html: '<div class="p">A</div><div class="p">B</div>' });
     const out = await settle(run(d));
@@ -331,6 +363,12 @@ describe('statusLabel', () => {
       '✓ 4 · logowanie niesprawdzane · odczyt cen niepewny — naucz od nowa',
     ],
     [{ kind: 'empty', unsure: true }, 'nic nie znaleziono albo strona się zmieniła'],
+    [{ kind: 'ok', count: 12, guest: false, sent: 'wyświetlacz iphone 13' }, '✓ 12 · szukano: „wyświetlacz iphone 13”'],
+    [{ kind: 'empty', sent: 'wyświetlacz iphone 13' }, 'brak wyników · szukano: „wyświetlacz iphone 13”'],
+    [
+      { kind: 'ok', count: 3, guest: true, priceDoubt: true, sent: 'x' },
+      '✓ 3 · ceny bez logowania · odczyt cen niepewny — naucz od nowa · szukano: „x”',
+    ],
   ] as const)('labels %j as %s', (status, label) => {
     expect(statusLabel(status)).toBe(label);
   });

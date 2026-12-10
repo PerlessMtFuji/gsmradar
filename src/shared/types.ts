@@ -25,8 +25,8 @@ export interface Product {
 
 export type StoreStatus =
   | { kind: 'searching' }
-  | { kind: 'ok'; count: number; guest: boolean; login?: 'unchecked'; priceDoubt?: true }
-  | { kind: 'empty'; unsure?: true }
+  | { kind: 'ok'; count: number; guest: boolean; login?: 'unchecked'; priceDoubt?: true; sent?: string }
+  | { kind: 'empty'; unsure?: true; sent?: string }
   | { kind: 'login' }
   | { kind: 'challenge' }
   | { kind: 'error'; message: string }

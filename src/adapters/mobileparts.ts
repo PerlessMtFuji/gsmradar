@@ -56,6 +56,7 @@ export const mobileparts: StoreAdapter = {
   defaultCurrency: 'EUR',
   defaultVatMode: 'nieznane',
   requiresLogin: false,
+  queryLang: 'en',
   selectors: {
     results: CARD,
     // "Nie znaleziono żadnych artykułów." sits in the only class-less child of the results box.

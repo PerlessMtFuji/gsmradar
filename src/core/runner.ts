@@ -1,4 +1,5 @@
 import type { Product, StoreStatus } from '../shared/types';
+import { translateQuery } from '../shared/partWords';
 import { CHALLENGE_SELECTORS, type SearchStart, type StoreAdapter } from './adapter';
 
 /** One browser page working for one store. Implemented on Electron in main, faked in tests. */
@@ -67,12 +68,17 @@ export async function runStoreSearch(
   ];
   let keepPage = false;
   let loadedSince: number | undefined;
-  const end = (status: StoreStatus, products: Product[] = []): StoreOutcome => ({ status, products });
+  // The store gets the query in its own language; when that differs from what the user typed, say so.
+  const sent = translateQuery(query, a.queryLang ?? 'both');
+  const end = (status: StoreStatus, products: Product[] = []): StoreOutcome => {
+    if (sent !== query && (status.kind === 'ok' || status.kind === 'empty')) status = { ...status, sent };
+    return { status, products };
+  };
 
   try {
     // The time limit covers everything the user waits for, page load included.
     const deadline = Date.now() + o.timeoutMs;
-    const starting = d.start(a.startSearch(query)).then(() => true);
+    const starting = d.start(a.startSearch(sent)).then(() => true);
     starting.catch(() => undefined); // reported below unless the deadline wins the race
     const started = await Promise.race([starting, sleep(o.timeoutMs, o.signal).then(() => false)]);
     if (o.signal.aborted) return null;
@@ -154,6 +160,8 @@ export async function runStoreSearch(
   }
 }
 
+const sentSuffix = (sent: string | undefined): string => (sent === undefined ? '' : ` · szukano: „${sent}”`);
+
 export function statusLabel(s: StoreStatus): string {
   switch (s.kind) {
     case 'searching':
@@ -162,10 +170,11 @@ export function statusLabel(s: StoreStatus): string {
       return (
         `✓ ${s.count}${s.guest ? ' · ceny bez logowania' : ''}` +
         (s.login === 'unchecked' ? ' · logowanie niesprawdzane' : '') +
-        (s.priceDoubt ? ' · odczyt cen niepewny — naucz od nowa' : '')
+        (s.priceDoubt ? ' · odczyt cen niepewny — naucz od nowa' : '') +
+        sentSuffix(s.sent)
       );
     case 'empty':
-      return s.unsure ? 'nic nie znaleziono albo strona się zmieniła' : 'brak wyników';
+      return (s.unsure ? 'nic nie znaleziono albo strona się zmieniła' : 'brak wyników') + sentSuffix(s.sent);
     case 'login':
       return 'zaloguj';
     case 'challenge':

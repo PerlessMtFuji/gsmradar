@@ -27,6 +27,7 @@ export const mobilesentrix: StoreAdapter = {
   // Every price on the page is followed by <span class="ex-vat">Ex. VAT</span>.
   defaultVatMode: 'netto',
   requiresLogin: false,
+  queryLang: 'en',
   selectors: {
     results: CARD,
     empty: '.note-msg',
