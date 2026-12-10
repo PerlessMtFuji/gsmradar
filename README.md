@@ -86,11 +86,16 @@ npm run onboard -- --check               # sprawdza zapisane przepisy, nic nie z
 ```
 
 Automat odwiedza każdy sklep po kolei jako gość, w tymczasowym profilu (nie widzi Twoich hurtowni, ustawień
-ani logowań; może działać obok uruchomionego programu): strona główna, 4 frazy, fraza bez sensu, strona dostawy.
+ani logowań; może działać obok uruchomionego programu): strona główna, 4 frazy (i do dwóch fraz zapasowych, po
+jednej na język, gdy druga fraza danego języka nie znajduje pasującego produktu), fraza bez sensu, strona dostawy.
 Zapisuje `src/stores/supported/<host>.json`, `tests/fixtures/supported/<host>/` (strona wyników, strona bez
 wyników, oczekiwane produkty) oraz sekcję w `onboarding/report.md`; pełne zrzuty stron trafiają do
 `onboarding/pages/<host>/` (poza gitem). Przed commitem porównaj 3 produkty i wysyłkę z raportu z prawdziwym
 sklepem. Kod wyjścia 0, gdy każdy sklep dał przepis (przy `--check`: brak różnic).
+
+`--check` nie był jeszcze uruchomiony na sklepach. Wysyłkę wpisaną ręcznie do przepisu zgłosi jako różnicę (automat
+odczytuje ją inaczej), a sklep dodany na frazie zapasowej może dać za mało kart dla stałej drugiej frazy — kod
+wyjścia 1 nie musi więc znaczyć, że sklep się zmienił.
 
 Raport i zrzuty: `onboarding/report.md` (co automat odczytał i jakie problemy zgłosił) oraz `onboarding/pages/<host>/`
 (poza gitem).
