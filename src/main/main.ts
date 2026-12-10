@@ -1,4 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { adapters } from '../adapters';
 import { isStoreUrl } from '../core/diagnostics';
@@ -10,6 +13,7 @@ import type { Settings, StoreStatus } from '../shared/types';
 import { supportedRaw } from '../stores/supported';
 import { runCapture } from './capture';
 import { createElectronDriver, parseHtml } from './electronDriver';
+import { runOnboard } from './onboardRun';
 import { removeStore } from './removeStore';
 import { createSearchSession } from './searchSession';
 import { isSelector, lexiconPath, loadLexicon, loadRecipes, loadSettings, saveRecipes, saveSettings } from './settings';
@@ -175,15 +179,50 @@ async function main(): Promise<void> {
   const devArg = (flag: string): number => (app.isPackaged ? -1 : process.argv.indexOf(flag));
   const captureAt = devArg('--capture');
   const smokeAt = devArg('--smoke');
+  const onboardAt = devArg('--onboard');
+
+  // Onboarding runs beside the user's own copy in a throw-away profile: it never sees their stores, settings
+  // or sessions. The path must be set before the app is ready.
+  let removeProfile = (): void => undefined;
+  if (onboardAt !== -1) {
+    const profile = mkdtempSync(join(tmpdir(), 'wycena-onboard-'));
+    app.setPath('userData', profile);
+    app.setPath('sessionData', profile);
+    removeProfile = () => {
+      try {
+        rmSync(profile, { recursive: true, force: true });
+      } catch {
+        // Chromium holds files there until this process ends: a detached shell removes the folder after it.
+      }
+      if (!existsSync(profile)) return;
+      const [shell, args] =
+        process.platform === 'win32'
+          ? ['cmd.exe', ['/d', '/s', '/c', `"ping -n 6 127.0.0.1 >nul & rmdir /s /q "${profile}""`]]
+          : ['sh', ['-c', `sleep 5; rm -rf '${profile}'`]];
+      spawn(shell, args, { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).unref();
+    };
+  }
 
   // Two copies would share the same store sessions; a second launch just brings the first forward.
-  if (captureAt === -1 && smokeAt === -1 && !app.requestSingleInstanceLock()) {
+  if (captureAt === -1 && smokeAt === -1 && onboardAt === -1 && !app.requestSingleInstanceLock()) {
     app.quit();
     return;
   }
 
   registerThumbScheme();
   await app.whenReady();
+
+  if (onboardAt !== -1) {
+    let code = 1;
+    try {
+      code = await runOnboard(process.argv.slice(onboardAt + 1));
+    } catch (e) {
+      console.error(e);
+    }
+    removeProfile();
+    app.exit(code);
+    return;
+  }
 
   if (captureAt !== -1) {
     const [storeId, query, outFile] = process.argv.slice(captureAt + 1);

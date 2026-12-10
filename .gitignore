@@ -3,3 +3,5 @@ out
 dist
 tests/fixtures/private
 .superpowers
+onboarding/pages/
+onboarding/report.md

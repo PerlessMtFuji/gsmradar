@@ -10,6 +10,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "capture": "electron-vite build && electron . --capture",
+    "onboard": "electron-vite build && electron . --onboard",
     "dist": "electron-vite build && electron-builder --win nsis --x64"
   },
   "devDependencies": {

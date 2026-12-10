@@ -78,6 +78,20 @@ Dodanie hurtowni:
    (dla sklepu bez wtyczki zamiast `<id>` podaj adres bez `https://`).
 3. Test `tests/adapters/<id>.test.ts` oparty o `adapterContract` z `tests/adapters/contract.ts`.
 
+Hurtownia wspierana (przepis dołączony do programu) — automat:
+
+```
+npm run onboard -- sklep1.pl sklep2.pl   # adresy bez https://
+npm run onboard -- --check               # sprawdza zapisane przepisy, nic nie zapisuje poza raportem
+```
+
+Automat odwiedza każdy sklep po kolei jako gość, w tymczasowym profilu (nie widzi Twoich hurtowni, ustawień
+ani logowań; może działać obok uruchomionego programu): strona główna, 4 frazy, fraza bez sensu, strona dostawy.
+Zapisuje `src/stores/supported/<host>.json`, `tests/fixtures/supported/<host>/` (strona wyników, strona bez
+wyników, oczekiwane produkty) oraz sekcję w `onboarding/report.md`; pełne zrzuty stron trafiają do
+`onboarding/pages/<host>/` (poza gitem). Przed commitem porównaj 3 produkty i wysyłkę z raportu z prawdziwym
+sklepem. Kod wyjścia 0, gdy każdy sklep dał przepis (przy `--check`: brak różnic).
+
 `npx electron . --smoke "lcd iphone 13" zrzut.png` (po `npm run build`) wykonuje wyszukanie w prawdziwym oknie,
 wypisuje stany hurtowni i zapisuje zrzut ekranu.
 
