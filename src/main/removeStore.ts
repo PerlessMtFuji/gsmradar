@@ -1,7 +1,7 @@
 import type { StoreSource } from '../core/recipeStore';
 
 export interface RemoveStoreDeps {
-  /** The name of a store with a recipe; undefined for built-in or unknown stores. */
+  /** The name of a store with a recipe (the user's or a supported one); undefined for built-in or unknown stores. */
   nameOf(id: string): string | undefined;
   source(id: string): StoreSource | undefined;
   /** Asks the user; true to go ahead. `confirmLabel` is the button that says yes. */
@@ -16,8 +16,10 @@ export interface RemoveStoreDeps {
 }
 
 /**
- * Removes a store the user added, after asking. Nothing of it stays alive or reachable: its search is stopped
- * and its pages closed before its session is cleared, so no page can write into the session again.
+ * Removes the user's recipe of a store, after asking; built-in and supported stores have none to remove.
+ * A store the user added goes entirely: its search is stopped and its pages closed before its session is
+ * cleared, so no page can write into the session again. A supported store the user re-taught goes back to the
+ * supported version ("Przywrócić wersję wspieraną?"), keeping its session and its place in disabledStores.
  */
 export async function removeStore(deps: RemoveStoreDeps, storeId: unknown): Promise<void> {
   if (typeof storeId !== 'string') return;

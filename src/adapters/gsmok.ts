@@ -21,12 +21,13 @@ export const gsmok: StoreAdapter = {
   // Every card labels its prices "Netto" and "Brutto"; we read the one labelled Netto.
   defaultVatMode: 'netto',
   requiresLogin: false,
-  // Read from the shop's public shipping page on 2026-12-10 (prices there are brutto).
+  // Read from the shop's public shipping page on 2026-12-10. The amounts there carry no netto/brutto label;
+  // they are assumed brutto.
   shipping: {
     currency: 'PLN',
     vat: 'brutto',
     freeFrom: 59,
-    freeNote: 'od 59 zł: InPost Paczkomat i Orlen Paczka; DPD punkty od 99 zł; kurierzy od 250–500 zł',
+    freeNote: 'od 59 zł: InPost Paczkomat i Orlen Paczka; DPD punkty od 99 zł; DHL BOX i InPost Kurier od 250 zł; kurierzy DHL/DPD/GLS od 500 zł',
     methods: [
       { label: 'Orlen Paczka', cost: 8 },
       { label: 'DPD Automaty i Punkty Odbioru', cost: 10 },
