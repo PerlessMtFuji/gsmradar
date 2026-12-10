@@ -23,3 +23,11 @@ it.each([
   ['Availability:', null], ['Stock:', null], ['  Dostępność:  ', null],
   ['Dostępność: dostępny', true], ['Dostępność: brak', false], ['Stock: in stock', true],
 ])('bare label: %s → %s', (text, expected) => expect(stockFromText(text)).toBe(expected));
+
+// Only the value after an availability label can say "in stock"; the label word itself ("Dostępność") never does.
+it.each([
+  ['Dostępność: Na zamówienie', null], ['Dostępność: Dostępny', true], ['Dostępność: Niedostępny', false],
+  ['Availability: on request', null], ['Stan: 5 szt.', true], ['Stan', null], ['Stock', null],
+  ['Dostępność: 48 godzin', null], ['Dostępność Zapytaj', null], ['Stan magazynowy: Wkrótce', null],
+  ['Sprawdź dostępność', null], ['Stan: na stanie', true], ['Stock: available', true],
+])('labelled value: %s → %s', (text, expected) => expect(stockFromText(text)).toBe(expected));
