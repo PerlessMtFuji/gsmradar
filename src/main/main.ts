@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron';
 import { join } from 'node:path';
 import { adapters } from '../adapters';
 import { isStoreUrl } from '../core/diagnostics';
@@ -197,6 +197,11 @@ async function main(): Promise<void> {
     smokeAt !== -1
       ? createStoreRegistry({ builtIn: adapters, load: () => [], save: () => {} })
       : createStoreRegistry({ builtIn: adapters, load: loadRecipes, save: saveRecipes, isSelector });
+
+  // Development only: our pages come from the dev server through this session's disk cache. A damaged entry
+  // there (left by an unclean exit) fails one script silently and leaves the page blank, so start without it.
+  // The installed program reads its pages from files and never uses this cache for them.
+  if (process.env['ELECTRON_RENDERER_URL']) await session.defaultSession.clearCache().catch(() => undefined);
 
   const mainWindow = createMainWindow();
   registerIpc(mainWindow, registry);
