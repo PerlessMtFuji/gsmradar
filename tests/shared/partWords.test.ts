@@ -36,6 +36,14 @@ describe('translateQuery', () => {
     expect(translateQuery('klapka baterii s21', 'en')).toBe('back cover s21');
   });
 
+  it('leaves a word alone when its entry already has a form in the store language in the phrase', () => {
+    expect(translateQuery('wyświetlacz lcd iphone 13', 'pl')).toBe('wyświetlacz lcd iphone 13');
+    expect(translateQuery('taśma flex', 'pl')).toBe('taśma flex');
+    expect(translateQuery('lcd wyświetlacz', 'en')).toBe('lcd wyświetlacz');
+    // Other words of the phrase are still translated.
+    expect(translateQuery('wyświetlacz lcd battery', 'pl')).toBe('wyświetlacz lcd bateria');
+  });
+
   it('has the first form of every pair used as the preferred one', () => {
     expect(PART_WORDS.every((p) => p.pl.length > 0 && p.en.length > 0)).toBe(true);
   });

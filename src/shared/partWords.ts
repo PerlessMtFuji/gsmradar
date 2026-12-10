@@ -35,18 +35,24 @@ function wordsOf(query: string): Word[] {
   return words;
 }
 
-/** Fraza dla sklepu: słowa ze słownika w drugim języku zamienione na pierwszą formę w `lang`. 'both' → bez zmian. */
+/**
+ * Fraza dla sklepu: słowa ze słownika w drugim języku zamienione na pierwszą formę w `lang`. 'both' → bez zmian.
+ * Hasło, które ma już w frazie formę w `lang` („wyświetlacz lcd” dla `pl`), zostaje bez zmian, żeby nie podwajać słowa.
+ */
 export function translateQuery(query: string, lang: QueryLang): string {
   if (lang === 'both') return query;
   const from = lang === 'pl' ? 'en' : 'pl';
+  const words = wordsOf(query);
+  const has = (tokens: string[]): boolean =>
+    words.some((_, i) => tokens.every((t, j) => words[i + j]?.token === t));
 
   const rules: { tokens: string[]; target: string }[] = [];
   for (const entry of PART_WORDS) {
+    if (entry[lang].some((phrase) => has(tokenize(phrase)))) continue;
     const target = entry[lang][0] as string;
     for (const phrase of entry[from]) rules.push({ tokens: tokenize(phrase), target });
   }
 
-  const words = wordsOf(query);
   let out = '';
   let copied = 0;
   let i = 0;
