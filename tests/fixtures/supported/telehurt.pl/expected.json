@@ -1,0 +1,29 @@
+{
+  "products": [
+    {
+      "title": "Wyświetlacz do iPhone 13 Mini ORG REFURB",
+      "amount": 668,
+      "inStock": null
+    },
+    {
+      "title": "Wyświetlacz do iPhone 13 ORG REFURB",
+      "amount": 408.5,
+      "inStock": null
+    },
+    {
+      "title": "Wyświetlacz do iPhone 13 Pro Max ORG REFURB",
+      "amount": 581.5,
+      "inStock": null
+    },
+    {
+      "title": "Wyświetlacz do iPhone 13 Pro ORG REFURB",
+      "amount": 572.5,
+      "inStock": null
+    },
+    {
+      "title": "Wyświetlacz do iPhone 5 Biały ORG REFURB",
+      "amount": 85.5,
+      "inStock": null
+    }
+  ]
+}

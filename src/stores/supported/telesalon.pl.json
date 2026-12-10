@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "id": "u-telesalon-pl",
+  "name": "telesalon.pl",
+  "homeUrl": "https://telesalon.pl/",
+  "loginUrl": "https://telesalon.pl/",
+  "taughtAt": "2026-12-10",
+  "currency": "PLN",
+  "vatMode": "brutto",
+  "search": {
+    "kind": "url",
+    "template": "https://telesalon.pl/search.php?text={query}"
+  },
+  "card": "div.product.col-6.col-sm-4.col-xl-3.pt-md-3.pb-md-3",
+  "fields": {
+    "title": {
+      "selector": "h3"
+    },
+    "url": {
+      "selector": ".product__name",
+      "attr": "href"
+    },
+    "price": {
+      "selector": ".price"
+    },
+    "image": {
+      "selector": "img",
+      "from": "img"
+    }
+  },
+  "empty": {
+    "selector": ".noproduct_page"
+  },
+  "login": {
+    "mode": "none"
+  },
+  "priceRate": 1,
+  "queryLang": "pl",
+  "shipping": {
+    "currency": "PLN",
+    "vat": "brutto",
+    "freeFrom": 70,
+    "freeNote": "od 70 zł: DHL POP, ORLEN Paczka, InPost Paczkomaty; Pocztex od 89–100 zł, kurier DHL od 149 zł",
+    "methods": [
+      {
+        "label": "DHL POP (odbiór w punkcie)",
+        "cost": 9
+      },
+      {
+        "label": "ORLEN Paczka",
+        "cost": 9
+      },
+      {
+        "label": "Pocztex punkt odbioru",
+        "cost": 11
+      },
+      {
+        "label": "Pocztex Kurier",
+        "cost": 11
+      },
+      {
+        "label": "Kurier DHL",
+        "cost": 14
+      },
+      {
+        "label": "InPost Kurier",
+        "cost": 16.01
+      },
+      {
+        "label": "InPost Paczkomaty",
+        "cost": 18.3
+      }
+    ],
+    "checkedAt": "2026-12-10",
+    "sourceUrl": "https://telesalon.pl/pol-delivery.html"
+  }
+}

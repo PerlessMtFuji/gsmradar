@@ -1,0 +1,29 @@
+{
+  "products": [
+    {
+      "title": "ORYGINALNY WYŚWIETLACZ A2482 DOTYK iPhone 13",
+      "amount": 268.29,
+      "inStock": true
+    },
+    {
+      "title": "ORYGINALNY WYŚWIETLACZ A2483 DOTYK iPhone 13 PRO",
+      "amount": 324.39,
+      "inStock": true
+    },
+    {
+      "title": "iPhone 13 Wyświetlacz GX OLED Ekran Dotyk A2482",
+      "amount": 169.11,
+      "inStock": false
+    },
+    {
+      "title": "ORYGINALNY WYŚWIETLACZ DOTYK iPhone 13 PRO MAX A2484",
+      "amount": 398.37,
+      "inStock": true
+    },
+    {
+      "title": "Ramka wyświetlacza do Iphone 13 MUSTTBY",
+      "amount": 47.9,
+      "inStock": true
+    }
+  ]
+}

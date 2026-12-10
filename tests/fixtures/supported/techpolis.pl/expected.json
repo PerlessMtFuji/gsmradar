@@ -1,0 +1,29 @@
+{
+  "products": [
+    {
+      "title": "Oryginalny wyświetlacz ekran LCD TFT z ramka do Apple iPhone 11 A2111 A2221",
+      "amount": 170,
+      "inStock": true
+    },
+    {
+      "title": "Oryginalny wyświetlacz ekran OLED z ramka do Apple iPhone 11 Pro A2160",
+      "amount": 330,
+      "inStock": true
+    },
+    {
+      "title": "Oryginalny wyświetlacz ekran OLED z ramka do Apple iPhone 11 Pro Max A2161",
+      "amount": 395,
+      "inStock": true
+    },
+    {
+      "title": "Oryginalny wyświetlacz ekran OLED z ramka do Apple iPhone 12 Pro Max A2342",
+      "amount": 290,
+      "inStock": true
+    },
+    {
+      "title": "Oryginalny wyświetlacz ekran OLED z ramka do iPhone 12 12 Pro A2341 A2406",
+      "amount": 370,
+      "inStock": true
+    }
+  ]
+}

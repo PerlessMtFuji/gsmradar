@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "id": "u-fonparts-pl",
+  "name": "fonparts.pl",
+  "homeUrl": "https://fonparts.pl/",
+  "loginUrl": "https://fonparts.pl/",
+  "taughtAt": "2026-12-10",
+  "currency": "PLN",
+  "vatMode": "netto",
+  "search": {
+    "kind": "url",
+    "template": "https://fonparts.pl/pl/searchquery/{query}/1/desc/5"
+  },
+  "card": "div.oneperrow.f-row.product.product_view-extended.\\33 ",
+  "fields": {
+    "title": {
+      "selector": ".small.tablet.f-grid-12"
+    },
+    "url": {
+      "selector": "h3.small.tablet.f-grid-12 > a",
+      "attr": "href"
+    },
+    "price": {
+      "selector": ".price-netto"
+    },
+    "availability": {
+      "selector": "button.availability-notifier-btn.btn.btn-red > span",
+      "whenAbsent": "in-stock"
+    },
+    "image": {
+      "selector": "span.f-grid-12.img-wrap > img",
+      "from": "img"
+    }
+  },
+  "empty": {
+    "selector": "div.alert-info.alert > p:not([class])"
+  },
+  "login": {
+    "mode": "none"
+  },
+  "priceRate": 1,
+  "shipping": {
+    "currency": "PLN",
+    "vat": "brutto",
+    "methods": [
+      {
+        "label": "InPost Paczkomaty",
+        "cost": 20
+      },
+      {
+        "label": "Kurier DPD",
+        "cost": 20
+      }
+    ],
+    "checkedAt": "2026-12-10",
+    "sourceUrl": "https://fonparts.pl/pl/i/Czas-i-koszty-dostawy/4"
+  },
+  "queryLang": "pl"
+}

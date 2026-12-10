@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html data-pwa="1" lang="pl" style="" class=" js flexbox flexboxlegacy canvas canvastext webgl no-touch geolocation postmessage no-websqldatabase indexeddb hashchange history draganddrop websockets rgba hsla multiplebgs backgroundsize borderimage borderradius boxshadow textshadow opacity cssanimations csscolumns cssgradients cssreflections csstransforms csstransforms3d csstransitions fontface generatedcontent video audio localstorage sessionstorage webworkers no-applicationcache svg inlinesvg smil svgclippaths"><head data-features="WyJwcm9kdWN0X2J1bmRsZXMiLCJ3ZWJkYXYiLCJzYWFzX2JpbGxpbmciLCJyZWRpcmVjdHNfY29uZmlnIiwicmVkaXJlY3RzX2RvbWFpbnMiLCJyZWRpcmVjdHNfb2JqZWN0cyIsInJlZGlyZWN0c19yb3V0ZXIiLCJyZWRpcmVjdHNfYXBpIiwiYWxsZWdyb19kb3dubG9hZF9vcmRlcnMiLCJhbGxlZ3JvX2ltcG9ydF9hdWN0aW9ucyIsImFsbGVncm9fdXBkYXRlX2F1Y3Rpb25zIiwic2VhcmNoX2FkbWluIiwic2VhcmNoX2NsaWVudCIsInB3YSIsImFsbGVncm9fc2VuZF9zaGlwcGluZ19udW1iZXIiLCJzZW9fZ2Z4Iiwic2hvd19wcmVtaXVtX2ZlYXR1cmVzIiwicmVjb21tZW5kYXRpb25zX3RyYWNraW5nIiwiYmVsbF9tZXNzYWdlcyIsIm5icF9jdXJyZW5jaWVzIiwicGF5bWVudF9ncGF5Iiwic2VhcmNoX2luZGV4ZXIiLCJhbGxlZ3JvX2F1dG9faW1wb3J0X2F1Y3Rpb25zIiwidHdvX2ZhY3Rvcl9zbXMiLCJpbnBvc3RfbWFwIiwicGFjemtvbWF0eV9kaXNhYmxlIiwicHJvZHVjdF9kdXBsaWNhdGVfbmV3X29wdGlvbnMiLCJpbnBvc3RfcHd3IiwiZmlsZV9tYW5hZ2VtZW50Iiwid2VicHVzaF9hZG1pbiIsIm5ld19wYW5lbF9tZXNzYWdlIiwiZGVmYXVsdF9maWx0ZXJfcHJvZmlsZXMiLCJuZXdfb3JkZXJzX3ZpZXciLCJyZWNhcHRjaGFfYWRtaW4iLCJzaWRlYmFyX3RvZ2dsZSIsInR3b19mYWN0b3IiLCJ0cmFmZmljX2FuYWx5emVyIiwibmV3X3BhcmNlbF9jcmVhdGUiLCJhdXJvcmFfcmVmYWN0b3JpbmciLCJ0cmFmZmljX25ld19yZXBvcnRzIiwicGVyZm9ybWFuY2VfcmVwb3J0cyIsIm5vX21vYmlsZV9za2luX2xvZ2ljIiwiYWxsZWdyb191cGRhdGVfcXVhbnRpdHlfbXVsdGlhY3Rpb24iLCJhbGxlZ3JvX3VwZGF0ZV9wcmljZV9tdWx0aWFjdGlvbiIsImFsbGVncm9fc3RhdHVzX21hcCIsImd0dV9jb2RlIiwidmF0X2V1IiwibmV3X2FsbGVncm9fdGVtcGxhdGVfY3JlYXRvciIsImFsbGVncm9fYXNzaWduX3RheF92YWx1ZV9tdWx0aWFjdGlvbiIsImFsbGVncm9fYXVjdGlvbnNfdGF4X3ZhbHVlX2ZpbHRlcnMiLCJhbGxlZ3JvX2NyZWF0b3JfdGF4X3NlbGVjdGlvbl9saXN0IiwiYWxsZWdyb19kZXRlY3RfYWxsZWdyb19wcm9kdWN0X211bHRpYWN0aW9uIiwiYWxsZWdyb19hc3NpZ25fYWxsZWdyb19wcm9kdWN0X211bHRpYWN0aW9uIiwiYWxsZWdyb19hdWN0aW9uc19oYXNfYWxsZWdyb19wcm9kdWN0X2ZpbHRlcnMiLCJhbGxlZ3JvX3Byb2R1Y3RzX2hhc19hbGxlZ3JvX3Byb2R1Y3RfZmlsdGVycyIsImNsZWFuX3VwX21haWxfbG9ncyIsIm5ld19vcmRlcl9ub3RlcyIsIm5ld19nYWxsZXJ5IiwicmVjb21tZW5kYXRpb25zX3N0YXRzX2FuYWx5emVyIiwib2JqZWN0c19zdGF0c19hbmFseXplciIsInJlY29tbWVuZGF0aW9uc19tb2RlbF9maXQiLCJyZWNvbW1lbmRhdGlvbnNfYWRtaW4iLCJjdXN0b21lcl9wcml2YWN5IiwiaW1nX3NpemVfZWRpdGFibGUiLCJkaWdpdGFsX2xpbmtzIiwiY29sbGVjdGlvbnMiLCJnZnhfbWV0YWRhdGEiLCJwcm9ncmVzc2l2ZV9kaXNjb3VudHMiLCJnb29nbGVfYW5hbHl0aWNzX3Y0IiwiZmFjZWJvb2tfYnVzaW5lc3NfZXh0ZW5zaW9uIiwiZmFjZWJvb2tfY2FwaSIsInJlY29tbWVuZGF0aW9uc19jb21wdXRlX3N1bXNfb3B0aW1pemF0aW9uIiwicmVjb21tZW5kYXRpb25zX3N1bXNfb3B0aW1pemF0aW9uIiwic3RvY2swX3N5bmMiLCJzdG9jazAiLCJzZXNzaW9uX3N0YXJ0c19pbl9yZWFkX29ubHlfbW9kZSIsImRpc2FibGVfY2xpZW50X3Nlc3Npb25fdWFfcmV2YWxpZGF0ZSIsIndhcmVob3VzZXNfbG9ncyIsIndhcmVob3VzZXMiLCJwcm9kdWN0X2R1cGxpY2F0ZV9jb2xsZWN0aW9ucyIsInJlc3RhcGlfd2l0aG91dF9sb2NrcyIsImNvbmRpdGlvbl9vbl9wcm9tb2NvZGVzbGlzdCIsInBob25lX3ZhbGlkYXRpb24iLCJ1cmxfcmVwYWlyX3N0cmluZ19kaXNhYmxlIiwicHJvZHVjdHNfb3JkZXIiLCJhbGxlZ3JvX2VycGJveCIsInN0b2NrX29wdGltaXphdGlvbiIsIm1haW5fcGFnZV9jb2xsZWN0aW9uIiwicmVicmFuZGluZ19hcGlsbyIsIm1vZGFsX2ltcHJvdmVtZW50Iiwic2hvcGVyX3NoaXBtZW50cyIsInByb21vdGlvbnNfcHJvZHVjdHNfbWFudWFsX29yZGVyIiwiY2FtcGFnaW5zX3Rpa3RvayIsIm5ld19wcm9kdWN0c19tYW51YWxfb3JkZXIiLCJmcm9udHNraW5fY29uZmlndXJhdG9yX25ld19jb250cm9scyIsImZyb250c2tpbl9jb25maWd1cmF0b3IiLCJwYXltZW50X2FwcGxlX3BheSIsImJ5X2RhdGVfYWRkX3NvcnRfdHlwZXMiLCJmZWF0dXJlX2ZsYWdzX2FjayIsImFsbGVncm9fbG9ja19wcm9jZXNzIiwiYWxsZWdyb19wcm9ncmVzc192YWxpZGF0aW9uX2Vycm9yIiwiYWxsZWdyb19wcm9kdWN0aXphdGlvbiIsImNvbnRyb2xfY2F0ZWdvcnlfcmVmYWN0b3IiLCJhbGxlZ3JvX3Byb21vX29wdGlvbnMiLCJwcm9kdWN0X2NhcmRfYWRkaXRpb25hbF93YXJlaG91c2VzX3NoaXBwaW5nX3RpbWUiLCJjbGllbnRfZmlsdGVyX2NsZWFuX2FzY2lpIiwiYmFza2V0X2FkZHJlc3NfcGx1Z2lucyIsInBvY3p0YV9wb2xza2FfaW5zdXJhbmNlIiwib21uaWJ1c19iYWNrZW5kIiwic2hvcGVyX2NhbXBhaWduc19vcmRlcl9lbWFpbCIsImNyZWF0ZV9tYWlsX21lc3NhZ2VfaWQiLCJwYXltZW50X2ZpbmFuY2luZ19icnV0dG8iLCJwYXJjZWxzX2NyZWF0ZV9vcmRlcl9pZF9ub3RlcyIsImFwcHN0b3JlX2FwaWxvX211bHRpX2NoYW5uZWwiLCJzaGlwbWVudF9jcmVhdGVfaW52ZXJ0X2FsbGVncm8iLCJzaGlwbWVudF9jcmVhdGVfaW52ZXJ0X2FwYWN6a2EiLCJzaGlwbWVudF9jcmVhdGVfaW52ZXJ0X2lucG9zdCIsInNoaXBtZW50X2NyZWF0ZV9pbnZlcnRfcGFjemtvbWF0eSIsInBhbGxldF9wYWNrYWdlIiwic3BfaW5wb3N0X3BvaW50X3RvX2Rvb3IiLCJncGF5X2NsZWFuX3Bob25lX251bWJlciIsImRpc2FibGVfcHJpY2VfZmlsdGVyX3JhbmdlcyIsIm9wdGltaXplZF9wbGFjZV9vcmRlcl90cmFuc2FjdGlvbiIsImNvdW50X3Byb2R1Y3RzX2luX29wdGlvbl92YWx1ZXNfZmlsdGVyX2F0X29uY2UiLCJjYW1wYWdpbnNfd3BhZHMiLCJvbW5pYnVzX2Zyb250ZW5kIiwic2hpcG1lbnRfY3JlYXRlX2ludmVydF9zaG9wZXJzaGlwbWVudCIsInBheW1lbnRfbmV3X29ubGluZXBheW1lbnRfZm9ybV91cGRhdGUiLCJvbW5pYnVzX2JhY2tlbmRfdjIiLCJwYXJjZWxzX3ByaW50X2RvY3VtZW50c19uZXdfZmlsZW5hbWUiLCJndGFnX2VtaXRfZXZlbnQiLCJwYXltZW50X25ld19mb3JtX2JhY2tlbmQiLCJzaXRlbWFwX2FkZGl0aW9uYWxfb3B0aW9ucyIsImFwcHN0b3JlX3JldHVybnMiLCJwYXltZW50X2JtX3Bob3RvX3ZlcmlmaWNhdGlvbiIsImNhY2hlX3RhZ3Nfb3B0aW1pemVyIiwicGF5X3BhbF9leHByZXNzX2NoZWNrb3V0X3JlcGFpciIsIm9ubGluZXBheW1lbnRfZGlzYWJsZV9hY2NvdW50X251bWJlcl90eXBlIiwicGF5bWVudF9yZWZ1bmRfcHJvY2Vzc19qb2IiLCJwYXltZW50X25ld19zZXJ2aWNlX2V4aXN0cyIsImltcG9ydF9nZnhfZnJvbV91cmxfbW92ZV9vdXRfb2ZfdHJhbnNhY3Rpb24iLCJjYW1wYWdpbnNfbXNhZHMiLCJyZXBlYXRpbmdfcGF5cG9fdHJhbnNhY3Rpb25zIiwicmV2ZXJzZV9wYXltZW50X25hbWVfZGlzcGxheSIsInN0b2NrX2Zyb250X2NhY2hlX2tleSIsImFwcHN0b3JlX2FwaWxvIiwidXBkYXRlX2dhdGV3YXlfaWQiLCJvbmxpbmVwYXltZW50X3Bob25lX3ZhbGlkIiwibmV3X2NvbGxlY3Rpb25fbGF5b3V0Iiwic2hvcGVyX2NhbXBhaWduc19uZXdfZGF0YV9zb3VyY2UiLCJzaG9wZXJfY2FtcGFpZ25zX3JlcG9ydHMiLCJhcHBzdG9yZV9zaG9wZXJfY29ubmVjdCIsImZtY19zdGFydGluZ19jb3VudGVyX3ZhbHVlIiwicm91dGVyX3VybF9hZGRfcXVlcnlfcGFyYW1zIiwibG95YWx0eV9tYWlsX3Blcl91c2VyIiwicGF5bWVudF9ub25fYWNjb3VudGVkX2FjdGl2aXR5X3NldHRpbmdzIiwiZm1jX2xvY2FsX2NvdW50ZXIiLCJvbmxpbmVwYXltZW50X3JlZnVuZHNfZGJfdHJhbnNhY3Rpb24iLCJwYXltZW50X2ZpbmFuY2luZ19uZXdfZGVzY3JpcHRpb24iLCJmcm9udF9hcGlfcmVnaXN0ZXJfZml4Iiwid2Zpcm1hX2FwaV9hdXRoIiwiZG9tYWluX21hbmFnZXJfc3luY19kb21haW5zX3JlZmFjdG9yIiwicGFydG5lcl9nb29nbGVfYW5hbHl0aWNzX3Y0IiwiZ29vZ2xlX2FuYWx5dGljc192NF9jYW1wYWlnbiIsInNob3Blcl9jYW1wYWlnbnNfYnV5X2NhbXBhaWduIiwib21uaWJ1c19wcmljZXMiLCJzaG9wZXJfY2FtcGFpZ25zX2dvb2dsZV9nbWNfbmV3X3JlcXVlc3RfaGFzaCIsImFwaV9vcmRlcnNfY3JlYXRlX2N1cnJlbmN5X3JhdGUiLCJuZXdfZmlsdGVyc19jb25maWciLCJkeW5hbWljX29wdGlvbnNfZm9yX25ld19hY2NvdW50cyIsIm9ubGluZXBheW1lbnRfemlwY29kZV92YWxpZCIsImdwYXlfZXNjYXBlX21lcmNoYW50X2RhdGEiLCJkaXNhYmxlX2RvdHBheSIsInByb21vdGlvbl90aW1lIiwiY29uZmlnX2dvb2dsZV9yZW1hcmtldGluZyIsIm1pZ3JhdGVfc2VhcmNoX3NldHRpbmdzX2Zyb21fc2tpbiIsImFwaV9zcGVjaWFsX3Njb3BlcyIsImFwaV9vcmRlcl9vcmlnaW5fc3BlY2lhbF9zY29wZSIsInByb21vX2NvZGVzX2RiX3RpbWVfZW5hYmxlZCIsInBheW1lbnRzX2JtX3RvX2F1dG9wYXkiLCJwYXlwb19iYW5uZXIiLCJhbGxlZ3JvX21pZ3JhdG9yIiwib3JkZXJfcGlja3VwX3BvaW50X2RiX2RlZGljYXRlZF9zYXZlIiwib3JkZXJzX3Byb3BlcnRpZXNfYWxsZWdyb19zbWFydCIsInBheW1lbnRfcDI0X3JlZmVycmFsX2xpbmsiLCJvcmRlcl9waWNrdXBfcG9pbnRfZGJfZGVkaWNhdGVkX3JlYWQiLCJibV9vdmVyd3JpdGVfYW1sX2RhdGEiLCJwYXltZW50X2NyZWF0ZV9zaW5nbGVfdHJhbnNhY3Rpb25zIiwicGF5bWVudF9kb2N1bWVudF9udW1iZXIiLCJwcm9tb2NvZGVfdGltZSIsImtsYXJuYV9keW5hbWljX2Jhbm5lciIsImRpc2FibGVfcHJvY2Vzc19iYXNrZXRfcXVldWUiLCJwYXltZW50c19ibV90b19hdXRvcGF5X2xpbmtzIiwib3JkZXJfcGF5bWVudF9tYWlscyIsInN0b3JlZnJvbnRfdXBkYXRlIiwiYWxsZWdyb19pbnRlZ3JhdGlvbl9saW1pdGVkIiwic3RvcmVmcm9udF9za2luc3RvcmVfdXBkYXRlcyIsInNob3Blcl9jYW1wYWlnbnNfb3JkZXJfY3JlYXRlZCIsInNob3Blcl9jYW1wYWlnbnNfb3JkZXJfYXBpX3V0bSIsIm9yZGVyX3BpY2t1cF9wb2ludF9jb21wYXRpYmlsaXR5Iiwib3JkZXJfcGlja3VwX3BvaW50X2luX2NvcmUiLCJzcGVjaWFsX29mZmVyc19zdG9ja3NfdjAiLCJjdXN0b21lcl9wcml2YWN5X3YyIiwibWljcm9zb2Z0X2FkcyIsInNob3Blcl9jYW1wYWlnbnNfYXBwc3RvcmVfbGlua3MiLCJjb29raWVfc2V0dGluZ3NfbGluayIsInBheW1lbnRfb25saW5lcGF5bWVudF9hZGRfZnVuZHMiLCJwcm9kdWN0X29wdGlvbl9jb2xvcl9zdHJ1Y3RfYWdncmVnYXRlX2RhdGEiLCJ1c2Vfb2JqZWN0X3N0b3JhZ2VfZm9yX3RodW1icyIsInNwZWNpYWxfb2ZmZXJzX3N0b2Nrc192MSIsInBheW1lbnRfa2xhcm5hX2Zsb2F0X3Byb2R1Y3RfcXVhbnRpdHkiLCJwYXltZW50X3BheXVfcGVuZGluZ190cmFuc2FjdGlvbnNfc3luY2hyb25pemF0aW9uIiwic2hvcGVyUDI0X3BheW1lbnRzIiwicGF5bWVudF9hcHBsZV9wYXlfaW5fc2V0dGluZ3MiLCJzZWFyY2hfYWRtaW5fZXhjZXJwdF9zdXBwb3J0IiwibmV3X2NhcmRzX3ZpZXciLCJzdmVfZWRpdG9ycy1icmVhZGNydW1icyIsImdvb2dsZV8yZmFfcXJfY29kZV9nZW5lcmF0ZV9sb2NhbGx5IiwiZ2FfY2FtcGFpZ25fbW92ZV9mcm9tX3BsdWdpbnMiLCJtYWlsX290cCIsInN2ZV9ncmlkLWxhYmVscy12MiIsInBheW1lbnRzX2RlZmF1bHRfcGF5cG9fcHJvdmlkZXIiLCJzaG9wZXJfY2FtcGFpZ25zX21lbnVfZ29vZ2xlX2Rpc2FibGVkIiwic3RvcmVmcm9udF9zb2NpYWxfbG9naW4iLCJzdG9yZWZyb250X3NvY2lhbF9sb2dpbl9nb29nbGUiLCJzdG9yZWZyb250X3NvY2lhbF9sb2dpbl9mYWNlYm9vayIsInNob3Blcl9jYW1wYWlnbnNfZ29vZ2xlX2FwcCIsInN2ZV9uZXctY29sb3ItcGlja2VyIiwic3ZlX2ltYWdlLWVkaXRvciIsInAyNF9wYXltZW50X2dwYXkiLCJwMjRfcGF5bWVudF9hcHBsZV9wYXkiLCJzdG9yZWZyb250X2xhbmd1YWdlcyIsInN0b3JlZnJvbnQiLCJzdG9yZWZyb250X2JlbGxfbWVzc2FnZSIsImZpbHRlcnNfcmVmYWN0b3IiLCJmaW5hbmNpbmdfbmV3X29mZmVyIiwicmV0dXJuX3F1YW50aXR5X3RvX3N0b2NrX2FmdGVyX2NhbmNlbGVkX29yZGVyIiwic2hvcGVyX2NhbXBhaWduc19kaXNhYmxlX3Nob3Blcl90cmFmZmljIiwicGF5bWVudF9wMjRfZ3BheV9hc3luYyIsInNob3Blcl9jYW1wYWlnbnNfbWVudV9mYWNlYm9va19kaXNhYmxlZCIsInNob3Blcl9jYW1wYWlnbnNfZmFjZWJvb2tfYXBwIiwic2hvcGVyX2NhbXBhaWduc19tZW51X2NhbXBhaWduc19kaXNhYmxlZCIsInN2ZV9wcmVkZWZpbmVkLWNvbHVtbnMiLCJzdG9yZWZyb250X21hY3JvcyIsInN0b3JlZnJvbnRfbWFjcm9zX2FkZCIsInN0b3JlZnJvbnRfbWFjcm9zX2VkaXQiLCJpbWFnZV9lZGl0b3IiLCJzdG9yZWZyb250X21hY3Jvc19kZWxldGUiLCJpbnBvc3RfcGF5IiwibGltaXRfcHJvZHVjdF9pbWFnZXNfY291bnRfYXBpIiwicGF5bWVudF9ibGlrMCIsInBheW1lbnRfcDI0X2Rpc2NsYWltZXIiLCJza2luc3RvcmVfc2tpbl9jb3B5IiwiYXBwc3RvcmVfbGlua3NfbWFrZV9pbnRlcm5hbGx5Iiwic3ZlX2R1cGxpY2F0aW9ucyIsImZhY2Vib29rX2J1c2luZXNzX2V4dGVuc2lvbl9zaW1wbGVfZ2FtbWEiLCJnYWxsZXJ5X2xpc3QiLCJpbnBvc3RfcGF5X2NvZCIsIm1ldGFmaWVsZHNfYmluZCIsInN2ZV9yZXBlYXRlciIsInRhc2tfbWFpbF9zZW5kX2J5X21hbmFnZXIiLCJzdmVfc3RydWN0dXJlLWRyYWdhbmRkcm9wIiwic3RvcmVmcm9udF9iYXNrZXRfbGlzdCIsInNwZWNpYWxfb2ZmZXJzX2RlZmF1bHRfc3RvY2tfZml4X2dhbW1hIiwic3BlY2lhbF9vZmZlcnNfcGVyY2VudGFnZSIsInNwZWNpYWxfb2ZmZXJzX21hbnVhbF9wcm9tbyIsInN0b3JlZnJvbnRfanNfbmV3Iiwic3RvcmVmcm9udF9qc19uZXdfc2F2ZSIsInN2ZV9ob3Qta2V5cyIsInNob3BpbG9fbmV3X21lbnUiLCJzaG9waWxvX2hpZGVfb2xkX21lbnUiLCJwZXJmb3JtYW5jZV9sb2FkX3JlcG9ydHMiLCJ0cmFmZmljX2xvYWRfYWdncmVnYXRvciIsIm1ldGFmaWVsZHNfY2FuX2Fzc2lnbl90b19hcHAiLCJncHNyX3Byb2R1Y3RfaW5mb3JtYXRpb24iLCJncHNyX3Byb2R1Y3RfaW5mb3JtYXRpb25feG1sIiwic3RvcmVmcm9udF9ncHNyIiwic3RvcmVmcm9udF9lbmFibGVfdHVyYm9fcHJlZmV0Y2giLCJwYXltZW50c19hdXRvcGF5X3ZhbGlkYXRlX2RvY3VtZW50X251bWJlciIsInBheW1lbnRfc2hvcGVyUDI0X2JlbGwiLCJzdG9yZWZyb250X2Z1bGxfcmVnaXN0cmF0aW9uIiwic3RvcmVmcm9udF9iYXNrZXRfaGlkZV9jb3N0X3Blcl9jb3VudHJ5IiwicHJvZHVjdF9vcHRpb25fc2VsZWN0X3N0cnVjdF9hZ2dyZWdhdGVfZGF0YSIsInBheW1lbnRfY3VzdG9tX25hbWVfbGltaXQiLCJzdG9yZWZyb250X21hY3Jvc19oaXN0b3J5X3NhdmUiLCJzdG9yZWZyb250X21hY3Jvc19oaXN0b3J5Iiwic3RvcmVmcm9udF9tYWNyb3NfY2FuX2FjY2Vzc19vcmlnaW5hbCIsInN0b3JlZnJvbnRfZnVsbF9yZWdpc3RyYXRpb25fZm9yY2UiLCJhdXRvX25icF91cGRhdGVzX2dhbW1hIiwicGF5bWVudHNfc3RyaXBlIiwiZXh0ZXJuYWxfaW50ZWdyYXRpb25zX2FwaV90b2tlbnNfZ2FtbWEiLCJhcGlfdG9rZW5zX2FkbWluX21hbmFnZV9nYW1tYSIsInNvYXBfYXBpX2F1dGhlbnRpY2F0ZV9ieV90b2tlbl9nYW1tYSIsInBheW1lbnRzX3AyNF9pbnN0YWxsbWVudHNfaHViIiwic3BmX3ZhbGlkYXRpb25fZ2FtbWEiLCJ4bWxfY2FtcGFpZ25zX2tvam90eSIsImlucG9zdF9wYXlfdjJfdW5zZXQiLCJwYXltZW50c19wYXltZW50X2NoYW5uZWxzX25hbWUiLCJpbnBvc3RfcGF5X3JlZnVuZHMiLCJpbnBvc3RfcGF5X3YyIiwicGF5bWVudHNfcDI0X2luc3RhbGxtZW50c19odWJfMF9vZmZlciIsInN0b2NrX2FkZGl0aW9uYWxfY29kZXNfaXBhIiwiaHR0cHNfcmVkaXJlY3RfMzA4IiwiaW5wb3N0X3BheV9nYWxsZXJ5Iiwic2hvcGVyX3NoaXBtZW50c19waG9uZV9wcmVmaXhfa29qb3R5IiwicGF5bWVudHNfaW5wb3N0X3BheV9zYXZlZF9rZXkiLCJtZXRhZmllbGRzX2hpZGVfc2NvcGUiLCJmaWx0ZXJfb3B0aW9uc19hdmFpbGFiaWxpdHkiLCJzdG9yZWZyb250X25ld19zY2hlbWFfdmFsaWRhdGlvbiIsInByb2R1Y3RfZWRpdF9kYXRlX2dhbW1hIiwiZXh0ZXJuYWxfc3lzdGVtX25vdGlmaWNhdGlvbiIsImFwcHN0b3JlX2FwcGxpY2F0aW9uX3JlZGlyZWN0Iiwic3ZlX2NvbHVtbi1zcGxpdCIsImZpbGVfcm90YXRlX2tvam90eSIsImRiX3RhYmxlX2NvbXBhcmVfbnVtZXJpY19kYXRhX3R5cGVzIiwibmJwX3RhYmxlX2JfdXBkYXRlc19rb2pvdHkiLCJwcm9kdWN0X2ltYWdlX3djYWdfa29qb3R5IiwiaW5saW5lX2VkaXRfdGV4dGFyZWFfa29qb3R5IiwidHJpYWxfbWFpbF9zZW5kaW5nX2Jsb2NrZWRfa29qb3R5IiwicGF5bWVudF9zdHJpcGVfdmVyaWZpY2F0aW9ucyIsInN3aWZ0X3Byb2R1Y3RfZ2Z4X25vX2NoZWNrIiwiYmlnZGF0YV9pbmRleF9wcm9kdWN0cyIsImJpZ2RhdGFfaW5kZXhfcHJvZHVjdHNfdmFyaWFudHMiLCJiaWdkYXRhX2luZGV4X3BhcmNlbHMiLCJiaWdkYXRhX2luZGV4X29yZGVycyIsImJpZ2RhdGFfaW5kZXhfb3JkZXJzX3Byb2R1Y3RzIiwiYmlnZGF0YV9pbmRleF9vcmRlcnNfdHJhbnNhY3Rpb25zIiwic3RmX2RlZmF1bHRfc29ydF9maXgiLCJncHNyX3Byb2R1Y3RfaW5mb3JtYXRpb25fcG9zdF9kZXBsb3kiLCJmaWx0ZXJfcHJvZHVjdF9hdHRyaWJ1dGVzX3ZhbHVlc19pcGEiLCJhcHBzdG9yZV9uZXdfdXJsX2dlbmVyYXRpb25faXBhIiwiY2FjaGVfdGh1bWJuYWlsc19rb2pvdHkiLCJ3ZWJob29rc19mb3JfZXh0ZXJuYWxfcGF5bWVudHNfaXBhIiwiaW5wb3N0X3BheV9kZWJ1ZyIsInN0b3JlZnJvbnRfY29weV9za2luX2luX2JhY2tncm91bmQiLCJzdG9yZWZyb250X2ZpbHRlcnNfY2hlY2tzdW0iLCJmaWx0ZXJfb3B0aW9uc19hdmFpbGFiaWxpdHlfZml4X25vbl9zdG9jayIsInBheW1lbnRfcGF5cGFsZWNfbmV3X2J1dHRvbiIsImFyaWFfbGl2ZV9yd2QiLCJzdG9yZWZyb250X21vZHVsZXNfY29udGV4dHMiLCJpbnBvc3RfbmV3X2dlb3dpZGdldF9rb2pvdHkiLCJtaW5pbXVtX2NhcnRfdmFsdWVfZm9yX3NoaXBtZW50c19taW5fY29zdCIsInN2ZV93ZXN0Iiwic3ZlX3pvb20iLCJzdmVfZHJhZy13aG9sZS1ncmlkLWVsZW1lbnQiLCJzdmVfZ3JpZC1lbGVtZW50cy1jbGljay1hbmQtZWRpdCIsImRldl9zdmVfbmV3LWZvcm1zLWdyaWQiLCJkZXZfc3RvcmVmcm9udF9yZW1vdmVfbWFjcm8iLCJwYXltZW50c19wMjRfdG9wX3VwX2JhbGFuY2UiLCJzd2lmdF9wcm9kdWN0X2dmeF93cml0ZSIsInN3aWZ0X3Byb2R1Y3RfZ2Z4X3JlYWQiLCJzd2lmdF9wcm9kdWN0X2dmeF9mc19kaXNhYmxlZCIsImRldl9iYXNrZXRfaWQiLCJkZXZfZmlsdGVyX29wdGlvbnNfc3RvY2tfZml4IiwiZmlsdGVyc19kaXNhYmxlX2Z1enp5X3NlYXJjaCIsImFwcGxpY2F0aW9uc19zc29fbG9naW4iLCJjb3JlX2N1cnJlbmN5X21lbW9yeV9jYWNoZSIsImNvcmVfZW50aXR5X3Jvd19jYWNoZSIsImNvcmVfc2tpcF9hZG1pbl9sb2dzX2Zvcl91c2Vyb25saW5lIiwiZGV2X3N2ZV9wcmV2aWV3LW1vZGUiLCJkZXZfc3ZlX2ltYWdlLWJhY2tncm91bmQiLCJkZXZfYmFja2dyb3VuZF9pbWFnZSIsImJpZ2RhdGFfaW5kZXhfc2VhcmNoX2hpc3RvcnkiLCJkZXZfcmVmZXJlcl9ob3N0X2FuYWx5emVyIiwibWVyY2hhbnRfdHJhY2tpbmciLCJwYXltZW50c19hcF92ZXJpZmljYXRpb25fdHJhbnNmZXIiLCJkZXZfc3lzdGVtX2ljb25zIiwiZGV2X3N0b3JlZnJvbnRfc2ltcGxlX2Jhc2tldF9hZGRyZXNzIiwiZGV2X3N2ZV93ZXN0LWJ5LWRlZmF1bHQiLCJkZXZfcHJvbW9jb2RlX2Nhc2VfaW5zZW5zaXRpdmUiLCJkZXZfd2ViaG9va3NfeWVhcmx5X2luZGV4aW5nX2VsYXN0aWMiLCJwYXltZW50c19pbnBvc3RfcGF5X3RyYW5zYWN0aW9uc19zZXR0bGVtZW50IiwiZGV2X2ltYWdlc191cGxvYWRzX3RvX2NvbGxlY3Rpb25zX2FuZF9jYXRlZ29yaWVzIiwiaW1hZ2VzX2NhY2hlX25hbWVfcmV2ZXJzYWwiLCJkZXZfdmlzdWFsX3N1YmNhdGVnb3JpZXMiLCJkZXZfZGlzY291bnRzX2ZpeCIsImRldl9jc3NfY2xhc3Nfb25fZm9ybV9lcnJvcnMiLCJkZXZfYmFza2V0X3VzZV9kb21haW5fbG9jYWxlIiwiZGV2X3NraW5zdG9yZV9pbWFnZV92YWxpZGF0b3IiLCJwYXltZW50c19leHRlcm5hbF9pZnJhbWVfaXBhIiwiZGV2X3BheW1lbnRfdmlzaWJpbGl0eV9hbW91bnRfaXBhIiwiZGV2X3N2ZV9uZXctZm9ybXMtbW9kdWxlcyIsImRldl9zdmVfbmV3LWZvcm1zLXNldHRpbmdzIiwiZGV2X3N2ZV9yZXNpemFibGUtc2lkZWJhciIsImRldl9zdmVfd2VzdC1vbmx5Iiwic2hvcGVyX3Nzb19pbnRlZ3JhdGlvbiIsInBheW1lbnRzX2ZpbmFuY2luZ19kaXNhYmxlX2VyYmVvIiwiZGV2X3NlYXJjaF9oaXN0b3J5X2luZGV4aW5nX2VsYXN0aWMiLCJzdG9yZWZyb250X2FkbWluX3ByZXZpZXdfaW5hY3RpdmVfcHJvZHVjdHMiLCJkZXZfcmVjb21tZW5kYXRpb25fbm9mb2xsb3ciLCJkZXZfc3RvcmVmcm9udF9wYW5lbF9jdXJyZW5jeSIsImRldl9maWx0ZXJfb3B0aW9uc190b19zdG9ja19vbmx5Iiwic2hvcGVyX3Nzb19zZW5kX2NoZWNrb3V0X2RhdGEiLCJzdG9yZWZyb250X3NvY2lhbF9sb2dpbl9zaG9wZXJfc3NvIiwicndkX3NvY2lhbF9sb2dpbl9zaG9wZXJfc3NvIiwic2hvcGVyX3Nzb19wcm92aWRlcnMiLCJkZXZfbm90X2NsZWFuX21hcF90cmVlIiwiZGV2X3N0Zl80NDc3IiwiZGV2X3BheXBhbGVjX2J1dHRvbl92aXNpYmlsaXR5Iiwic2hvcF9kaXNhYmxlX29uZV9kYXlfYWZ0ZXJfaG9saWRheSIsImRldl9mcm9udGFwaV9zd2l0Y2hfdHJhbnNsYXRpb25zIiwiYnVndHJhY2tlcl9lcyIsImRldl9zdmUtdG9nZ2xlLXNraW4tdHJlZS1lbGVtZW50cyIsImRldl9pbnBvc3RfcGF5X2J1dHRvbl92aXNpYmlsaXR5IiwiZGV2X2dhX3VzZXJfZGF0YV9maXgiLCJwYXltZW50X2dwYXlfZGJfY29uZmlnIiwicGF5bWVudHNfc3RyaXBlX2RlbGV0ZV9jb25maWd1cmF0aW9uIiwic3RvcmVmcm9udF9yZWdpc3RyYXRpb24iLCJzaG9wZXJfY2xpIiwicDI0X3BheW1lbnRfaGlkZV9ub25lX3Bsbl9wYXltZW50cyIsImRldl9ncHNyX2NvbnRhY3RfZm9ybV91cmwiLCJzdmUtd3lzaXd5Z19mcm9hbGEiLCJkZXZfc3ZlX2RhdGUtdGltZS1waWNrZXJzIiwiaW5wb3N0X2ludGVybmF0aW9uYWwiLCJkZXZfc2VsZWN0X3ZhcmlhbnRfd2lkdGhfZml4IiwiZGV2X3N0b3JlZnJvbnRfYmFza2V0X2dhdWdlcyIsImRldl9pbnRlcm5hdGlvbmFsX29yZGVyX2luZGljYXRvcnMiLCJwYXltZW50c19zdHJpcGVfcmVmdW5kc19mcm9tX3N0cmlwZSIsImRldl9zdmVfaG90LWVkZ2VzIiwiZGV2X2ludGVybmF0aW9uYWxfY3VzdG9tZXJfaW5kaWNhdG9ycyIsImRldl9zdmVfbW9kdWxlX3RyYW5zbGF0aW9ucyIsImRldl9uZXdfbGFuZ3VhZ2VfY29weWluZyIsImRldl9uYXRpdmVfbGFuZ19kaXNwbGF5IiwiZGV2X3N0b3JlZnJvbnRfZm9ybV9ob25leXBvdCIsInNob3Blcl9jYW1wYWlnbnNfZmFjZWJvb2tfZmVlZF9jYW1wYWlnbl9pZCIsInNob3Blcl9jYW1wYWlnbnNfb3JkZXJfZmlsdGVyX3JlZmFjdG9yIiwiYXBwbGljYXRpb25fcGF5bWVudF9zdXBwb3J0ZWRjdXJyZW5jaWVzX2lwYSIsImFwcGxpY2F0aW9uX3BheW1lbnRfc3VwcG9ydGVkY3VycmVuY2llc193aXRoX2RlZmF1bHRfaXBhIiwiZGV2X2ZpeF9mYmVfYmFza2V0X3ZhbHVlX3J3ZCIsImRldl9maXhfZmJlX2Jhc2tldF92YWx1ZV9zdG9yZWZyb250IiwiZGV2X2ZpeF9mYmVfcHVyY2hhc2VfdmFsdWVfcndkIiwibWVudV9uYXZpZ2F0aW9uX3J3ZCIsImRldl9kaXZpc2lvbl9ieV96ZXJvX2ZpeCIsImRldl9jaGFuZ2VfZXNfbWF4X2hpdHNfc2l6ZV91cF90b18xMDAwMCIsImRldl92aWRlb19sYXp5X2xvYWQiLCJwYXltZW50c19maW5hbmNpbmciLCJwYXltZW50c19maW5hbmNpbmdfeW91bGVuZCIsInBheW1lbnRzX2ZpbmFuY2luZ19uZXN0X2Jpem5lc3QiLCJwYXltZW50c19maW5hbmNpbmdfYnJ1dHRvXzIiLCJwYXltZW50c19maW5hbmNpbmdfYnJ1dHRvIiwiZGV2X2ZpbHRlcnNfc3ViY2F0ZWdvcmllc193Y2FnIiwiZGV2X2J1bmRsZV93aXRoX3NhbWVfdmFyaWFudHNfZml4IiwiZGV2X2J1bmRsZV93aXRoX3NhbWVfdmFyaWFudHNfMl9maXgiLCJkZXZfc2VhcmNoX3BvcHVwX2ZpeGVzIiwiZGV2X2RlZmF1bHRfdmFyaWFudHNfZml4IiwiZGV2X3N2ZV9kZWZhdWx0X3ZhbHVlX251bGwiLCJkZXZfc3RvcmVmcm9udF9hYnNfZmlsdGVyIiwiZGV2X2ZhcV9qc29uX2xkIiwiZGV2X3N0b3JlZnJvbnRfbWVudV9vcHRpbWl6YXRpb24iLCJkZXZfdGFnX2xhYmVsX3JlZGVzaWduIiwiZGV2X2VtcHR5X2ZpbHRlcnNfZml4IiwiZGV2X2dyaWRfbW9iaWxlX3dyYXAiLCJkZXZfbGlzdF9kZXNjcmlwdGlvbl9wYWdpbmF0aW9uIiwiYXBwc3RvcmVfcHJpY2luZ19wYWNrYWdlcyIsInBheW1lbnRzX2F1dG9wYXlfZ3BheV90b2tlbiIsImRldl9naWZfc3dpZnRfcHJvZHVjdF9maXgiLCJkZXZfc2hvcGVyX3Nzb193d3ciLCJkZXZfc29jaWFsX3Byb3ZpZGVyc191c2VyX2NhY2hlIiwiZGV2X3N3YXBfYmFza2V0X2FuYWx5dGljc19ldmVudHMiLCJkZXZfc3RvcmVmcm9udF9iYXNrZXRfd2FyaWFudHNfZml4IiwiZGV2X2luY29ycmVjdF92YXJpYW50c19maXgiLCJkZXZfZml4X3dlYnBfdGh1bWJuYWlscyIsImRldl9yZXNlbmRfY29uZmlybV9yZWdpc3Rlcl9lbWFpbCIsInBheW1lbnRfcDI0X25ld19zZXR0aW5nc19wYXltZW50X2NoYW5uZWxzX3ZpZXciLCJkZXZfYnVuZGxlX3NlbGVjdF9maXgiLCJkZXZfZm9ybV9jb250YWluZXIiLCJkZXZfc3ZlX3JlcGVhdGVyX2RyYWdfYW5kX2Ryb3AiLCJkZXZfc3ZlX3JlcGVhdGVyX2VkaXRfbGFiZWwiLCJwYXltZW50c19wMjRfdG9wX3VwX2JhbGFuY2VfcGVyX2N1cnJlbmN5IiwiZGV2X2dlb2xvYyIsImRldl9nZW9sb2NfY3VycmVuY3lfcGFyYW1fZml4IiwiZGV2X3N0b3JlZnJvbnRfZG9udF9yZW5kZXJfd2hlbl9ub19jb250ZXh0IiwiZGV2X3NlbGVjdF9wbGFjZWhvbGRlciIsImRldl9zdmVfcG9pbnRfcGlja2VyIiwiZGV2X3N0b3JlZnJvbnRfY2F0Y2hfbW9kdWxlX3JlbmRlcl9lcnJvciIsImRldl9zdG9yZWZyb250X2NhdGNoX2V4Y2VwdGlvbl9pbl9vYmplY3RfYXBpIiwiZGV2X2lucG9zdF9kZWxpdmVyeV9tYWlsX3NoaXBtZW50IiwiZGV2X3N0b3JlZnJvbnRfdml0ZV9idWlsZCIsImRldl9vcHRpb25fZGlzcGxheV9maXgiLCJkZXZfZml4X3ZhcmlhbnRfcHJpY2VzIiwiZGV2X3Rhc2tfaGlzdG9yeV91cGRhdGUiLCJkZXZfc2Vzc2lvbl9tZXRyaWNzX29yZGVyX2ZpeCIsImRldl9za2luc3RvcmVfcHJpY2luZyIsImRldl9jaGVja19pZl9sb2NhbGVfZXhpc3RzIiwiZGV2X3N2ZV9wcm9qZWN0LW1pZ3JhdGlvbiIsImRldl9zZXNzaW9uX2Jhc2tldF9maXgiLCJkZXZfc3ZlX3VuZG9fcmVkbyIsImRldl9zdG9yZWZyb250X3ZhbGlkYXRlX2Jhc2tldF9pZCIsImRldl9zdmVfdmFsaWRhdGVfbW9kdWxlX2h0bWwiLCJkZXZfc3ZlX3BvaW50X3BpY2tlcl92MiIsImRldl9hY2NvcmRpb25faGVpZ2h0X2ZpeCIsImRldl9hZGRpdGlvbmFsX2ZpZWxkc19jaGFuZ2Vfb3B0aW1pemF0aW9uIiwiZGV2X2NvdXBvbl9jb2Rlc19maXgiLCJkZXZfc2VhcmNoX2ljb25fZml4IiwiZGV2X29wdGlvbnNfZmlsdGVyX3NlbGVjdCIsImRldl9yZWFjdGl2ZV9zZWxlY3RlZF9pbmRleCIsImRldl9uZXdzbGV0dGVyX2F0dGFjaG1lbnRzX2xpbWl0cyIsImRldl9nb29nbGVfY3VzdG9tZXJfcmV2aWV3c193aWRnZXRfZml4IiwiZGV2X3N0Zl91cGdyYWRlX3NraW5fZml4IiwiZGV2X3NwbGl0X2FkZGl0aW9uYWxfdGF4X2luZm8iLCJwYXltZW50c19zdHJpcGVfZGlzYWJsZV9leHByZXNzX2NoZWNrb3V0IiwiZGV2X3N2ZV9kaXZpZGVyIiwiZGV2X2NvcmVfaGlkZV9maWx0ZXJzIiwiZGV2X3Byb3BhZ2FuZGFfcmVtb3ZlX2RhdGFsYXllcl9uYW1lIiwiZGV2X3N2ZV9wZXJmX21vZHVsZV9lZGl0Iiwic3RvcmVmcm9udF9vcmRlcl9pbl90cmFuc2FjdGlvbiIsImRldl9zdG9yZWZyb250X21vZHVsZXNfbGlzdCIsImRldl9maWxlX3NpemVfbGltaXQiLCJkZXZfY3VzdG9tX2ljb25zX2ZpeCIsImRldl9vcHRpb25zX3NlbGVjdGxpa2VfcmVmYWN0b3IiLCJkZXZfc3ZlX2VkaXRhYmxlX2xhYmVsIiwicGF5bWVudHNfYXV0b3BheV9vbmJvYXJkaW5nX3ZlcmlmaWNhdGlvbiIsImRldl9zZWFyY2hfNDA0X2hpc3RvcnlfZml4IiwiZGV2X3N0b3JlZnJvbnRfdHVyYm9fcmVzdG9yZV9sb2FkZWRfZXZlbnQiLCJkZXZfcGF5bWVudHNfYmFza2V0X3N0cmlwZV9jYXJkX3N0b3JlZnJvbnQiLCJkZXZfaW5wb3N0X2J1eSIsImRldl9zZWFyY2hfdXhfZml4ZXMiLCJkZXZfY2FjaGVfc2VhcmNoX3Byb2R1Y3RzIiwiZGV2X3ByaWNlX2J1eWluZ19uZXQiLCJkZXZfcGF5bWVudHNfYmFza2V0X3N0cmlwZV9hcHBsZV9wYXkiLCJkZXZfcHJlc2VydmVfd2VicF9hbHBoYSIsImRldl9pbmFjdGl2ZV9pbl9vYmplY3RfYXBpX2ZpeCIsImRldl9zdmVfcGVyc2lzdF96b29tX2RldmljZSIsImRldl9zdmVfcGFyZW50X2ZvcmNlZF9oaWRkZW5faW5kaWNhdG9yIiwiYmlnZGF0YV9zdG9ja19hZnRlcl9vcmRlcl9wbGFjZWQiLCJoZXJtZXNfc2hvcGVyX2luaG91c2VfcmV0dXJuc19hcHAiLCJkZXZfc3dpZnRfZGVsZXRlX29iamVjdF9hc3luYyIsImRldl9pbnBvc3RfZGVsaXZlcnlfbWFpbCIsImFkbWluX3NraW5fY2hhbmdlIiwiZGV2X2FkbWluX2FuYWx5dGljcyIsImRldl9hZG1pbl9mb3JtX2NoYW5nZV9kZXRlY3Rpb24iLCJkZXZfYWRtaW5fbWl4cGFuZWxfYW5hbHl0aWNzX2NsaWVudCIsImFkbWluX2FuYWx5dGljc19jc3YiLCJhZG1pbl9hbmFseXRpY3NfZW5hYmxlZCIsImFkbWluX2FuYWx5dGljc19yZXBvcnRfb3JkZXJzX3NhbGVzIiwiZGV2X2FkbWluX3NpZGViYXJfZGJfc3RhdGVfc3NyIiwiZGV2X2F1cm9yYV9jb2xvcmluZ19iZWxsIiwiZGV2X2NsYXJpdHlfc3dpdGNoIiwiZGV2X2dpZnRfY2FyZHNfc29vbiIsIm5vbl9zdG9ja192YXJpYW50c19pcGEiLCJkZXZfYWRtaW5fYW5hbHl0aWNzX2FwcF9zdG9yZV9icm93c2UiLCJwYXltZW50c19zdHJpcGVfb25ib2FyZGluZ192ZXJpZmljYXRpb24iLCJkZXZfZnJlZV9vcmRlcnNfY3NyZl9maXgiLCJkZXZfc3RvcmVmcm9udF9zdG9ja19vcHRpbWl6YXRpb24iLCJkZXZfc3ZlX3NvcnRhYmxlX2xpc3QiLCJkZXZfc3RmX3NvcnRfaXRlbXMiLCJkZXZfc3RvcmVmcm9udF9haV9zZW8iLCJkZXZfcGF5bWVudHNfYmFza2V0X3AyNF9hcHBsZV9wYXkiLCJkZXZfcGF5bWVudHNfYmFza2V0X2FwcGxlX3BheSIsImRldl9leHBvcnRfZmlsdGVyZWRfcHJvZHVjdHMiLCJkZXZfc3ZlX2luYWN0aXZlX2xhbmd1YWdlcyIsImRldl9tb3ZlX0dBNF90b19tb2R1bGUiLCJjb2RlX21pcnJvcl82IiwiZGV2X2pvYl9xdWV1ZV9vcHRpbWl6YXRpb25zIiwiZGV2X3ByaWNlX2ZpbHRlcl9zb3J0X2RlZmF1bHRfc3RvY2tfb25seSIsImRldl9naWZ0X2NhcmRzX3BheW1lbnRfY2hlY2siLCJkZXZfZ2lmdF9jYXJkcyIsImRldl9wYXltZW50X2dpZnRfY2FyZCIsImRldl9jb25zZW50X21vZGVfaW5pdF9maXgiLCJkZXZfZnJvbnRfYXBpX3Byb2R1Y3RfbGlzdF9vcHRpbWl6YXRpb24iLCJkZXZfY3VzdG9tX2ZtYyIsImRldl9zZW9fY2F0ZWdvcnlfaGVhZGluZyIsImRldl9zZW9fY29sbGVjdGlvbl9oZWFkaW5nIiwiY29tcGFueV9wcm9maWxlX2dvb2dsZV90YXhvbm9teSIsImRldl9wYXltZW50c19wMjRfZ29wYXlfZ29vZ2xlcGF5X2luX2FsbF9jdXJyZW5jaWVzIiwiZGV2X2xveWFsdHlfZXhwaXJhdGlvbl90YXNrX29wdGltaXphdGlvbiIsImRldl9nb29nbGVfcmV2aWV3c19zdGlja3lfYmFyc19maXgiLCJkZXZfZHJvcGRvd25fZml0X3ZpZXdwb3J0X3Bvc2l0aW9uaW5nIiwiZGV2X2VuYWJsZV9hbmFseXRpY3NfZXZlbnRzX3dpdGhfcHJlZml4IiwiZGV2X2lucG9zdHBheV9uZXdfY3JlYXRlX2FjY291bnRfdXJsIiwiZGV2X25vdGlmaWNhdGlvbnMiLCJkZXZfc2xpZGVyX29wdGltaXphdGlvbiIsImRldl9oeWRyYXRpb25fYXR0cmlidXRlcyIsImRldl9oYW5kbGVfZmxhc2hfbWVzc2FnZSIsImRldl9maXhfbm90X3JlZ2lzdGVyZWRfaGVscGVyIiwiZGV2X2J1bmRsZV9mcm9udF9hcGkiLCJkZXZfc2VvX3JlZHVuZGFudF9oZWFkaW5ncyIsImRldl9zdGZfaW5zdGFsbF9za2luX2pvYiIsImRldl9tYXhfc2tpbl9zaXplIiwiZGV2X2lvc19jYWxsX2RldGVjdGlvbl9maXgiLCJkZXZfc3ZlX2xheW91dC1wZXItb2JqZWN0IiwiZGV2X3N2ZV9sYXlvdXQtcGVyLW9iamVjdC12MiIsImRldl9idWd0cmFja2VyX2VzX2FjbCIsImRldl9zdG9yZWZyb250X2FkZHJlc3NfZm9ybV9zYXZlIiwic2hvcGVyX2NhbXBhaWduc19oaXN0b3JpY2FsX3ByaWNlIiwic3RvcmVmcm9udF9maWxsX3N0b3JhZ2Vfc3RvY2tfb25fcGxhY2Vfb3JkZXIiLCJkZXZfZmVhdHVyZWRfcHJvZHVjdF91aV9maXhlcyIsImRldl9zZWFyY2hfZm9jdXNfdHJhcF9maXgiLCJkZXZfbG9nb19saW5rX2ZpeCIsImRldl9rb2pvdHlfYWlfYWN0X3BpbnR1cmEiLCJkZXZfc3RvcmVmcm9udF9yb2JvdHNfdjIiLCJkZXZfcndkX3Byb2R1Y3RfbGlzdF94bWxfcmVxdWVzdCIsImRldl9yd2RfeG1sX3JlcXVlc3RfMiIsImRldl9zZWN1cmVfZW5jb2RlIiwiZGV2X3J3ZF9iYXNrZXRfeG1sX3JlcXVlc3QiLCJkZXZfcHJvZHVjdF9yYXRpbmdfanNvbmxkX2ZpeCIsImRldl9jYWNoZWRfc2VsZWN0X29wdGlvbnMiLCJkZXZfY2FjaGVfZml4IiwiZGV2X2RhdGFiYXNlX3JlY29ubmVjdF9saW1pdCIsImRldl9zc2xfaW5mb19yZWZhY3RvciIsImRldl9tZW51X21haW5fc2VjdGlvbl9yZWRpcmVjdCIsImRldl9qc29ubGRfZ3NjX3VybHNfZml4IiwiZGV2X2ZtY180MDRfc3RhdHVzIiwiZGV2X3J3ZF9idW5kbGVfb3B0aW9uc19iYXNrZXQiLCJzdmVfZGV2X21vZHVsZV9wcmV2aWV3Iiwia2lsbF9hbGxlZ3JvIiwiZGV2X3J3ZF94bWxfcmVxdWVzdCIsInBheW1lbnRzX25hdGlvbmFsX3BheW1lbnRfaW5zdGl0dXRpb25fZGlzY2xhaW1lciIsImRldl9mZWVkX2pvYl9xdWV1ZSIsImRldl9zZWFyY2hfZml4ZXMiLCJkZXZfZmlsdGVyc19tb2JpbGVfZm9jdXNfdHJhcCIsImRldl9zZW9fcndkX2RhdGFfdW5pZmljYXRpb24iLCJkZXZfcndkX3VybF9oZWxwZXIiLCJkZXZfZW1haWxfcmVkaXJlY3RfZml4Iiwic3ZlX2Rldl9keW5hbWljX2ZvbnRzIiwiZGV2X2NhdGVnb3J5X3RyZWVfYmF0Y2hfbG9hZCIsImRldl9iYXNrZXRfcXVldWVfc2V0X3ByaWNlX2dyb3VwIiwiZGV2X3NraW5fY29weV9uZXciLCJkZXZfYXJ0aWNsZV9qc29ubGRfZml4ZXMiLCJkZXZfdmF0X2V1X3Zpc2liaWxpdHlfZml4IiwiZGV2X3JlY2FwdGNoYV9maXgiLCJkZXZfcmVkaXJlY3RzX2xvb2t1cF9vcHRpbWl6YXRpb24iLCJzdmVfZGV2X2NvbHVtbl9yZXNpemVfZHJhZyIsImRldl9leHRlcm5hbF9wYXltZW50c19iYW5uZXIiLCJkZXZfc2VvX3JvYm90cyIsInN2ZV9kZXZfYmFja2dyb3VuZF9jb2xvcl92YXJpYWJsZSIsInBheW1lbnRzX3AyNF9vbmJvYXJkaW5nX3ZlcmlmaWNhdGlvbiIsImhhc2hlZF9jYWNoZV90YWdzIiwiZGV2X3NlYXJjaF9jbG9zZV9hcmlhX2hpZGRlbl9maXgiLCJkZXZfcGhvZW5peF9sYXp5X2xvYWRlcl9vcHRpbWl6YXRpb24iLCJkZXZfYmlnZGF0YV9uZXdfZHVtcHNob3AiLCJkZXZfc3NvX2RlZmF1bHRfcGF5bWVudF9tZXRob2RfZml4IiwiZGV2X3VwZGF0ZV9tYWNybyIsImRldl9zZWxlY3Rfd2lkdGhfb3B0aW1pemF0aW9uIiwiZGV2X3JlY2FwdGNoYV9zb2NpYWxfcmVnaXN0ZXJfZml4IiwiZGV2X3F1ZXVlX3Byb2R1Y3Rfc29sZF9zdGF0cyIsImRldl9zdmVfbWl4cGFuZWwiLCJkZXZfYXBwc3RvcmVfY2FyZF9iYW5uZXIiLCJkZXZfZHJvcGRvd25fcmVmYWN0b3IiLCJkZXZfd2ViYXBpX2NhdGVnb3JpZXNfdHJlZV9iYXRjaF9sb2FkIiwiZGV2X3JlZGlyZWN0c19ydWxlc19jYWNoZSIsImRldl9rb2pvdHlfc3BsaXRfYnV0dG9uIiwiZGV2X3JvYm9fZm9sa3NfbWVudSIsImRldl9yb2JvX2ZvbGtzX21lbnVfbm92ZWx0eSIsImRldl9wYWdpbmF0b3Jfb3B0aW1pemF0aW9uIiwiZGV2X3N0b3JlZnJvbnRfcGFnaW5hdG9yXzIiLCJzdG9yZWZyb250X2RlZmVyX3N0b2NrX2NhY2hlX2NsZWFuX29uX3BsYWNlX29yZGVyXzIiLCJhZG1pbl9hbmFseXRpY3NfcmVwb3J0X3ByZXNldHMiLCJzdmVfZGV2X2lubGluZV9tb2R1bGVfdGV4dF9lZGl0IiwiYWRtaW5fYW5hbHl0aWNzX3JlcG9ydF9vcmRlcnNfcHJvZHVjdHMiLCJzdmVfZGV2X2dyaWRfY29ybmVyc19yYWRpdXMiLCJkZXZfa29qb3R5X25ld19zaWRlYmFyIiwiZGV2X2tvam90eV9uZXdfYmFkZ2UiLCJkZXZfYWRtaW5fcHJvZHVjdF90b3VyIiwic3dpZnRfcHJvZHVjdF9nZnhfc2tpcF9yZW5kZXJfY2hlY2siLCJkZXZfc3RvcmVmcm9udF9saXN0X2hhc19hdF9sZWFzdCIsImRldl9leHBvcnRfcHJvZHVjdHNfaW5fcHJvZ3Jlc3NfYmFyIiwic3dpZnRfcHJvZHVjdF9nZnhfc2tpcF9oZWFkIiwic3ZlX2Rldl9zdG9yZWZyb250X21vZHVsZV9yZWluaXQiLCJzdmVfZGV2X3NraW5fZmlsZXMiLCJkZXZfb3JkZXJfdGltZWxpbmUiLCJkZXZfbWl4cGFuZWxfY3JpdGljYWxzIiwiZGV2X2dvb2dsZV9hbmFseXRpY3NfcmVmYWN0b3IiLCJkZXZfY29uc2VudHNfYnV0dG9uc19vcmRlciIsImRldl9hY2NvcmRpb25fc2FmYXJpX2ZsYXNoX2ZpeCIsInN2ZV9kZXZfcHJldmlld19jb250ZXh0IiwiZGV2X29yZGVyc19hZG1pbl9za2lwX2xpc3RfY2FjaGUiLCJkZXZfZGVueV9jb25zZW50X2NvZGVfd2l0aG91dF9jb29raWVzX2FsbG93ZWQiLCJkZXZfcGF5bWVudHNfYWRkX29yZGVyX3BheW1lbnRfdXJsX2F1dG9tYXRpY19lbWFpbF9tYXJrdXAiLCJiaWdkYXRhX2luZGV4X2Jhc2tldHNfcHJvZHVjdHMiLCJiaWdkYXRhX2luZGV4X2Jhc2tldHMiLCJqb2JfZXNfaGlzdG9yeSIsImRldl9rb2pvdHlfbWVldGluZ19saW5rIiwiZGV2X2luZm9wYWdlc19zZW9fcm91dGVfbGFuZ19maXgiLCJkZXZfZmFjZWJvb2tfZmVlZF92YXJpYW50X2lkX2ZpeCIsImRldl9wZXJmb3JtYW5jZV9hdHRyaWJ1dGVzX2RldGFjaCIsImRldl9tZW1jYWNoZWRfbmFtZXNwYWNlIiwiZGV2X3BheW1lbnRzX3BvcHVsYXJfc3ViY2hhbm5lbHMiLCJkZXZfcHJvZHVjdF9nYWxsZXJ5X2NsaWNrX2d1YXJkIiwiZGV2X2Jhc2tldF9kaXNjb3VudF9saW1pdCIsImRldl9wcm9kdWN0X2ZlZWRfdG9rZW5fYXV0aCIsInN2ZV9kZXZfdGltZV9maWVsZF9waWNrZXIiLCJkZXZfcGVyZm9ybWFuY2VfcHJvZHVjdF9hdHRyIiwiZGV2X2lucG9zdF9wYXlfbGF6eV9iYXNrZXRfYmluZGluZyIsImRldl9kaXNhYmxlX2xvZ19yb3RhdG9yIiwic3ZlX2Rldl9tb2R1bGVfcG9zaXRpb24iLCJkZXZfYXBwc3RvcmVfdXBncmFkZV9vd25fbW9kdWxlX2NvcHkiLCJkZXZfY29tcG9uZW50c19jcml0aWNhbF9sYW5lIiwiZGV2X3N0b3JlZnJvbnRfbXVsdGlfYmFza2V0Iiwic3ZlX2Rldl9kZWZhdWx0X2xheW91dF9hc3NpZ24iLCJkZXZfcHJvZHVjdF9zaGlwcGluZ19qc29ubGRfbWVyZ2UiLCJkZXZfc2VvX3JlZHVuZGFudF9oZWFkaW5nc19mb2xsb3d1cCIsImRldl9maWx0ZXJfb3B0aW9uc19zdG9ja19xdWVyeV9vcHRpbWl6YXRpb24iLCJkZXZfZmlsdGVyX2NvdW50ZXJzX2F0X29uY2UiLCJkZXZfcGF5bWVudHNfY29uZmlndXJhdG9yIiwiZGV2X3N0b3JlZnJvbnRfc3RvY2tfb3B0aW9uX3ZhbHVlc19hdmFpbGFiaWxpdHkiLCJkZXZfc3RvcmVmcm9udF9iYXNrZXRfZW1haWxfZnJvbV91c2VyIiwiZGV2X21ldGFmaWVsZHNfb2JqZWN0X3ByZWxvYWQiLCJkZXZfYmxvZ19hcnRpY2xlX2NvbW1lbnRzX2pzb25sZCIsImRldl9zdG9yZWZyb250X2d1ZXN0X2Jhc2tldF90b2tlbiIsImRldl9wcm9kdWN0X3N0b2NrX3ZhcmlhbnRzX3N1bSIsImRldl9ibG9ja19sYXN0X3N0b2NrX3ZhcmlhbnRfZGVhY3RpdmF0aW9uIiwiZGV2X2hpZGVfc3RvY2tfcmVsb2NhdGlvbl9mb3JfdmFyaWFudHMiLCJkZXZfd2ViZGF2X3BhdGhfdHJhdmVyc2FsX2d1YXJkIiwiZGV2X2JvZ29fcHJvbW90aW9uc190ZWFzZXIiLCJkZXZfcGF5bWVudHNfc3RyaXBlX2V4cHJlc3NfY2hlY2tvdXRfM2RzIiwiZGV2X3BheW1lbnRzX3N0cmlwZV9leHByZXNzX2NoZWNrb3V0X3N0b3JlZnJvbnRfbG9jYWxlIiwiZGV2X3BheW1lbnRzX3N0cmlwZV9leHByZXNzX2NoZWNrb3V0X29yZGVyX3NvdXJjZSIsImRldl9wYXltZW50c19hZGRfb3JkZXJfcGF5bWVudF91cmxfb3JkZXJfY29uZmlybWF0aW9uX21hcmt1cCIsImRldl9zdG9yZWZyb250X3NraXBfZ3Vlc3RfYXV0aF9zdGF0dXMiLCJkZXZfZm1jX3N3cl90cmFja2luZ19wYXJhbXMiLCJkZXZfZm1jX3N3cl9mcm9udF9hcGkiLCJkZXZfc3RvcmVmcm9udF9iYXNrZXRfbGFuZ3VhZ2UiLCJkZXZfc2xpZGVyX2xhenlfbW91bnQiLCJkZXZfdmFyaWFudF9kZWZhdWx0X2ZpeCIsImRldl9ib2dvIiwiZGV2X2JvZ29fY2FjaGUiLCJkZXZfYm9nb19jYXRlZ29yeV9zY29wZV93aXRob3V0X2V4Y2x1c2lvbnMiLCJkZXZfYm9nb19yaWJib25fbGFiZWwiLCJkZXZfc3RvcmVmcm9udF9tZW51X2RlZmVycmVkX3N0eWxlX3JlYWRzIiwiZGV2X3N0b3JlZnJvbnRfbWVudV9sYXp5X2FsbF9jYXRlZ29yaWVzIiwiZGV2X3J3ZF9ndWVzdF9iYXNrZXRfdG9rZW4iLCJkZXZfYmFza2V0X21lcmdpbmciLCJkZXZfcmVwb3J0c19zZWFzb25hbF9kYXRlcyIsImRldl9zdG9yZWZyb250X2dvb2dsZV9jdXN0b21lcl9yZXZpZXdzX2RlZmVycmVkX2JhZGdlIiwiZGV2X3Nlb19yZWR1bmRhbnRfaGVhZGluZ3NfdjIiLCJkZXZfc3RvcmVmcm9udF9nb29nbGVfYW5hbHl0aWNzX3RyaW1faWRzIiwiZGV2X2dvb2dsZV9mZWVkX2FkZGl0aW9uYWxfaW1hZ2VzIiwiZGV2X2lucG9zdF9nZW93aWRnZXRfdG9rZW5fcmVxdWlyZWQiLCJkZXZfcmVzcG9uc2libGVfanNvbl9sZF9maXgiLCJkZXZfZ2xvYmFsX21vbmV0YXJ5X2NvZGVfZnVsbF9hbW91bnQiLCJkZXZfc3RvcmVmcm9udF9wcm9tb3Rpb25zX2xpc3RfcXVlcnkiLCJkZXZfZmJlX21hcmtldGluZ19jb25zZW50IiwiZGV2X3Nob3BfZmFpbGVkX2xvZ2luX3VuYXV0aG9yaXplZF9zdGF0dXMiLCJkZXZfZnJvbnRhcGlfcmF0ZV9saW1pdCIsImRldl9mcm9udGFwaV9yYXRlX2xpbWl0X2VuZm9yY2UiLCJkZXZfcmVjYXB0Y2hhX3dlYmFwaV9lbmZvcmNlbWVudCIsImRldl9pbXBvcnRfcHJvZHVjdHNfbW9kdWxlIiwiZGV2X2NvbXBvbmVudF9jcmVhdG9yX2F0dHJzIiwiZGV2X2Rvd25sb2FkX3NhZmVfY29udGVudF9kaXNwb3NpdGlvbiIsImRldl9idXlfYnV0dG9uX3ZhcmlhbnRfZXJyb3JfcmVzZXQiLCJkZXZfc2VhcmNoX2hpc3Rvcnlfc2NydWJfaW52YWxpZF91dGY4IiwiZGV2X3JlY2FwdGNoYV9sYXp5X2xvYWQiLCJsaXN0X2xheW91dF9tYXJnaW5fZml4IiwiZGV2X3BheW1lbnRzX29yZGVyX3VybF9tYXJrdXBfYmVsbCJd" data-cdn-url="https://dcsaascdn.net" data-cdn-inpost-url="https://inpost.dcsaascdn.net" data-ajaxbasket-mode="2">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta charset="utf-8">
+    <title>Wyniki wyszukiwania "wyświetlacz, iphone, 13"  - fonparts.pl</title>
+    <meta name="keywords" content="wyświetlacz, iphone, 13">
+    <meta name="description" content="Wyniki wyszukiwania dla frazy: wyświetlacz, iphone, 13">
+    <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, maximum-scale=1.0">
+    <meta name="mobile-web-app-capable" content="yes">
+    
+    <link rel="home" href="/">
+    <link rel="shortcut icon" href="/skins/user/rwd_shoper_2/images/favicon.png">
+    
+        
+    <link rel="dns-prefetch" href="//fonts.gstatic.com">
+    <link rel="preconnect" href="//fonts.gstatic.com">
+    <link rel="preload" as="font" type="font/woff" href="/skins/user/rwd_shoper_2/images/rwd-custom.woff?gptqpz" crossorigin="">
+    <link rel="preload" as="font" type="font/woff" href="/skins/user/rwd_shoper_2/images/fontawesome-webfont.woff?v=4.0.3" crossorigin="">
+
+    
+    
+    <link id="csslink" rel="stylesheet" type="text/css" href="/skins/user/rwd_shoper_2/cache/sfc/MTA6MjU5OjUuMjYuNzI.css">
+
+    
+    
+    
+    
+        
+    
+
+
+
+<meta name="facebook-domain-verification" content="5krs1y87w7vz71vo4l578mkm3seg1d">
+<meta name="shoper_campaigns_analytics_measurment_id" content="G-1ZQ0STWS8H">
+    
+    
+</head><body id="shop_category0" class="shop_product_list">
+
+
+            
+    
+<div class="wrap rwd">
+    
+
+        
+            
+    
+                    
+                        
+        <div class="main row">
+        <div class="innermain container">
+            <div class="s-row">
+                                    
+                
+                <div class="centercol s-grid-9">
+                    
+
+                                                                                                                    
+                    
+                                            <div class="box" id="box_mainproducts">
+                            
+                            
+                            <div class="innerbox">
+                                                                       
+    
+            <div class="products viewdesc">
+                                
+                <div data-product-id="2343" data-category="Wyświetlacze regenerowane" data-producer="APPLE" class="oneperrow f-row product product_view-extended 3">
+                    <div class="f-row description">
+                        <h3 class="small tablet  f-grid-12">
+                            <a href="/pl/p/ORYGINALNY-WYSWIETLACZ-A2482-DOTYK-iPhone-13/2343" title="ORYGINALNY WYŚWIETLACZ A2482 DOTYK iPhone 13" rel="nofollow">
+                                ORYGINALNY WYŚWIETLACZ A2482 DOTYK iPhone 13
+                            </a>
+                        </h3>
+
+                        <div>
+                            <a class="details f-grid-4 prodimage" href="/pl/p/ORYGINALNY-WYSWIETLACZ-A2482-DOTYK-iPhone-13/2343" title="ORYGINALNY WYŚWIETLACZ A2482 DOTYK iPhone 13" rel="dofollow" aria-label="Przejdź do produktu ORYGINALNY WYŚWIETLACZ A2482 DOTYK iPhone 13">
+                                <span class="f-grid-12 img-wrap">
+                                    <img src="/environment/cache/images/productGfx_7987_150_150/2w1.jpg?overlay=1" width="150" height="150" data-src="/environment/cache/images/productGfx_7987_150_150/2w1.jpg?overlay=1" alt="ORYGINALNY WYŚWIETLACZ A2482 DOTYK iPhone 13">
+
+                                    <noscript>
+                                        <img src="/environment/cache/images/productGfx_7987_150_150/2w1.jpg?overlay=1" width="150" height="150" alt="ORYGINALNY WYŚWIETLACZ A2482 DOTYK iPhone 13">
+                                    </noscript>
+                                </span>
+                            </a>
+
+                            <div class="f-grid-8">
+                                <a class="f-grid-12 prodname large" href="/pl/p/ORYGINALNY-WYSWIETLACZ-A2482-DOTYK-iPhone-13/2343" title="ORYGINALNY WYŚWIETLACZ A2482 DOTYK iPhone 13">
+                                    <span class="productname">ORYGINALNY WYŚWIETLACZ A2482 DOTYK iPhone 13</span>
+                                </a>
+
+                                <div class="js__prodcut-short-desc product-short-description resetcss large fr-view">
+                                    
+                                </div>
+                         
+                                                                    <p class="avail">
+                                                                                                                    </p>
+                                    <p class="deliv">
+                                        <span class="delivery">Wysyłka w:</span>
+                                        <span class="delivery">tego samego dnia*</span>
+                                                                            </p>
+                                
+                                                                                                            <form class="basket f-grid-12 right " action="/pl/basket/add/post" method="post">
+                                                                    
+                                                                                                            <div class="price">
+                                                                                            <span>Cena:</span>
+                                                                                                    <p>
+                                                        <em>330,00&nbsp;zł</em>
+                                                    </p>
+
+                                                    <div class="price__additional-info">
+                                                        
+                                                                                                            </div>
+
+                                                                                                                                                
+                                                                                                                                                        <i class="price-netto">
+                                                                                                                                                                <p>
+                                                                                                                            Cena netto:
+                                                                                                                        <em>268,29&nbsp;zł</em>
+                                                        </p>
+
+                                                                                                                                                                                                                        </i>
+                                                                                                                                            </div>
+                                                                    
+                                                                                                            <fieldset>
+                                                                                            <div class="shaded_inputwrap"><input name="quantity" value="1" type="text" class="short center"></div>
+                                                <span class="unit">szt.</span>
+                                                <input type="hidden" value="2350" name="stock_id">
+
+                                                                                            
+                                            
+                                                                                            <button class="addtobasket btn btn-red" type="submit" aria-label="Do koszyka ORYGINALNY WYŚWIETLACZ A2482 DOTYK iPhone 13">
+                                                    <img src="/libraries/images/1px.gif" alt="" class="px1">
+                                                    <span>Do koszyka</span>
+                                                </button>
+                                                                                    </fieldset>
+                                                                                                    
+                                                                    </form>
+                                                            </div>
+                        </div>
+                    </div>
+
+                                    </div>
+                                
+                <div data-product-id="2344" data-category="Wyświetlacze regenerowane" data-producer="APPLE" class="oneperrow f-row product product_view-extended 3">
+                    <div class="f-row description">
+                        <h3 class="small tablet  f-grid-12">
+                            <a href="/pl/p/ORYGINALNY-WYSWIETLACZ-A2483-DOTYK-iPhone-13-PRO/2344" title="ORYGINALNY WYŚWIETLACZ A2483 DOTYK iPhone 13 PRO" rel="nofollow">
+                                ORYGINALNY WYŚWIETLACZ A2483 DOTYK iPhone 13 PRO
+                            </a>
+                        </h3>
+
+                        <div>
+                            <a class="details f-grid-4 prodimage" href="/pl/p/ORYGINALNY-WYSWIETLACZ-A2483-DOTYK-iPhone-13-PRO/2344" title="ORYGINALNY WYŚWIETLACZ A2483 DOTYK iPhone 13 PRO" rel="dofollow" aria-label="Przejdź do produktu ORYGINALNY WYŚWIETLACZ A2483 DOTYK iPhone 13 PRO">
+                                <span class="f-grid-12 img-wrap">
+                                    <img src="/environment/cache/images/productGfx_7327_150_150/13.jpg?overlay=1" width="150" height="150" data-src="/environment/cache/images/productGfx_7327_150_150/13.jpg?overlay=1" alt="ORYGINALNY WYŚWIETLACZ A2483 DOTYK iPhone 13 PRO">
+
+                                    <noscript>
+                                        <img src="/environment/cache/images/productGfx_7327_150_150/13.jpg?overlay=1" width="150" height="150" alt="ORYGINALNY WYŚWIETLACZ A2483 DOTYK iPhone 13 PRO">
+                                    </noscript>
+                                </span>
+                            </a>
+
+                            <div class="f-grid-8">
+                                <a class="f-grid-12 prodname large" href="/pl/p/ORYGINALNY-WYSWIETLACZ-A2483-DOTYK-iPhone-13-PRO/2344" title="ORYGINALNY WYŚWIETLACZ A2483 DOTYK iPhone 13 PRO">
+                                    <span class="productname">ORYGINALNY WYŚWIETLACZ A2483 DOTYK iPhone 13 PRO</span>
+                                </a>
+
+                                <div class="js__prodcut-short-desc product-short-description resetcss large fr-view">
+                                    
+                                </div>
+                         
+                                                                    <p class="avail">
+                                                                                                                    </p>
+                                    <p class="deliv">
+                                        <span class="delivery">Wysyłka w:</span>
+                                        <span class="delivery">tego samego dnia*</span>
+                                                                            </p>
+                                
+                                                                                                            <form class="basket f-grid-12 right " action="/pl/basket/add/post" method="post">
+                                                                    
+                                                                                                            <div class="price">
+                                                                                            <span>Cena:</span>
+                                                                                                    <p>
+                                                        <em>399,00&nbsp;zł</em>
+                                                    </p>
+
+                                                    <div class="price__additional-info">
+                                                        
+                                                                                                            </div>
+
+                                                                                                                                                
+                                                                                                                                                        <i class="price-netto">
+                                                                                                                                                                <p>
+                                                                                                                            Cena netto:
+                                                                                                                        <em>324,39&nbsp;zł</em>
+                                                        </p>
+
+                                                                                                                                                                                                                        </i>
+                                                                                                                                            </div>
+                                                                    
+                                                                                                            <fieldset>
+                                                                                            <div class="shaded_inputwrap"><input name="quantity" value="1" type="text" class="short center"></div>
+                                                <span class="unit">szt.</span>
+                                                <input type="hidden" value="2351" name="stock_id">
+
+                                                                                            
+                                            
+                                                                                            <button class="addtobasket btn btn-red" type="submit" aria-label="Do koszyka ORYGINALNY WYŚWIETLACZ A2483 DOTYK iPhone 13 PRO">
+                                                    <img src="/libraries/images/1px.gif" alt="" class="px1">
+                                                    <span>Do koszyka</span>
+                                                </button>
+                                                                                    </fieldset>
+                                                                                                    
+                                                                    </form>
+                                                            </div>
+                        </div>
+                    </div>
+
+                                    </div>
+                                
+                <div data-product-id="2846" data-category="Do Iphone" data-producer="GX" class="oneperrow f-row product product_view-extended 3">
+                    <div class="f-row description">
+                        <h3 class="small tablet  f-grid-12">
+                            <a href="/pl/p/iPhone-13-Wyswietlacz-GX-OLED-Ekran-Dotyk-A2482/2846" title="iPhone 13 Wyświetlacz GX OLED Ekran Dotyk A2482" rel="nofollow">
+                                iPhone 13 Wyświetlacz GX OLED Ekran Dotyk A2482
+                            </a>
+                        </h3>
+
+                        <div>
+                            <a class="details f-grid-4 prodimage" href="/pl/p/iPhone-13-Wyswietlacz-GX-OLED-Ekran-Dotyk-A2482/2846" title="iPhone 13 Wyświetlacz GX OLED Ekran Dotyk A2482" rel="dofollow" aria-label="Przejdź do produktu iPhone 13 Wyświetlacz GX OLED Ekran Dotyk A2482">
+                                <span class="f-grid-12 img-wrap">
+                                    <img src="/environment/cache/images/productGfx_9961_150_150/10.jpg?overlay=1" width="150" height="150" data-src="/environment/cache/images/productGfx_9961_150_150/10.jpg?overlay=1" alt="iPhone 13 Wyświetlacz GX OLED Ekran Dotyk A2482">
+
+                                    <noscript>
+                                        <img src="/environment/cache/images/productGfx_9961_150_150/10.jpg?overlay=1" width="150" height="150" alt="iPhone 13 Wyświetlacz GX OLED Ekran Dotyk A2482">
+                                    </noscript>
+                                </span>
+                            </a>
+
+                            <div class="f-grid-8">
+                                <a class="f-grid-12 prodname large" href="/pl/p/iPhone-13-Wyswietlacz-GX-OLED-Ekran-Dotyk-A2482/2846" title="iPhone 13 Wyświetlacz GX OLED Ekran Dotyk A2482">
+                                    <span class="productname">iPhone 13 Wyświetlacz GX OLED Ekran Dotyk A2482</span>
+                                </a>
+
+                                <div class="js__prodcut-short-desc product-short-description resetcss large fr-view">
+                                    
+                                </div>
+                         
+                                
+                                                                                                            <form class="basket f-grid-12 right " action="/pl/basket/add/post" method="post">
+                                                                    
+                                                                                                            <div class="price">
+                                                                                            <span>Cena:</span>
+                                                                                                    <p>
+                                                        <em>208,00&nbsp;zł</em>
+                                                    </p>
+
+                                                    <div class="price__additional-info">
+                                                        
+                                                                                                            </div>
+
+                                                                                                                                                
+                                                                                                                                                        <i class="price-netto">
+                                                                                                                                                                <p>
+                                                                                                                            Cena netto:
+                                                                                                                        <em>169,11&nbsp;zł</em>
+                                                        </p>
+
+                                                                                                                                                                                                                        </i>
+                                                                                                                                            </div>
+                                                                    
+                                                                                                                                                                                                    <fieldset class="availability-notifier-container">
+                                                <button class="availability-notifier-btn btn btn-red" type="submit" data-is-logged="false" data-stock-id="2853" data-product-id="2846" data-product-name="iPhone 13 Wyświetlacz GX OLED Ekran Dotyk A2482">
+                                                    <img src="/libraries/images/1px.gif" alt="" class="px1">
+                                                    <span>Powiadom o dostępności</span>
+                                                </button>
+                                            </fieldset>
+                                                                                                                                                                                        
+                                                                    </form>
+                                                            </div>
+                        </div>
+                    </div>
+
+                                    </div>
+                                
+                <div data-product-id="2345" data-category="Wyświetlacze regenerowane" data-producer="APPLE" class="oneperrow f-row product product_view-extended 3">
+                    <div class="f-row description">
+                        <h3 class="small tablet  f-grid-12">
+                            <a href="/pl/p/ORYGINALNY-WYSWIETLACZ-DOTYK-iPhone-13-PRO-MAX-A2484/2345" title="ORYGINALNY WYŚWIETLACZ DOTYK iPhone 13 PRO MAX A2484" rel="nofollow">
+                                ORYGINALNY WYŚWIETLACZ DOTYK iPhone 13 PRO MAX A2484
+                            </a>
+                        </h3>
+
+                        <div>
+                            <a class="details f-grid-4 prodimage" href="/pl/p/ORYGINALNY-WYSWIETLACZ-DOTYK-iPhone-13-PRO-MAX-A2484/2345" title="ORYGINALNY WYŚWIETLACZ DOTYK iPhone 13 PRO MAX A2484" rel="dofollow" aria-label="Przejdź do produktu ORYGINALNY WYŚWIETLACZ DOTYK iPhone 13 PRO MAX A2484">
+                                <span class="f-grid-12 img-wrap">
+                                    <img src="/environment/cache/images/productGfx_11952_150_150/4.jpg?overlay=1" width="150" height="150" data-src="/environment/cache/images/productGfx_11952_150_150/4.jpg?overlay=1" alt="ORYGINALNY WYŚWIETLACZ DOTYK iPhone 13 PRO MAX A2484">
+
+                                    <noscript>
+                                        <img src="/environment/cache/images/productGfx_11952_150_150/4.jpg?overlay=1" width="150" height="150" alt="ORYGINALNY WYŚWIETLACZ DOTYK iPhone 13 PRO MAX A2484">
+                                    </noscript>
+                                </span>
+                            </a>
+
+                            <div class="f-grid-8">
+                                <a class="f-grid-12 prodname large" href="/pl/p/ORYGINALNY-WYSWIETLACZ-DOTYK-iPhone-13-PRO-MAX-A2484/2345" title="ORYGINALNY WYŚWIETLACZ DOTYK iPhone 13 PRO MAX A2484">
+                                    <span class="productname">ORYGINALNY WYŚWIETLACZ DOTYK iPhone 13 PRO MAX A2484</span>
+                                </a>
+
+                                <div class="js__prodcut-short-desc product-short-description resetcss large fr-view">
+                                    
+                                </div>
+                         
+                                                                    <p class="avail">
+                                                                                                                    </p>
+                                    <p class="deliv">
+                                        <span class="delivery">Wysyłka w:</span>
+                                        <span class="delivery">tego samego dnia*</span>
+                                                                            </p>
+                                
+                                                                                                            <form class="basket f-grid-12 right " action="/pl/basket/add/post" method="post">
+                                                                    
+                                                                                                            <div class="price">
+                                                                                            <span>Cena:</span>
+                                                                                                    <p>
+                                                        <em>490,00&nbsp;zł</em>
+                                                    </p>
+
+                                                    <div class="price__additional-info">
+                                                        
+                                                                                                            </div>
+
+                                                                                                                                                
+                                                                                                                                                        <i class="price-netto">
+                                                                                                                                                                <p>
+                                                                                                                            Cena netto:
+                                                                                                                        <em>398,37&nbsp;zł</em>
+                                                        </p>
+
+                                                                                                                                                                                                                        </i>
+                                                                                                                                            </div>
+                                                                    
+                                                                                                            <fieldset>
+                                                                                            <div class="shaded_inputwrap"><input name="quantity" value="1" type="text" class="short center"></div>
+                                                <span class="unit">szt.</span>
+                                                <input type="hidden" value="2352" name="stock_id">
+
+                                                                                            
+                                            
+                                                                                            <button class="addtobasket btn btn-red" type="submit" aria-label="Do koszyka ORYGINALNY WYŚWIETLACZ DOTYK iPhone 13 PRO MAX A2484">
+                                                    <img src="/libraries/images/1px.gif" alt="" class="px1">
+                                                    <span>Do koszyka</span>
+                                                </button>
+                                                                                    </fieldset>
+                                                                                                    
+                                                                    </form>
+                                                            </div>
+                        </div>
+                    </div>
+
+                                    </div>
+                                
+                <div data-product-id="3001" data-category="Ramki" data-producer="MUSTTBY" class="oneperrow f-row product product_view-extended 3">
+                    <div class="f-row description">
+                        <h3 class="small tablet  f-grid-12">
+                            <a href="/pl/p/Ramka-wyswietlacza-do-Iphone-13-MUSTTBY/3001" title="Ramka wyświetlacza do Iphone 13 MUSTTBY" rel="nofollow">
+                                Ramka wyświetlacza do Iphone 13 MUSTTBY
+                            </a>
+                        </h3>
+
+                        <div>
+                            <a class="details f-grid-4 prodimage" href="/pl/p/Ramka-wyswietlacza-do-Iphone-13-MUSTTBY/3001" title="Ramka wyświetlacza do Iphone 13 MUSTTBY" rel="dofollow" aria-label="Przejdź do produktu Ramka wyświetlacza do Iphone 13 MUSTTBY">
+                                <span class="f-grid-12 img-wrap">
+                                    <img src="/environment/cache/images/productGfx_10775_150_150/MUSTTBY-LOGO.jpg?overlay=1" width="150" height="26" data-src="/environment/cache/images/productGfx_10775_150_150/MUSTTBY-LOGO.jpg?overlay=1" alt="Ramka wyświetlacza do Iphone 13 MUSTTBY">
+
+                                    <noscript>
+                                        <img src="/environment/cache/images/productGfx_10775_150_150/MUSTTBY-LOGO.jpg?overlay=1" width="150" height="26" alt="Ramka wyświetlacza do Iphone 13 MUSTTBY">
+                                    </noscript>
+                                </span>
+                            </a>
+
+                            <div class="f-grid-8">
+                                <a class="f-grid-12 prodname large" href="/pl/p/Ramka-wyswietlacza-do-Iphone-13-MUSTTBY/3001" title="Ramka wyświetlacza do Iphone 13 MUSTTBY">
+                                    <span class="productname">Ramka wyświetlacza do Iphone 13 MUSTTBY</span>
+                                </a>
+
+                                <div class="js__prodcut-short-desc product-short-description resetcss large fr-view">
+                                    
+                                </div>
+                         
+                                                                    <p class="avail">
+                                                                                                                    </p>
+                                    <p class="deliv">
+                                        <span class="delivery">Wysyłka w:</span>
+                                        <span class="delivery">tego samego dnia*</span>
+                                                                            </p>
+                                
+                                                                                                            <form class="basket f-grid-12 right " action="/pl/basket/add/post" method="post">
+                                                                    
+                                                                                                            <div class="price">
+                                                                                            <span>Cena:</span>
+                                                                                                    <p>
+                                                        <em>58,92&nbsp;zł</em>
+                                                    </p>
+
+                                                    <div class="price__additional-info">
+                                                        
+                                                                                                            </div>
+
+                                                                                                                                                
+                                                                                                                                                        <i class="price-netto">
+                                                                                                                                                                <p>
+                                                                                                                            Cena netto:
+                                                                                                                        <em>47,90&nbsp;zł</em>
+                                                        </p>
+
+                                                                                                                                                                                                                        </i>
+                                                                                                                                            </div>
+                                                                    
+                                                                                                            <fieldset>
+                                                                                            <div class="shaded_inputwrap"><input name="quantity" value="1" type="text" class="short center"></div>
+                                                <span class="unit">szt.</span>
+                                                <input type="hidden" value="3008" name="stock_id">
+
+                                                                                            
+                                            
+                                                                                            <button class="addtobasket btn btn-red" type="submit" aria-label="Do koszyka Ramka wyświetlacza do Iphone 13 MUSTTBY">
+                                                    <img src="/libraries/images/1px.gif" alt="" class="px1">
+                                                    <span>Do koszyka</span>
+                                                </button>
+                                                                                    </fieldset>
+                                                                                                    
+                                                                    </form>
+                                                            </div>
+                        </div>
+                    </div>
+
+                                    </div>
+                                
+                
+                                
+                
+                                
+                
+                                
+                
+                                
+                
+                    </div>
+                                                                        
+                                                            </div>
+                        </div>
+                    
+                                                                                                                    
+                    
+                </div>
+
+                            </div>
+        </div>
+    </div>
+    
+
+    
+</div>
+
+
+
+    
+
+
+
+
+    
+    
+
+
+
+
+
+
+    
+
+
+</body></html>

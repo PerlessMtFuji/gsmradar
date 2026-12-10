@@ -1,0 +1,29 @@
+{
+  "products": [
+    {
+      "title": "iPhone 13 wyświetlacz LCD - czarny",
+      "amount": 119,
+      "inStock": null
+    },
+    {
+      "title": "Wyświetlacz LCD do iPhone 13 mini",
+      "amount": 149,
+      "inStock": null
+    },
+    {
+      "title": "Wyświetlacz LCD do iPhone 13 Pro - czarny",
+      "amount": 129,
+      "inStock": null
+    },
+    {
+      "title": "Wyświetlacz LCD do iPhone 13 Pro Max",
+      "amount": 149,
+      "inStock": null
+    },
+    {
+      "title": "Szkło hartowane na cały wyświetlacz do Apple iPhone 13 mini Toti Full Glue",
+      "amount": 19,
+      "inStock": null
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "id": "u-techpolis-pl",
+  "name": "techpolis.pl",
+  "homeUrl": "https://www.techpolis.pl/",
+  "loginUrl": "https://www.techpolis.pl/",
+  "taughtAt": "2026-12-10",
+  "currency": "PLN",
+  "vatMode": "brutto",
+  "search": {
+    "kind": "url",
+    "template": "https://www.techpolis.pl/szukaj.html/szukaj={query}/fraza=nie/opis=nie"
+  },
+  "card": "div.Okno.OknoRwd",
+  "fields": {
+    "title": {
+      "selector": "h3"
+    },
+    "url": {
+      "selector": "h3 > a",
+      "attr": "href"
+    },
+    "price": {
+      "selector": ".Brutto"
+    },
+    "availability": {
+      "selector": "ul.ListaOpisowa > li:nth-of-type(2)"
+    },
+    "image": {
+      "selector": ".Zdjecie.Reload",
+      "from": "img"
+    }
+  },
+  "empty": {
+    "selector": "#BrakProduktow > strong:not([class])"
+  },
+  "login": {
+    "mode": "none"
+  },
+  "priceRate": 1,
+  "queryLang": "pl",
+  "shipping": {
+    "currency": "PLN",
+    "vat": "brutto",
+    "freeFrom": 199,
+    "methods": [
+      {
+        "label": "InPost Paczkomat",
+        "cost": 12.99
+      },
+      {
+        "label": "Kurier InPost",
+        "cost": 15.99
+      }
+    ],
+    "checkedAt": "2026-12-10",
+    "sourceUrl": "https://www.techpolis.pl/formy-i-koszty-dostawy-pm-16.html"
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "id": "u-telehurt-pl",
+  "name": "telehurt.pl",
+  "homeUrl": "https://telehurt.pl/",
+  "loginUrl": "https://telehurt.pl/",
+  "taughtAt": "2026-12-10",
+  "currency": "PLN",
+  "vatMode": "brutto",
+  "search": {
+    "kind": "url",
+    "template": "https://telehurt.pl/szukaj.html/szukaj={query}/fraza=nie/opis=nie"
+  },
+  "card": "div.Okno.OknoRwd",
+  "fields": {
+    "title": {
+      "selector": "h3"
+    },
+    "url": {
+      "selector": "h3 > a",
+      "attr": "href"
+    },
+    "price": {
+      "selector": ".Brutto"
+    },
+    "image": {
+      "selector": ".Zdjecie.Reload",
+      "from": "img"
+    }
+  },
+  "empty": {
+    "selector": "#BrakProduktow"
+  },
+  "login": {
+    "mode": "none"
+  },
+  "priceRate": 1,
+  "queryLang": "pl"
+}
