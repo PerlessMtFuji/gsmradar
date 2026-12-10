@@ -7,10 +7,6 @@
     "vat": "brutto",
     "note": "2026-12-10: regulamin https://elgar.pl/content/9-regulamin-sklepu-internetowego: „Ceny podane w Sklepie są cenami brutto (zawierają podatek VAT)”; przypis pod tabelą wysyłki w FAQ https://elgar.pl/content/7-najczesciej-zadawane-pytania: „Podane kwoty są cenami brutto”."
   },
-  "fixshop.eu": {
-    "vat": "brutto",
-    "note": "2026-12-10: sklep w EUR. Karta produktu https://www.fixshop.eu/spare-parts-apple-iphone-apple-iphone-13/battery-for-iphone-13-3227mah-a2655-fixpremium/ pokazuje cenę główną „9.82 €”, a zaraz po niej „8.11 € without VAT” (9,82 / 8,11 = 1,21): cena główna, ta sama, którą lista wyników pokazuje bez etykiety, zawiera VAT; wysuwany koszyk na każdej stronie (np. https://www.fixshop.eu/): „Subtotal with VAT”. FAQ, regulamin i strona wysyłki nie mówią tego wprost. Kraj gościa w nagłówku: Belgia (stawka VAT zależy od kraju)."
-  },
   "fonparts.pl": {
     "search": "https://fonparts.pl/pl/searchquery/{query}/1/desc/5",
     "note": "Shoper, bez formularza GET na stronie głównej. Sklep sam linkuje wyszukiwanie jako https://fonparts.pl/pl/searchquery/MUSTTBY/1/desc/5?url=MUSTTBY, a JSON-LD SearchAction jako /pl_PL/searchquery/{search_term_string}/1/desc/5?url={search_term_string}; obie postacie niosą frazę dwa razy, wzór może mieć jedno {query}, więc zostaje fraza w ścieżce bez ?url= — czy sklep tak szuka, rozstrzyga przebieg automatu (zgodność kart z frazami)."
