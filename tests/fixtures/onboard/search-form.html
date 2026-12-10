@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="pl">
+<head><meta charset="utf-8"><title>Sklep</title></head>
+<body>
+<header>
+  <form class="login" action="/logowanie" method="get">
+    <input type="text" name="email">
+    <input type="password" name="haslo">
+    <button>Zaloguj</button>
+  </form>
+  <form class="search" action="/szukaj?stare=1" method="get">
+    <input type="hidden" name="controller" value="search">
+    <input type="hidden" name="token" value="a1b2c3">
+    <input type="search" name="s" placeholder="Szukaj">
+    <button type="submit">Szukaj</button>
+  </form>
+</header>
+</body>
+</html>

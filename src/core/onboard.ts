@@ -1,0 +1,436 @@
+// The developer tool that onboards a store on its own: from pages already loaded it proposes a recipe, the
+// language of the words the store's search understands, and its shipping terms. Pure: no browser, no network.
+// See docs/superpowers/specs (wspierane hurtownie, §6). A wrong price or a wrong "in stock" is worse than no
+// recipe, and made-up shipping data is worse than none: everything not read on the page is left out.
+import { createMatcher } from '../shared/filter';
+import { withPartWords } from '../shared/partWords';
+import { labelledVat, parsePrice } from '../shared/price';
+import { MAX_RECIPE_TEXT, type StoreRecipe } from '../shared/recipe';
+import type { QueryLang, ShippingInfo, ShippingMethod } from '../shared/shipping';
+import { CHALLENGE_SELECTORS } from './adapter';
+import { isStoreUrl } from './diagnostics';
+import { guessCards } from './guess';
+import type { CardRun } from './recipeAdapter';
+import { recipeIdForHost } from './recipeStore';
+import { checkRun, findEmptySelector, NONSENSE_QUERY, priceRate, searchFromObservation } from './teachChecks';
+import { buildRecipe, CURRENCY_SIGN, type Draft, draftFromGuess, hostName, readTrial } from './teachDraft';
+
+// ---------------------------------------------------------------------------------------------------------------
+// Platform and search address
+
+export type Platform = 'idosell' | 'prestashop' | 'shopgold' | 'woocommerce' | 'shoper' | 'unknown';
+
+/** Most specific first: a page names its own platform, rarely another one. */
+const PLATFORM_SIGNS: [Exclude<Platform, 'unknown'>, RegExp][] = [
+  ['idosell', /idosell|iai-shop/i],
+  ['shopgold', /shopgold/i],
+  ['shoper', /\bshoper\b/i],
+  ['prestashop', /prestashop/i],
+  ['woocommerce', /woocommerce/i],
+];
+
+export function detectPlatform(html: string): Platform {
+  return PLATFORM_SIGNS.find(([, sign]) => sign.test(html))?.[0] ?? 'unknown';
+}
+
+/** Search paths of the platforms whose search address is known; Shoper's is not, so it has none. */
+const SEARCH_PATHS: Partial<Record<Platform, string>> = {
+  idosell: '/search.php?text={query}',
+  prestashop: '/szukaj?controller=search&s={query}',
+  shopgold: '/szukaj.html?postget=tak&szukaj={query}',
+  woocommerce: '/?s={query}&post_type=product',
+};
+
+/** Wzór adresu wyszukiwania z dokładnie jednym {query}; null dla 'unknown'. */
+export function searchTemplateFor(p: Platform, origin: string): string | null {
+  const path = SEARCH_PATHS[p];
+  if (!path) return null;
+  try {
+    return `${new URL(origin).origin}${path}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Hidden fields that hold a per-visit value: a template keeping one would send a stale value. */
+const VOLATILE_FIELD = /token|csrf|nonce|session|sid$/i;
+
+/** The field a search form types the query into: a search field, else the first text field. */
+function queryField(form: HTMLFormElement): HTMLInputElement | null {
+  const named = (sel: string): HTMLInputElement | null =>
+    Array.from(form.querySelectorAll<HTMLInputElement>(sel)).find((i) => i.name !== '') ?? null;
+  return named('input[type="search" i]') ?? named('input[type="text" i], input:not([type])');
+}
+
+/** Forms that say they search (a search field, a search role, or "search"/"szukaj" in their names) come first. */
+const SEARCH_HINT = /search|szukaj|wyszuk/i;
+const looksLikeSearch = (form: HTMLFormElement): boolean =>
+  form.querySelector('input[type="search" i]') !== null ||
+  form.getAttribute('role') === 'search' ||
+  SEARCH_HINT.test(`${form.getAttribute('action') ?? ''} ${form.id} ${form.className}`);
+
+/** Wzór z formularza GET na stronie; null gdy go nie ma albo jest w formularzu z polem hasła. */
+export function searchTemplateFromForm(doc: Document, pageUrl: string): string | null {
+  const forms = Array.from(doc.querySelectorAll('form'));
+  for (const form of [...forms.filter(looksLikeSearch), ...forms.filter((f) => !looksLikeSearch(f))]) {
+    if (((form.getAttribute('method') ?? '').trim().toLowerCase() || 'get') !== 'get') continue;
+    if (form.querySelector('input[type="password" i]')) continue;
+    const field = queryField(form);
+    if (!field) continue;
+    let action: URL;
+    try {
+      action = new URL(form.getAttribute('action') || pageUrl, pageUrl);
+    } catch {
+      continue;
+    }
+    // A GET form replaces the query string of its action with its fields, in document order.
+    action.search = '';
+    action.hash = '';
+    const params = new URLSearchParams();
+    for (const input of Array.from(form.querySelectorAll<HTMLInputElement>('input[name]'))) {
+      if (input === field) params.append(input.name, NONSENSE_QUERY);
+      else if (input.type === 'hidden' && !input.disabled && !VOLATILE_FIELD.test(input.name)) params.append(input.name, input.value);
+    }
+    action.search = params.toString();
+    const search = searchFromObservation({ query: NONSENSE_QUERY, pageUrl, resultUrl: action.href, inputSelector: 'input' });
+    if (search.kind === 'url') return search.template;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Recipe from results pages
+
+export const ONBOARD_QUERIES: readonly { query: string; lang: 'pl' | 'en' }[] = [
+  { query: 'wyświetlacz iphone 13', lang: 'pl' },
+  { query: 'bateria samsung a52', lang: 'pl' },
+  { query: 'lcd iphone 13', lang: 'en' },
+  { query: 'battery samsung a52', lang: 'en' },
+];
+
+export interface OnboardPage { query: string; lang: 'pl' | 'en'; doc: Document; url: string }
+export type OnboardProblem =
+  | 'other-host' | 'challenge' | 'no-search' | 'no-cards' | 'runs-differ'
+  | 'too-few' | 'not-cards' | 'few-prices' | 'vat-unknown' | 'no-empty-sign';
+export interface OnboardResult {
+  /** null when a problem other than 'no-empty-sign' was found. */
+  recipe: StoreRecipe | null;
+  problems: OnboardProblem[];
+  queryLang: QueryLang | null;
+  /** The first three products of the page the recipe was made on. */
+  sample: { title: string; price: string; availability: string }[];
+  cardsPerQuery: Record<string, number>;
+}
+
+const MIN_CARDS = 3;
+const SAMPLE = 3;
+const PRICE_DEFAULTS = { currency: 'PLN', vatMode: 'nieznane' } as const;
+const NO_LEXICON = withPartWords({ synonyms: [], variants: [] });
+
+/** Whether `template` holds exactly one {query} and leads to an https page of the store, short enough to save. */
+function usableTemplate(homeUrl: string, template: string): boolean {
+  if (template.length > MAX_RECIPE_TEXT || template.split('{query}').length !== 2) return false;
+  try {
+    const url = template.replace('{query}', 'x');
+    return new URL(url).protocol === 'https:' && isStoreUrl(homeUrl, url);
+  } catch {
+    return false;
+  }
+}
+
+function hasChallenge(doc: Document): boolean {
+  return CHALLENGE_SELECTORS.some((sel) => doc.querySelector(sel) !== null);
+}
+
+function sameHost(homeUrl: string, url: string): boolean {
+  try {
+    return hostName(url) === hostName(homeUrl);
+  } catch {
+    return false;
+  }
+}
+
+/** A language works when every one of its phrases (at least two) read ≥ 3 cards, half of them named as asked. */
+function languageWorks(pages: { page: OnboardPage; run: CardRun }[]): boolean {
+  return pages.length >= 2 && pages.every(({ page, run }) => resultsAsAsked(page, run));
+}
+
+/** At least three cards, half of them named as the query asks (part words in either language). */
+function resultsAsAsked(page: OnboardPage, run: CardRun): boolean {
+  if (run.products.length < MIN_CARDS) return false;
+  const matches = createMatcher(page.query, NO_LEXICON);
+  return run.products.filter((p) => matches(p.title)).length * 2 >= run.products.length;
+}
+
+function sampleOf(run: CardRun): OnboardResult['sample'] {
+  return run.products.slice(0, SAMPLE).map((p) => ({
+    title: p.title,
+    price: p.price.text,
+    // A card without the out-of-stock badge says nothing itself: show what the program concludes.
+    availability: p.availabilityText || (p.inStock === true ? 'dostępny' : p.inStock === false ? 'niedostępny' : ''),
+  }));
+}
+
+/**
+ * The problem with the second page of the language, if any. Too few cards where the page's own best guess
+ * reads a list of products named as asked: the first page's reading does not fit this page ('runs-differ').
+ */
+function secondPageProblem(run: CardRun, page: OnboardPage, homeUrl: string): OnboardProblem | null {
+  const problem = checkRun(run, MIN_CARDS);
+  if (problem !== 'too-few') return problem;
+  const own = guessCards(page.doc, page.url, page.query, { preferVat: 'brutto' })[0];
+  if (!own) return problem;
+  const d = draftFromGuess(own);
+  return resultsAsAsked(page, readTrial(d, page, homeUrl, 'PLN', d.priceVat ?? 'nieznane')) ? 'runs-differ' : problem;
+}
+
+export function buildOnboardResult(x: {
+  homeUrl: string; name: string; searchTemplate: string;
+  pages: OnboardPage[]; emptyPage: { doc: Document; url: string };
+  today: string;
+}): OnboardResult {
+  const stop = (problems: OnboardProblem[]): OnboardResult => ({ recipe: null, problems, queryLang: null, sample: [], cardsPerQuery: {} });
+
+  const all = [...x.pages, x.emptyPage];
+  const early: OnboardProblem[] = [];
+  if (all.some((p) => !sameHost(x.homeUrl, p.url))) early.push('other-host');
+  if (all.some((p) => hasChallenge(p.doc))) early.push('challenge');
+  if (early.length > 0) return stop(early);
+  if (!usableTemplate(x.homeUrl, x.searchTemplate)) return stop(['no-search']);
+
+  const problems = new Set<OnboardProblem>();
+  let first: { page: OnboardPage; draft: Draft } | null = null;
+  for (const page of x.pages) {
+    const guess = guessCards(page.doc, page.url, page.query, { preferVat: 'brutto' })[0];
+    if (guess) {
+      first = { page, draft: draftFromGuess(guess) };
+      break;
+    }
+  }
+  if (!first) {
+    return { recipe: null, problems: ['no-cards'], queryLang: null, sample: [], cardsPerQuery: Object.fromEntries(x.pages.map((p) => [p.query, 0])) };
+  }
+
+  const start = first.page;
+  const { draft } = first;
+  const vatMode = draft.priceVat;
+  const read = (page: OnboardPage): CardRun => readTrial(draft, page, x.homeUrl, 'PLN', vatMode ?? 'nieznane');
+  const runs = x.pages.map((page) => ({ page, run: read(page) }));
+  const runOf = (page: OnboardPage): CardRun => runs.find((r) => r.page === page)!.run;
+
+  const run1 = runOf(start);
+  const firstProblem = checkRun(run1, MIN_CARDS);
+  if (firstProblem) problems.add(firstProblem);
+  const second = x.pages.find((p) => p !== start && p.lang === start.lang);
+  const run2 = second ? runOf(second) : null;
+  const secondProblem = second && run2 ? secondPageProblem(run2, second, x.homeUrl) : 'too-few';
+  if (secondProblem) problems.add(secondProblem);
+
+  if (vatMode === null) problems.add('vat-unknown');
+
+  const works = (lang: 'pl' | 'en'): boolean => languageWorks(runs.filter((r) => r.page.lang === lang));
+  const pl = works('pl');
+  const en = works('en');
+  const queryLang: QueryLang | null = pl && en ? 'both' : pl ? 'pl' : en ? 'en' : null;
+  if (!queryLang) problems.add('no-cards');
+
+  // The "nothing found" sign must be absent from every page that read as a results page.
+  const resultDocs = runs.filter((r) => checkRun(r.run, MIN_CARDS) === null).map((r) => r.page.doc);
+  const emptySelector = resultDocs.length > 0 ? findEmptySelector(x.emptyPage.doc, resultDocs) : null;
+  if (!emptySelector) problems.add('no-empty-sign');
+
+  const list = [...problems];
+  const blocked = list.some((p) => p !== 'no-empty-sign');
+  const priceText = run1.products.find((p) => CURRENCY_SIGN.test(p.price.text))?.price.text ?? '';
+  const recipe =
+    blocked || vatMode === null || !queryLang || !run2
+      ? null
+      : {
+          ...buildRecipe({
+            id: recipeIdForHost(x.homeUrl),
+            name: x.name,
+            homeUrl: x.homeUrl,
+            loginUrl: x.homeUrl,
+            taughtAt: x.today,
+            currency: parsePrice(priceText, PRICE_DEFAULTS).currency,
+            vatMode,
+            search: { kind: 'url', template: x.searchTemplate },
+            draft,
+            checks: {
+              empty: emptySelector ? { selector: emptySelector } : { unsure: true },
+              login: { mode: 'none' },
+              priceRate: Math.min(priceRate(run1), priceRate(run2)),
+            },
+          }),
+          queryLang,
+        };
+
+  return {
+    recipe,
+    problems: list,
+    queryLang,
+    sample: sampleOf(run1),
+    cardsPerQuery: Object.fromEntries(runs.map((r) => [r.page.query, r.run.products.length])),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Shipping
+
+const SKIPPED = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'SVG']);
+const BLOCK =
+  /^(ADDRESS|ARTICLE|ASIDE|BLOCKQUOTE|BR|DD|DIV|DL|DT|FIELDSET|FIGCAPTION|FIGURE|FOOTER|FORM|H[1-6]|HEADER|HR|LI|MAIN|NAV|OL|P|SECTION|TABLE|TBODY|THEAD|TFOOT|TR|UL)$/;
+
+/** The page's visible text as lines, a line per block (a table row is one line). */
+function linesOf(doc: Document): string[] {
+  let out = '';
+  const walk = (el: Element): void => {
+    for (const node of Array.from(el.childNodes)) {
+      if (node.nodeType === 3) out += node.nodeValue ?? '';
+      else if (node.nodeType === 1) {
+        const child = node as Element;
+        if (SKIPPED.has(child.tagName.toUpperCase()) || child.hasAttribute('hidden')) continue;
+        const block = BLOCK.test(child.tagName.toUpperCase());
+        out += block ? '\n' : ' ';
+        walk(child);
+        out += block ? '\n' : ' ';
+      }
+    }
+  };
+  if (doc.body) walk(doc.body);
+  return out
+    .split('\n')
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+}
+
+/** A line cut into sentences: at ". " / "! " / "? " before a word, and at " | " or " • ". */
+const sentencesOf = (line: string): string[] =>
+  line
+    .split(/(?<=[.!?])\s+(?=[^\d\s])|\s+[|•]\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+/** Lowercase without diacritics, punctuation kept (amounts must survive). */
+const fold = (s: string): string => s.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+const AMOUNT_SRC = String.raw`(\d{1,3}(?: \d{3})+|\d+)(?:[.,](\d{1,2}))?\s*(?:zl|pln)(?![a-z])`;
+const AMOUNT = new RegExp(AMOUNT_SRC, 'g');
+const FREE = String.raw`(?:darmow|bezplatn)[a-z]*`;
+const SHIP = String.raw`(?:dostaw|wysylk)[a-z]*`;
+const WORDS = String.raw`(?:\s+[a-z]+){0,3}?`;
+const THRESHOLDS = [
+  // „Darmowa dostawa (dla zamówień) (już) od 300 zł”
+  new RegExp(String.raw`${FREE}\s+${SHIP}${WORDS}\s+od\s+${AMOUNT_SRC}`),
+  // „Wysyłka (jest) bezpłatna (już) od 300 zł”
+  new RegExp(String.raw`${SHIP}${WORDS}\s+${FREE}${WORDS}\s+od\s+${AMOUNT_SRC}`),
+  // „Od 250 zł darmowa dostawa”
+  new RegExp(String.raw`od\s+${AMOUNT_SRC}\s*[-–—:,]?\s*${FREE}\s+${SHIP}`),
+];
+// Whole words only: "kurierska" (a bag) or "groups" name no carrier.
+const CARRIER = /(?<![a-z])(inpost|paczkomat[a-z]{0,2}|dpd|dhl|gls|ups|pocztex[a-z]{0,2}|orlen paczk[a-z]{0,2}|kurier(?:em|a|ski|skiem)?)(?![a-z])/;
+const NOT_COUNTED = /pobrani|odbior osobist|zagranic/;
+const STARTING_AT = /(?:^|[^a-z])(od|from)\s*$/;
+const MAX_LABEL = 80;
+
+const amountOf = (whole: string, decimals: string | undefined): number =>
+  Number(`${whole.replace(/ /g, '')}.${decimals ?? '0'}`);
+
+/** The free-shipping threshold of a sentence; null when it has none. */
+function thresholdIn(sentence: string): number | null {
+  const s = fold(sentence);
+  for (const re of THRESHOLDS) {
+    const m = re.exec(s);
+    if (m) return amountOf(m[1]!, m[2]);
+  }
+  return null;
+}
+
+/** A delivery method of a sentence: a carrier and exactly one amount that is not a starting price. */
+function methodIn(sentence: string): ShippingMethod | null {
+  const s = fold(sentence);
+  // The label is cut out of the sentence at the amount's place, which needs `fold` to keep every length.
+  if (s.length !== sentence.length || !CARRIER.test(s) || NOT_COUNTED.test(s)) return null;
+  const amounts = [...s.matchAll(AMOUNT)];
+  const only = amounts[0];
+  if (amounts.length !== 1 || !only || STARTING_AT.test(s.slice(0, only.index))) return null;
+  const label = (sentence.slice(0, only.index) + sentence.slice(only.index + only[0].length))
+    .replace(/(?<!\p{L})(netto|brutto)(?!\p{L})/giu, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s\-–—:|,]+|[\s\-–—:|,]+$/g, '');
+  if (label === '' || label.length > MAX_LABEL) return null;
+  return { label, cost: amountOf(only[1]!, only[2]) };
+}
+
+interface PageTerms { url: string; freeFrom: number[]; methods: ShippingMethod[]; vats: Set<'netto' | 'brutto'> }
+
+function termsOf(doc: Document, url: string): PageTerms {
+  const terms: PageTerms = { url, freeFrom: [], methods: [], vats: new Set() };
+  const methodVats = new Set<'netto' | 'brutto'>();
+  for (const sentence of linesOf(doc).flatMap(sentencesOf)) {
+    const vat = labelledVat(sentence);
+    const free = thresholdIn(sentence);
+    if (free !== null) {
+      terms.freeFrom.push(free);
+      if (vat) terms.vats.add(vat);
+      continue;
+    }
+    const method = methodIn(sentence);
+    if (method && !terms.methods.some((m) => m.label === method.label && m.cost === method.cost)) {
+      terms.methods.push(method);
+      if (vat) methodVats.add(vat);
+    }
+  }
+  for (const v of methodVats) terms.vats.add(v);
+  return terms;
+}
+
+/** Propozycja z tekstu strony głównej i strony dostawy; pola, których nie znalazł, są nieobecne. */
+export function proposeShipping(docs: { doc: Document; url: string }[], today: string): Partial<ShippingInfo> {
+  const pages = docs.map((d) => termsOf(d.doc, d.url));
+  const withMethods = pages.find((p) => p.methods.length > 0);
+  // The page listing the methods is the delivery page: its threshold wins over a banner elsewhere.
+  const withFree = withMethods?.freeFrom.length ? withMethods : pages.find((p) => p.freeFrom.length > 0);
+  if (!withMethods && !withFree) return {};
+
+  const out: Partial<ShippingInfo> = { currency: 'PLN', checkedAt: today, sourceUrl: (withMethods ?? withFree)!.url };
+  const vats = new Set<'netto' | 'brutto'>();
+  if (withFree) {
+    // Two different thresholds on one page (per carrier, per region...): which one applies is not ours to guess.
+    const values = new Set(withFree.freeFrom);
+    if (values.size === 1) out.freeFrom = withFree.freeFrom[0]!;
+    for (const v of withFree.vats) vats.add(v);
+  }
+  if (withMethods) {
+    out.methods = [...withMethods.methods].sort((a, b) => a.cost - b.cost);
+    for (const v of withMethods.vats) vats.add(v);
+  }
+  // Labelled both ways: which one the amounts are is not known, and a wrong VAT is a wrong price.
+  if (vats.size <= 1) out.vat = [...vats][0] ?? 'brutto';
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Trimmed page
+
+/** Okrojona strona: pierwsze `n` kart z ich przodkami aż do <body>, bez <script>/<style>/komentarzy. */
+export function trimResultsPage(doc: Document, card: string, n: number): string {
+  const copy = doc.cloneNode(true) as Document;
+  const cards = Array.from(copy.querySelectorAll(card)).slice(0, n);
+  const keep = new Set<Element>();
+  for (const c of cards) for (let el: Element | null = c; el && !keep.has(el); el = el.parentElement) keep.add(el);
+  const prune = (el: Element): void => {
+    for (const child of Array.from(el.children)) {
+      if (cards.includes(child)) continue;
+      if (keep.has(child)) prune(child);
+      else child.remove();
+    }
+  };
+  if (copy.body) prune(copy.body);
+  for (const el of Array.from(copy.querySelectorAll('script, style'))) el.remove();
+  const walker = copy.createTreeWalker(copy, 128 /* NodeFilter.SHOW_COMMENT */);
+  const comments: Node[] = [];
+  for (let c = walker.nextNode(); c; c = walker.nextNode()) comments.push(c);
+  for (const c of comments) c.parentNode?.removeChild(c);
+  return `<!DOCTYPE html>\n${copy.documentElement.outerHTML}`;
+}

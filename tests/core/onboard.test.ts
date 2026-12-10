@@ -1,0 +1,404 @@
+import { readFileSync } from 'node:fs';
+import { JSDOM } from 'jsdom';
+import { describe, expect, it } from 'vitest';
+import { marcell } from '../../src/adapters/marcell';
+import {
+  buildOnboardResult,
+  detectPlatform,
+  ONBOARD_QUERIES,
+  type OnboardPage,
+  proposeShipping,
+  searchTemplateFor,
+  searchTemplateFromForm,
+  trimResultsPage,
+} from '../../src/core/onboard';
+import { readCards } from '../../src/core/recipeAdapter';
+import { sanitizeShipping } from '../../src/shared/shipping';
+import { sanitizeSupported } from '../../src/core/recipeStore';
+
+const TODAY = '2026-12-10';
+const FX = 'tests/fixtures';
+
+const parse = (html: string, url: string): Document => new JSDOM(html, { url }).window.document;
+const page = (body: string, url = 'https://x.pl/'): Document => parse(`<!doctype html><html><body>${body}</body></html>`, url);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Platform and search address
+
+describe('detectPlatform', () => {
+  it.each([
+    ['idosell', '<footer><a href="https://www.idosell.com/pl/">Sklep internetowy IdoSell</a></footer>'],
+    ['prestashop', '<script>var prestashop = {"currency":{"iso_code":"PLN"}};</script>'],
+    ['shopgold', '<meta name="generator" content="ShopGold">'],
+    ['woocommerce', '<body class="home woocommerce-page woocommerce-js">'],
+    ['shoper', '<footer>Sklep internetowy <a href="https://www.shoper.pl/">Shoper</a></footer>'],
+    ['unknown', '<html><body><h1>Hurtownia</h1></body></html>'],
+  ] as const)('recognises %s', (platform, html) => {
+    expect(detectPlatform(html)).toBe(platform);
+  });
+
+  it('recognises the saved Mar-Cell page as PrestaShop', () => {
+    expect(detectPlatform(readFileSync(`${FX}/marcell/lcd-iphone-13.html`, 'utf8'))).toBe('prestashop');
+  });
+});
+
+describe('searchTemplateFor', () => {
+  it.each([
+    ['idosell', 'https://x.pl/search.php?text={query}'],
+    ['prestashop', 'https://x.pl/szukaj?controller=search&s={query}'],
+    ['shopgold', 'https://x.pl/szukaj.html?postget=tak&szukaj={query}'],
+    ['woocommerce', 'https://x.pl/?s={query}&post_type=product'],
+  ] as const)('%s', (platform, template) => {
+    expect(searchTemplateFor(platform, 'https://x.pl')).toBe(template);
+  });
+
+  it('ignores a trailing slash or path of the origin', () => {
+    expect(searchTemplateFor('idosell', 'https://x.pl/')).toBe('https://x.pl/search.php?text={query}');
+  });
+
+  it('has no address for Shoper (its search address is not known) nor for an unknown platform', () => {
+    expect(searchTemplateFor('shoper', 'https://x.pl')).toBeNull();
+    expect(searchTemplateFor('unknown', 'https://x.pl')).toBeNull();
+  });
+});
+
+describe('searchTemplateFromForm', () => {
+  const PAGE = 'https://sklep.pl/kategoria/lcd';
+
+  it('builds the address of a GET search form, hidden fields included, the query in place of the typed text', () => {
+    const doc = parse(readFileSync(`${FX}/onboard/search-form.html`, 'utf8'), PAGE);
+    expect(searchTemplateFromForm(doc, PAGE)).toBe('https://sklep.pl/szukaj?controller=search&s={query}');
+  });
+
+  it('refuses a form with a password field', () => {
+    const doc = page('<form action="/szukaj"><input type="search" name="q"><input type="password" name="p"></form>', PAGE);
+    expect(searchTemplateFromForm(doc, PAGE)).toBeNull();
+  });
+
+  it('refuses a POST form', () => {
+    const doc = page('<form action="/szukaj" method="post"><input type="search" name="q"></form>', PAGE);
+    expect(searchTemplateFromForm(doc, PAGE)).toBeNull();
+  });
+
+  it('refuses a form sending the search to another site', () => {
+    const doc = page('<form action="https://inna.pl/szukaj"><input type="search" name="q"></form>', PAGE);
+    expect(searchTemplateFromForm(doc, PAGE)).toBeNull();
+  });
+
+  it('is null on a page without a form', () => {
+    expect(searchTemplateFromForm(page('<p>Witamy</p>', PAGE), PAGE)).toBeNull();
+  });
+
+  it('prefers the search form to a newsletter form before it', () => {
+    const doc = page('<form action="/newsletter"><input type="text" name="email"></form><form action="/szukaj"><input type="text" name="q"></form>', PAGE);
+    expect(searchTemplateFromForm(doc, PAGE)).toBe('https://sklep.pl/szukaj?q={query}');
+  });
+
+  it('takes a text field without a type and a form without an action', () => {
+    const doc = page('<form><input name="q"></form>', PAGE);
+    expect(searchTemplateFromForm(doc, PAGE)).toBe('https://sklep.pl/kategoria/lcd?q={query}');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Results pages
+
+const HOME = 'https://mar-cell.pl/';
+const SEARCH = 'https://mar-cell.pl/szukaj?controller=search&s={query}';
+const resultUrl = (q: string): string => SEARCH.replace('{query}', encodeURIComponent(q));
+const MARCELL_HTML = readFileSync(`${FX}/marcell/lcd-iphone-13.html`, 'utf8');
+const MARCELL_EMPTY = { doc: parse(readFileSync(`${FX}/marcell/empty.html`, 'utf8'), resultUrl('qzxv7jwk3')), url: resultUrl('qzxv7jwk3') };
+
+/** The saved Mar-Cell results page, changed by `edit` (a second page of the same store is derived this way). */
+function marcellPage(edit: (doc: Document) => void = () => {}): Document {
+  const doc = parse(MARCELL_HTML, HOME);
+  edit(doc);
+  return doc;
+}
+
+/** The same store answering "bateria samsung a52": the saved page with every product renamed. */
+const asBatteries = (doc: Document): void => {
+  doc.querySelectorAll('#js-product-list article.product-miniature .product-title a').forEach((a, i) => {
+    a.textContent = `BATERIA SAMSUNG GALAXY A52 EB-BA525ABY ${i + 1}`;
+  });
+};
+/** Products that have nothing to do with the query (a store showing bestsellers for words it does not know). */
+const asCases = (doc: Document): void => {
+  doc.querySelectorAll('#js-product-list article.product-miniature .product-title a').forEach((a, i) => {
+    a.textContent = `ETUI SILIKONOWE CLEAR ${i + 1}`;
+  });
+};
+const keepCards = (n: number) => (doc: Document): void => {
+  [...doc.querySelectorAll('#js-product-list article.product-miniature')].slice(n).forEach((c) => c.remove());
+};
+/** Every "netto"/"brutto" word removed: the prices carry no VAT label. */
+const unlabelled = (doc: Document): void => {
+  const walker = doc.createTreeWalker(doc.body, 4 /* NodeFilter.SHOW_TEXT */);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) n.nodeValue = (n.nodeValue ?? '').replace(/netto|brutto/gi, '');
+};
+
+const LCD = marcellPage();
+const BATTERIES = marcellPage(asBatteries);
+
+const pagesOf = (docs: { pl: [Document, Document]; en: [Document, Document] }): OnboardPage[] =>
+  ONBOARD_QUERIES.map(({ query, lang }) => {
+    const i = ONBOARD_QUERIES.filter((q) => q.lang === lang).findIndex((q) => q.query === query);
+    return { query, lang, doc: docs[lang][i]!, url: resultUrl(query) };
+  });
+
+const run = (pages: OnboardPage[], emptyPage = MARCELL_EMPTY) =>
+  buildOnboardResult({ homeUrl: HOME, name: 'Mar-Cell', searchTemplate: SEARCH, pages, emptyPage, today: TODAY });
+
+const isSelector = (s: string): boolean => {
+  try {
+    LCD.querySelector(s);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+describe('ONBOARD_QUERIES', () => {
+  it('asks two Polish and two English phrases', () => {
+    expect(ONBOARD_QUERIES).toEqual([
+      { query: 'wyświetlacz iphone 13', lang: 'pl' },
+      { query: 'bateria samsung a52', lang: 'pl' },
+      { query: 'lcd iphone 13', lang: 'en' },
+      { query: 'battery samsung a52', lang: 'en' },
+    ]);
+  });
+});
+
+describe('buildOnboardResult', () => {
+  const ok = run(pagesOf({ pl: [LCD, BATTERIES], en: [LCD, BATTERIES] }));
+
+  it('builds a recipe reading as many cards as the built-in adapter', () => {
+    expect(ok.problems).toEqual([]);
+    expect(ok.recipe).not.toBeNull();
+    const r = ok.recipe!;
+    expect(readCards(LCD, HOME, r).products).toHaveLength(marcell.extract(LCD, HOME).length);
+    expect(r).toMatchObject({
+      version: 1,
+      id: 'u-mar-cell-pl',
+      name: 'Mar-Cell',
+      homeUrl: HOME,
+      loginUrl: HOME,
+      taughtAt: TODAY,
+      currency: 'PLN',
+      vatMode: 'brutto',
+      search: { kind: 'url', template: SEARCH },
+      login: { mode: 'none' },
+      queryLang: 'both',
+    });
+    expect(r.priceRate).toBeGreaterThanOrEqual(0.8);
+    expect(r.empty).toHaveProperty('selector');
+  });
+
+  it('reads the prices the built-in adapter reads, and its out-of-stock products', () => {
+    const mine = readCards(LCD, HOME, ok.recipe!).products;
+    const theirs = marcell.extract(LCD, HOME);
+    expect(mine.map((p) => p.price.amount)).toEqual(theirs.map((p) => p.price.amount));
+    expect(mine.map((p) => p.inStock === false)).toEqual(theirs.map((p) => p.inStock === false));
+  });
+
+  it('builds a recipe the supported-store check accepts', () => {
+    expect(sanitizeSupported([ok.recipe], isSelector)).toEqual([ok.recipe]);
+  });
+
+  it('reports the first three products and the cards of each query', () => {
+    expect(ok.sample).toHaveLength(3);
+    expect(ok.sample[0]).toEqual({ title: 'LCD IPHONE 13 2021 BLACK HARD OLED', price: 'cena brutto: 179,00 zł', availability: 'dostępny' });
+    expect(ok.cardsPerQuery).toEqual({
+      'wyświetlacz iphone 13': 27,
+      'bateria samsung a52': 27,
+      'lcd iphone 13': 27,
+      'battery samsung a52': 27,
+    });
+    expect(ok.queryLang).toBe('both');
+  });
+
+  it('takes the one language whose phrases bring matching products', () => {
+    const cases = marcellPage(asCases);
+    const r = run(pagesOf({ pl: [cases, cases], en: [LCD, BATTERIES] }));
+    expect(r.queryLang).toBe('en');
+    expect(r.recipe?.queryLang).toBe('en');
+    expect(r.problems).toEqual([]);
+  });
+
+  it('is no-cards when no language brings matching products', () => {
+    const cases = marcellPage(asCases);
+    const r = run(pagesOf({ pl: [cases, cases], en: [cases, cases] }));
+    expect(r.queryLang).toBeNull();
+    expect(r.problems).toContain('no-cards');
+    expect(r.recipe).toBeNull();
+  });
+
+  it('is no-cards when no page has three cards', () => {
+    const empty = MARCELL_EMPTY.doc;
+    const r = run(pagesOf({ pl: [empty, empty], en: [empty, empty] }));
+    expect(r.problems).toContain('no-cards');
+    expect(r.recipe).toBeNull();
+  });
+
+  it('stops at a bot check', () => {
+    const challenge = page('<form id="challenge-form" action="/cdn-cgi"></form>', resultUrl('x'));
+    const r = run(pagesOf({ pl: [LCD, BATTERIES], en: [challenge, BATTERIES] }));
+    expect(r.problems).toEqual(['challenge']);
+    expect(r.recipe).toBeNull();
+  });
+
+  it('stops when a results page is on another host', () => {
+    const pages = pagesOf({ pl: [LCD, BATTERIES], en: [LCD, BATTERIES] });
+    pages[1] = { ...pages[1]!, url: 'https://inna-hurtownia.pl/szukaj?s=bateria' };
+    const r = run(pages);
+    expect(r.problems).toEqual(['other-host']);
+    expect(r.recipe).toBeNull();
+  });
+
+  it('does not count www. as another host', () => {
+    const pages = pagesOf({ pl: [LCD, BATTERIES], en: [LCD, BATTERIES] }).map((p) => ({ ...p, url: p.url.replace('://', '://www.') }));
+    expect(run(pages).problems).toEqual([]);
+  });
+
+  it('is no-search without a usable search address', () => {
+    const pages = pagesOf({ pl: [LCD, BATTERIES], en: [LCD, BATTERIES] });
+    for (const searchTemplate of ['', 'https://mar-cell.pl/szukaj', 'https://inna.pl/?q={query}']) {
+      const r = buildOnboardResult({ homeUrl: HOME, name: 'Mar-Cell', searchTemplate, pages, emptyPage: MARCELL_EMPTY, today: TODAY });
+      expect(r.problems).toEqual(['no-search']);
+      expect(r.recipe).toBeNull();
+    }
+  });
+
+  it('is too-few when the second page of the language reads only two cards', () => {
+    const r = run(pagesOf({ pl: [LCD, marcellPage(keepCards(2))], en: [LCD, BATTERIES] }));
+    expect(r.problems).toContain('too-few');
+    expect(r.recipe).toBeNull();
+  });
+
+  it('is runs-differ when the second page has cards the first page’s reading does not find', () => {
+    // The second page draws its cards differently (another class): the same products, read by no selector of the first.
+    const other = marcellPage((doc) => {
+      asBatteries(doc);
+      doc.querySelectorAll('article.product-miniature').forEach((c) => c.classList.remove('js-product-miniature'));
+    });
+    const r = run(pagesOf({ pl: [LCD, other], en: [LCD, BATTERIES] }));
+    expect(r.problems).toContain('runs-differ');
+    expect(r.recipe).toBeNull();
+  });
+
+  it('is vat-unknown when the prices carry no VAT label', () => {
+    const plain = marcellPage(unlabelled);
+    const plainBatteries = marcellPage((d) => {
+      unlabelled(d);
+      asBatteries(d);
+    });
+    const r = run(pagesOf({ pl: [plain, plainBatteries], en: [plain, plainBatteries] }));
+    expect(r.problems).toEqual(['vat-unknown']);
+    expect(r.recipe).toBeNull();
+  });
+
+  it('builds the recipe without a sure empty sign, and says so', () => {
+    const r = run(pagesOf({ pl: [LCD, BATTERIES], en: [LCD, BATTERIES] }), { doc: LCD, url: resultUrl('qzxv7jwk3') });
+    expect(r.problems).toEqual(['no-empty-sign']);
+    expect(r.recipe?.empty).toEqual({ unsure: true });
+  });
+});
+
+describe('trimResultsPage', () => {
+  it('keeps the first n cards with their ancestors, and no scripts, styles or comments', () => {
+    const card = '#js-product-list article.product-miniature';
+    const html = trimResultsPage(LCD, card, 3);
+    const doc = parse(html, HOME);
+    expect(doc.querySelectorAll(card)).toHaveLength(3);
+    expect(doc.querySelectorAll('script, style')).toHaveLength(0);
+    expect(html).not.toContain('<!--');
+    expect(marcell.extract(doc, HOME).map((p) => p.title)).toEqual(marcell.extract(LCD, HOME).slice(0, 3).map((p) => p.title));
+    expect(html.length).toBeLessThan(MARCELL_HTML.length / 5);
+    // The page it was cut from stays whole.
+    expect(LCD.querySelectorAll(card)).toHaveLength(27);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Shipping
+
+const STORE = 'https://sklep.pl/';
+const delivery = (name: string, url = `${STORE}dostawa`) => ({ doc: parse(readFileSync(`${FX}/onboard/delivery-${name}.html`, 'utf8'), url), url });
+
+describe('proposeShipping', () => {
+  it('reads the methods of a table, leaving out cash on delivery, pickup and abroad', () => {
+    const p = proposeShipping([delivery('table')], TODAY);
+    expect(p).toEqual({
+      currency: 'PLN',
+      vat: 'brutto',
+      methods: [
+        { label: 'Paczkomat InPost', cost: 12.99 },
+        { label: 'Kurier DPD', cost: 16.5 },
+      ],
+      checkedAt: TODAY,
+      sourceUrl: `${STORE}dostawa`,
+    });
+    expect(sanitizeShipping(p, STORE)).not.toBeNull();
+  });
+
+  it('reads a list and a reversed "free from" sentence, netto when the page says so', () => {
+    expect(proposeShipping([delivery('list')], TODAY)).toEqual({
+      currency: 'PLN',
+      vat: 'netto',
+      freeFrom: 300,
+      methods: [
+        { label: 'Orlen Paczka', cost: 9.5 },
+        { label: 'Kurier GLS', cost: 14 },
+      ],
+      checkedAt: TODAY,
+      sourceUrl: `${STORE}dostawa`,
+    });
+  });
+
+  it('reads the threshold of a header sentence, with no methods and no guess for them', () => {
+    expect(proposeShipping([delivery('header', STORE)], TODAY)).toEqual({
+      currency: 'PLN',
+      vat: 'brutto',
+      freeFrom: 199,
+      checkedAt: TODAY,
+      sourceUrl: STORE,
+    });
+  });
+
+  it('takes the threshold of the home page and the methods of the delivery page', () => {
+    const p = proposeShipping([delivery('header', STORE), delivery('table')], TODAY);
+    expect(p).toMatchObject({ freeFrom: 199, sourceUrl: `${STORE}dostawa` });
+    expect(p.methods).toHaveLength(2);
+  });
+
+  it('prefers the threshold on the page with the methods', () => {
+    expect(proposeShipping([delivery('header', STORE), delivery('list')], TODAY).freeFrom).toBe(300);
+  });
+
+  it.each([
+    ['Od 250 zł darmowa dostawa!', 250],
+    ['Darmowa dostawa od 1 000 zł', 1000],
+    ['Darmowa wysyłka dla zamówień już od 150,50 zł', 150.5],
+  ])('reads "%s"', (text, freeFrom) => {
+    expect(proposeShipping([{ doc: page(`<p>${text}</p>`, STORE), url: STORE }], TODAY).freeFrom).toBe(freeFrom);
+  });
+
+  it('says nothing about a page without shipping terms', () => {
+    const doc = page('<p>Kurier DPD dostarcza w 24h.</p><p>Kurier InPost od 9,99 zł</p><p>Torba kurierska 49 zł</p>', STORE);
+    expect(proposeShipping([{ doc, url: STORE }], TODAY)).toEqual({});
+  });
+
+  it('gives no threshold when the page names two', () => {
+    const doc = page('<p>Darmowa dostawa od 300 zł (kurier).</p><p>Darmowa dostawa od 150 zł (paczkomat).</p><p>Kurier DPD 15 zł</p>', STORE);
+    const p = proposeShipping([{ doc, url: STORE }], TODAY);
+    expect(p.freeFrom).toBeUndefined();
+    expect(p.methods).toEqual([{ label: 'Kurier DPD', cost: 15 }]);
+  });
+
+  it('gives no VAT when the page labels its prices both ways', () => {
+    const doc = page('<p>Darmowa dostawa od 300 zł netto.</p><ul><li>Kurier DPD 15 zł brutto</li></ul>', STORE);
+    const p = proposeShipping([{ doc, url: STORE }], TODAY);
+    expect(p.vat).toBeUndefined();
+    expect(sanitizeShipping(p, STORE)).toBeNull();
+  });
+});
