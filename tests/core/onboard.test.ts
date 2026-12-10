@@ -12,7 +12,7 @@ import {
   searchTemplateFromForm,
   trimResultsPage,
 } from '../../src/core/onboard';
-import { readCards } from '../../src/core/recipeAdapter';
+import { adapterFromRecipe, readCards } from '../../src/core/recipeAdapter';
 import { sanitizeShipping } from '../../src/shared/shipping';
 import { sanitizeSupported } from '../../src/core/recipeStore';
 
@@ -46,10 +46,19 @@ describe('searchTemplateFor', () => {
   it.each([
     ['idosell', 'https://x.pl/search.php?text={query}'],
     ['prestashop', 'https://x.pl/szukaj?controller=search&s={query}'],
-    ['shopgold', 'https://x.pl/szukaj.html?postget=tak&szukaj={query}'],
+    ['shopgold', 'https://x.pl/szukaj.html/szukaj={query}/fraza=nie/opis=nie'],
     ['woocommerce', 'https://x.pl/?s={query}&post_type=product'],
   ] as const)('%s', (platform, template) => {
     expect(searchTemplateFor(platform, 'https://x.pl')).toBe(template);
+  });
+
+  it('searches ShopGold by words, the query in the path with %20 for spaces (as a recipe sends it)', () => {
+    const template = searchTemplateFor('shopgold', 'https://x.pl')!;
+    const recipe = { ...run(pagesOf({ pl: [LCD, BATTERIES], en: [LCD, BATTERIES] })).recipe!, homeUrl: 'https://x.pl/', loginUrl: 'https://x.pl/', search: { kind: 'url' as const, template } };
+    expect(adapterFromRecipe(recipe).startSearch('wyświetlacz iphone 13')).toEqual({
+      kind: 'url',
+      url: 'https://x.pl/szukaj.html/szukaj=wy%C5%9Bwietlacz%20iphone%2013/fraza=nie/opis=nie',
+    });
   });
 
   it('ignores a trailing slash or path of the origin', () => {
@@ -94,8 +103,13 @@ describe('searchTemplateFromForm', () => {
     expect(searchTemplateFromForm(doc, PAGE)).toBe('https://sklep.pl/szukaj?q={query}');
   });
 
+  it('is null when no form on the page looks like a search form (a newsletter form is not one)', () => {
+    const doc = page('<form action="/newsletter"><input type="text" name="email"></form>', PAGE);
+    expect(searchTemplateFromForm(doc, PAGE)).toBeNull();
+  });
+
   it('takes a text field without a type and a form without an action', () => {
-    const doc = page('<form><input name="q"></form>', PAGE);
+    const doc = page('<form role="search"><input name="q"></form>', PAGE);
     expect(searchTemplateFromForm(doc, PAGE)).toBe('https://sklep.pl/kategoria/lcd?q={query}');
   });
 });
@@ -290,8 +304,34 @@ describe('buildOnboardResult', () => {
     }
   });
 
-  it('is too-few when the second page of the language reads only two cards', () => {
-    const r = run(pagesOf({ pl: [LCD, marcellPage(keepCards(2))], en: [LCD, BATTERIES] }));
+  it('accepts a short second list of the language, checking the reading on another page with three cards', () => {
+    // parts-store.pl: 20 displays, but only 2 A52 batteries; the English battery phrase finds nothing.
+    const twoBatteries = marcellPage((doc) => {
+      asBatteries(doc);
+      keepCards(2)(doc);
+    });
+    const r = run(pagesOf({ pl: [LCD, twoBatteries], en: [LCD, MARCELL_EMPTY.doc] }));
+    expect(r.problems).toEqual([]);
+    expect(r.queryLang).toBe('pl');
+    expect(r.recipe?.queryLang).toBe('pl');
+    expect(r.cardsPerQuery['bateria samsung a52']).toBe(2);
+  });
+
+  it('does not take a language one of whose phrases reads no card', () => {
+    const r = run(pagesOf({ pl: [LCD, MARCELL_EMPTY.doc], en: [LCD, BATTERIES] }));
+    expect(r.queryLang).toBe('en');
+    expect(r.problems).toEqual([]);
+  });
+
+  it('does not take a language none of whose phrases reads three cards', () => {
+    const two = marcellPage(keepCards(2));
+    const r = run(pagesOf({ pl: [LCD, BATTERIES], en: [two, two] }));
+    expect(r.queryLang).toBe('pl');
+  });
+
+  it('is too-few when no page but the first reads three cards', () => {
+    const two = marcellPage(keepCards(2));
+    const r = run(pagesOf({ pl: [LCD, two], en: [two, two] }));
     expect(r.problems).toContain('too-few');
     expect(r.recipe).toBeNull();
   });

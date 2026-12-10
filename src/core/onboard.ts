@@ -33,11 +33,14 @@ export function detectPlatform(html: string): Platform {
   return PLATFORM_SIGNS.find(([, sign]) => sign.test(html))?.[0] ?? 'unknown';
 }
 
-/** Search paths of the platforms whose search address is known; Shoper's is not, so it has none. */
+/**
+ * Search paths of the platforms whose search address is known; Shoper's is not, so it has none. ShopGold's
+ * `?postget=tak&szukaj=` searches the exact phrase (4repair.pl: 0 products); the path form searches the words.
+ */
 const SEARCH_PATHS: Partial<Record<Platform, string>> = {
   idosell: '/search.php?text={query}',
   prestashop: '/szukaj?controller=search&s={query}',
-  shopgold: '/szukaj.html?postget=tak&szukaj={query}',
+  shopgold: '/szukaj.html/szukaj={query}/fraza=nie/opis=nie',
   woocommerce: '/?s={query}&post_type=product',
 };
 
@@ -69,10 +72,12 @@ const looksLikeSearch = (form: HTMLFormElement): boolean =>
   form.getAttribute('role') === 'search' ||
   SEARCH_HINT.test(`${form.getAttribute('action') ?? ''} ${form.id} ${form.className}`);
 
-/** Wzór z formularza GET na stronie; null gdy go nie ma albo jest w formularzu z polem hasła. */
+/**
+ * Wzór z formularza GET na stronie; null gdy go nie ma albo jest w formularzu z polem hasła. Only forms that
+ * look like a search count: any other GET form (a newsletter's) would make a template that sends the query there.
+ */
 export function searchTemplateFromForm(doc: Document, pageUrl: string): string | null {
-  const forms = Array.from(doc.querySelectorAll('form'));
-  for (const form of [...forms.filter(looksLikeSearch), ...forms.filter((f) => !looksLikeSearch(f))]) {
+  for (const form of Array.from(doc.querySelectorAll('form')).filter(looksLikeSearch)) {
     if (((form.getAttribute('method') ?? '').trim().toLowerCase() || 'get') !== 'get') continue;
     if (form.querySelector('input[type="password" i]')) continue;
     const field = queryField(form);
@@ -155,17 +160,26 @@ function sameHost(homeUrl: string, url: string): boolean {
   }
 }
 
-/** A language works when every one of its phrases (at least two) read ≥ 3 cards, half of them named as asked. */
+/**
+ * A language works when each of its phrases (at least two) reads a card, half of them named as asked, and one
+ * of them reads ≥ 3: a small catalogue may have only two products for a phrase (parts-store.pl).
+ */
 function languageWorks(pages: { page: OnboardPage; run: CardRun }[]): boolean {
-  return pages.length >= 2 && pages.every(({ page, run }) => resultsAsAsked(page, run));
+  return (
+    pages.length >= 2 &&
+    pages.some(({ run }) => run.products.length >= MIN_CARDS) &&
+    pages.every(({ page, run }) => run.products.length >= 1 && namedAsAsked(page, run))
+  );
 }
 
-/** At least three cards, half of them named as the query asks (part words in either language). */
-function resultsAsAsked(page: OnboardPage, run: CardRun): boolean {
-  if (run.products.length < MIN_CARDS) return false;
+/** At least half of the cards named as the query asks (part words in either language). */
+function namedAsAsked(page: OnboardPage, run: CardRun): boolean {
   const matches = createMatcher(page.query, NO_LEXICON);
   return run.products.filter((p) => matches(p.title)).length * 2 >= run.products.length;
 }
+
+/** At least three cards, half of them named as the query asks. */
+const resultsAsAsked = (page: OnboardPage, run: CardRun): boolean => run.products.length >= MIN_CARDS && namedAsAsked(page, run);
 
 function sampleOf(run: CardRun): OnboardResult['sample'] {
   return run.products.slice(0, SAMPLE).map((p) => ({
@@ -183,16 +197,14 @@ function outOfStockOf(run: CardRun, d: Draft): OnboardResult['outOfStock'] {
 }
 
 /**
- * The problem with the second page of the language, if any. Too few cards where the page's own best guess
- * reads a list of products named as asked: the first page's reading does not fit this page ('runs-differ').
+ * Whether the page's own best guess reads a list of products named as asked: on a page where the first page's
+ * reading found fewer than three cards, that reading does not fit the page ('runs-differ').
  */
-function secondPageProblem(run: CardRun, page: OnboardPage, homeUrl: string): OnboardProblem | null {
-  const problem = checkRun(run, MIN_CARDS);
-  if (problem !== 'too-few') return problem;
+function ownReadingFinds(page: OnboardPage, homeUrl: string): boolean {
   const own = guessCards(page.doc, page.url, page.query, { preferVat: 'brutto' })[0];
-  if (!own) return problem;
+  if (!own) return false;
   const d = draftFromGuess(own);
-  return resultsAsAsked(page, readTrial(d, page, homeUrl, 'PLN', d.priceVat ?? 'nieznane')) ? 'runs-differ' : problem;
+  return resultsAsAsked(page, readTrial(d, page, homeUrl, 'PLN', d.priceVat ?? 'nieznane'));
 }
 
 export function buildOnboardResult(x: {
@@ -232,10 +244,16 @@ export function buildOnboardResult(x: {
   const run1 = runOf(start);
   const firstProblem = checkRun(run1, MIN_CARDS);
   if (firstProblem) problems.add(firstProblem);
-  const second = x.pages.find((p) => p !== start && p.lang === start.lang);
+  // The second reading: the language's other page when the draft reads three cards there, else any other page
+  // where it does. A same-language page it reads fewer on stays a short list, unless that page's own best guess
+  // reads products as asked there: then the draft misses them.
+  const enough = (p: OnboardPage): boolean => runOf(p).products.length >= MIN_CARDS;
+  const sameLang = x.pages.find((p) => p !== start && p.lang === start.lang);
+  const second = sameLang && enough(sameLang) ? sameLang : x.pages.find((p) => p !== start && enough(p));
   const run2 = second ? runOf(second) : null;
-  const secondProblem = second && run2 ? secondPageProblem(run2, second, x.homeUrl) : 'too-few';
+  const secondProblem = run2 ? checkRun(run2, MIN_CARDS) : 'too-few';
   if (secondProblem) problems.add(secondProblem);
+  if (sameLang && sameLang !== second && ownReadingFinds(sameLang, x.homeUrl)) problems.add('runs-differ');
 
   if (vatMode === null) problems.add('vat-unknown');
 
