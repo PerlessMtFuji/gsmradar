@@ -224,6 +224,16 @@ describe('shipping fields', () => {
     f.free.value = '200';
     expect(readSettings(el, settings).shippingOverrides).toEqual({});
   });
+  it('takes the cost from its placeholder when only a threshold is typed', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 10, 12));
+    const el = shipPanel();
+    fields(el, 'gsmok').free.value = '200';
+    expect(readSettings(el, settings).shippingOverrides).toEqual({ gsmok: { freeFrom: 200, cost: 9.99, setAt: '2026-12-10' } });
+    // Without a threshold the placeholder alone is not an entry.
+    fields(el, 'gsmok').free.value = '';
+    expect(readSettings(el, settings).shippingOverrides).toEqual({});
+  });
   it('ignores a non-numeric field', () => {
     const el = shipPanel();
     const f = fields(el, 'marcell');

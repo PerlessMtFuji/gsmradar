@@ -106,12 +106,14 @@ function readShipping(container: HTMLElement, base: Settings['shippingOverrides'
   for (const costField of costs) {
     const id = costField.dataset['shipStore'] ?? '';
     const free = [...container.querySelectorAll<HTMLInputElement>('input[name=shipFreeFrom]')].find((f) => f.dataset['shipStore'] === id);
-    const cost = parseAmount(costField.value);
+    const freeFrom = parseAmount(free?.value ?? '');
+    // A threshold typed beside an empty cost keeps the cost the program shows (the placeholder), if it shows one.
+    const typedCost = costField.value.trim() === '' && freeFrom ? costField.placeholder : costField.value;
+    const cost = parseAmount(typedCost);
     if (cost === null) {
       delete out[id];
       continue;
     }
-    const freeFrom = parseAmount(free?.value ?? '');
     const old = base[id];
     const same = old !== undefined && old.cost === cost && old.freeFrom === (freeFrom === 0 ? null : freeFrom);
     out[id] = same ? old : { freeFrom: freeFrom === 0 ? null : freeFrom, cost, setAt: today() };
