@@ -251,4 +251,23 @@ describe('renderStatusBar', () => {
     expect(own?.querySelector('.store-name')?.textContent).toBe('Nowa');
     expect(own?.querySelector('.store-status')).not.toBeNull();
   });
+
+  it('words a doubtful reading of a supported store as a change of its page', () => {
+    const el = document.createElement('div');
+    const statuses = new Map<string, StoreStatus>([
+      ['u-hurt-pl', { kind: 'ok', count: 3, guest: false, priceDoubt: true }],
+      ['u-nowa-pl', { kind: 'ok', count: 3, guest: false, priceDoubt: true }],
+    ]);
+    renderStatusBar(
+      el,
+      [
+        { id: 'u-hurt-pl', name: 'Hurt', userAdded: false, supported: true },
+        { id: 'u-nowa-pl', name: 'Nowa', userAdded: true },
+      ],
+      statuses,
+    );
+    const [sup, own] = [...el.querySelectorAll<HTMLElement>('.store-status')];
+    expect(sup?.textContent).toBe('✓ 3 · odczyt niepewny — hurtownia zmieniła stronę');
+    expect(own?.textContent).toBe('✓ 3 · odczyt cen niepewny — naucz od nowa');
+  });
 });

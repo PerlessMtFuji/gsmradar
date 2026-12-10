@@ -1,13 +1,26 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { StoreSource } from '../../src/core/recipeStore';
 import { removeStore, type RemoveStoreDeps } from '../../src/main/removeStore';
 
 function setup(over: Partial<RemoveStoreDeps> = {}) {
   const calls: string[] = [];
-  const own = new Map([['u-nowa-pl', 'Nowa']]);
+  const own = new Map([
+    ['u-nowa-pl', 'Nowa'],
+    ['u-wspierana-pl', 'Wspierana'],
+    ['u-czysta-pl', 'Czysta'],
+    ['gsmok', 'GSMOK'],
+  ]);
+  const sources = new Map<string, StoreSource>([
+    ['u-nowa-pl', 'user'],
+    ['u-wspierana-pl', 'user-over-supported'],
+    ['u-czysta-pl', 'supported'],
+    ['gsmok', 'built-in'],
+  ]);
   const deps: RemoveStoreDeps = {
     nameOf: (id) => own.get(id),
-    confirm: vi.fn(async (name: string) => {
-      calls.push(`confirm ${name}`);
+    source: (id) => sources.get(id),
+    confirm: vi.fn(async (question: string) => {
+      calls.push(`confirm ${question}`);
       return true;
     }),
     cancelSearch: (id) => void calls.push(`cancel ${id}`),
@@ -32,7 +45,7 @@ describe('removeStore', () => {
     const { deps, calls } = setup();
     await removeStore(deps, 'u-nowa-pl');
     expect(calls).toEqual([
-      'confirm Nowa',
+      'confirm Usunąć hurtownię Nowa? Zostaniesz z niej wylogowany w programie.',
       'cancel u-nowa-pl',
       'close u-nowa-pl',
       'forget u-nowa-pl',
@@ -40,6 +53,25 @@ describe('removeStore', () => {
       'drop u-nowa-pl',
       'clear u-nowa-pl',
     ]);
+  });
+
+  it('restores the supported version without clearing the login or touching the disabled list', async () => {
+    const { deps, calls } = setup();
+    await removeStore(deps, 'u-wspierana-pl');
+    expect(calls).toEqual([
+      'confirm Przywrócić wersję wspieraną?',
+      'cancel u-wspierana-pl',
+      'close u-wspierana-pl',
+      'forget u-wspierana-pl',
+      'remove u-wspierana-pl',
+    ]);
+  });
+
+  it('does nothing for a purely supported or built-in store, without asking', async () => {
+    const { deps, calls } = setup();
+    for (const id of ['u-czysta-pl', 'gsmok']) await removeStore(deps, id);
+    expect(deps.confirm).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
   });
 
   it('does nothing when the user cancels', async () => {

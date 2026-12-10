@@ -1,7 +1,7 @@
 import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
 import type { StoreAdapter } from '../../src/core/adapter';
-import { createStoreRegistry, recipeIdForHost, sanitizeRecipes } from '../../src/core/recipeStore';
+import { createStoreRegistry, recipeIdForHost, sanitizeRecipes, sanitizeSupported } from '../../src/core/recipeStore';
 import type { StoreRecipe } from '../../src/shared/recipe';
 
 const recipe = (over: Partial<StoreRecipe> = {}): StoreRecipe => ({
@@ -268,5 +268,94 @@ describe('createStoreRegistry', () => {
     expect(registry.hasHost('https://sklep-gsm.pl/')).toBe(true);
     expect(registry.hasHost('https://obca.pl/')).toBe(false);
     expect(registry.hasHost('nie url')).toBe(false);
+  });
+});
+
+describe('sanitizeSupported', () => {
+  const supportedRecipe = (over: Partial<StoreRecipe> = {}) => recipe({ vatMode: 'netto', login: { mode: 'none' }, ...over });
+  it('keeps a valid recipe without login', () => {
+    expect(sanitizeSupported([supportedRecipe()], usable)).toEqual([supportedRecipe()]);
+  });
+  it('rejects an unknown vat mode', () => {
+    expect(sanitizeSupported([supportedRecipe({ vatMode: 'nieznane' })], usable)).toEqual([]);
+  });
+  it('rejects any login mode but none', () => {
+    expect(sanitizeSupported([recipe({ login: { mode: 'detected', selector: '.logout', requiresLogin: false } })], usable)).toEqual([]);
+    expect(sanitizeSupported([supportedRecipe({ login: { mode: 'unknown' } })], usable)).toEqual([]);
+  });
+  it('rejects what sanitizeRecipes rejects', () => {
+    expect(sanitizeSupported([supportedRecipe({ card: '!!bad!!' })], usable)).toEqual([]);
+  });
+});
+
+describe('createStoreRegistry with supported stores', () => {
+  const builtIn = [fakeAdapter('gsmok', 'https://www.gsmok.pl/')];
+  const supported = recipe({ login: { mode: 'none' } });
+  const other = recipe({ id: 'u-inny-pl', name: 'Inny', homeUrl: 'https://inny.pl/', loginUrl: 'https://inny.pl/l', search: { kind: 'url', template: 'https://inny.pl/?q={query}' } });
+  const mine = recipe({ name: 'Moja wersja' });
+  const make = (user: StoreRecipe[] = [], sup: StoreRecipe[] = [supported]) => {
+    const save = vi.fn();
+    const registry = createStoreRegistry({ builtIn, supported: sup, load: () => user, save });
+    return { registry, save };
+  };
+
+  it('lists built-in, then supported, then user stores', () => {
+    const { registry } = make([other]);
+    expect(registry.all().map((a) => a.id)).toEqual(['gsmok', 'u-sklep-gsm-pl', 'u-inny-pl']);
+  });
+  it('shows a user recipe in place of the supported one with the same id, at the user position', () => {
+    const { registry } = make([mine]);
+    expect(registry.all().map((a) => a.id)).toEqual(['gsmok', 'u-sklep-gsm-pl']);
+    expect(registry.find('u-sklep-gsm-pl')?.name).toBe('Moja wersja');
+    expect(registry.recipe('u-sklep-gsm-pl')).toEqual(mine);
+  });
+  it('marks supported adapters as not user-added and user ones as added', () => {
+    const { registry } = make([other]);
+    expect(registry.find('u-sklep-gsm-pl')?.userAdded).toBe(false);
+    expect(registry.find('u-inny-pl')?.userAdded).toBe(true);
+    expect(registry.recipe('u-sklep-gsm-pl')).toEqual(supported);
+  });
+  it('tells the source of each store', () => {
+    const { registry } = make([other]);
+    expect(registry.source('gsmok')).toBe('built-in');
+    expect(registry.source('u-sklep-gsm-pl')).toBe('supported');
+    expect(registry.source('u-inny-pl')).toBe('user');
+    expect(registry.source('nope')).toBeUndefined();
+    expect(make([mine]).registry.source('u-sklep-gsm-pl')).toBe('user-over-supported');
+  });
+  it('lets a built-in store win over a supported one with the same id', () => {
+    const registry = createStoreRegistry({ builtIn: [fakeAdapter('u-sklep-gsm-pl', 'https://www.sklep-gsm.pl/')], supported: [supported], load: () => [], save: vi.fn() });
+    expect(registry.all().map((a) => a.id)).toEqual(['u-sklep-gsm-pl']);
+    expect(registry.source('u-sklep-gsm-pl')).toBe('built-in');
+    expect(registry.recipe('u-sklep-gsm-pl')).toBeUndefined();
+  });
+  it('knows the host of a supported store', () => {
+    expect(make().registry.hasHost('https://sklep-gsm.pl/x')).toBe(true);
+  });
+  it('upsert on a supported id saves a user recipe that replaces it', () => {
+    const { registry, save } = make();
+    const cb = vi.fn();
+    registry.onChange(cb);
+    expect(registry.upsert(mine)).toBe(true);
+    expect(save).toHaveBeenCalledWith([mine]);
+    expect(registry.source('u-sklep-gsm-pl')).toBe('user-over-supported');
+    expect(cb).toHaveBeenCalledWith('u-sklep-gsm-pl');
+  });
+  it('remove on a replaced store brings the supported version back', () => {
+    const { registry, save } = make([mine]);
+    registry.remove('u-sklep-gsm-pl');
+    expect(save).toHaveBeenCalledWith([]);
+    expect(registry.source('u-sklep-gsm-pl')).toBe('supported');
+    expect(registry.recipe('u-sklep-gsm-pl')).toEqual(supported);
+    expect(registry.find('u-sklep-gsm-pl')?.userAdded).toBe(false);
+  });
+  it('remove on a purely supported store does nothing: no save, no change event', () => {
+    const { registry, save } = make();
+    const cb = vi.fn();
+    registry.onChange(cb);
+    registry.remove('u-sklep-gsm-pl');
+    expect(save).not.toHaveBeenCalled();
+    expect(cb).not.toHaveBeenCalled();
+    expect(registry.source('u-sklep-gsm-pl')).toBe('supported');
   });
 });

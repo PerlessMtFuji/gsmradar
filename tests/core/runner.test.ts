@@ -388,3 +388,19 @@ describe('statusLabel', () => {
     expect(statusLabel(status)).toBe(label);
   });
 });
+
+describe('statusLabel for a supported store', () => {
+  it('says the store changed its page instead of "naucz od nowa"', () => {
+    expect(statusLabel({ kind: 'ok', count: 4, guest: false, priceDoubt: true }, { supported: true })).toBe(
+      '✓ 4 · odczyt niepewny — hurtownia zmieniła stronę',
+    );
+    expect(statusLabel({ kind: 'ok', count: 4, guest: false, priceDoubt: true, sent: 'x' }, { supported: true })).toBe(
+      '✓ 4 · odczyt niepewny — hurtownia zmieniła stronę · szukano: „x”',
+    );
+  });
+  it('leaves other statuses alone', () => {
+    expect(statusLabel({ kind: 'ok', count: 4, guest: false }, { supported: true })).toBe('✓ 4');
+    expect(statusLabel({ kind: 'queued' }, { supported: true })).toBe('w kolejce');
+    expect(statusLabel({ kind: 'ok', count: 4, guest: false, priceDoubt: true }, { supported: false })).toBe('✓ 4 · odczyt cen niepewny — naucz od nowa');
+  });
+});

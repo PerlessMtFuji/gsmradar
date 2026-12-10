@@ -162,7 +162,8 @@ export async function runStoreSearch(
 
 const sentSuffix = (sent: string | undefined): string => (sent === undefined ? '' : ` · szukano: „${sent}”`);
 
-export function statusLabel(s: StoreStatus): string {
+export function statusLabel(s: StoreStatus, o: { supported?: boolean } = {}): string {
+  const doubt = o.supported ? ' · odczyt niepewny — hurtownia zmieniła stronę' : ' · odczyt cen niepewny — naucz od nowa';
   switch (s.kind) {
     case 'queued':
       return 'w kolejce';
@@ -172,7 +173,7 @@ export function statusLabel(s: StoreStatus): string {
       return (
         `✓ ${s.count}${s.guest ? ' · ceny bez logowania' : ''}` +
         (s.login === 'unchecked' ? ' · logowanie niesprawdzane' : '') +
-        (s.priceDoubt ? ' · odczyt cen niepewny — naucz od nowa' : '') +
+        (s.priceDoubt ? doubt : '') +
         sentSuffix(s.sent)
       );
     case 'empty':

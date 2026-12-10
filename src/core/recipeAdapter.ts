@@ -63,7 +63,8 @@ export function readCards(doc: Document, pageUrl: string, r: CardReader): CardRu
 }
 
 /** Turns a taught store into the adapter the search engine runs. */
-export function adapterFromRecipe(r: StoreRecipe): StoreAdapter {
+/** `userAdded: false` marks a store shipped with the program (default: taught by the user). */
+export function adapterFromRecipe(r: StoreRecipe, o: { userAdded?: boolean } = {}): StoreAdapter {
   const { search, login } = r;
   return {
     id: r.id,
@@ -80,7 +81,7 @@ export function adapterFromRecipe(r: StoreRecipe): StoreAdapter {
     },
     ...(login.mode === 'detected' ? { loggedInWaitMs: 2000 } : { loginCheck: login.mode }),
     ...('unsure' in r.empty ? { emptyUnsureAfterMs: EMPTY_UNSURE_AFTER_MS } : {}),
-    userAdded: true,
+    userAdded: o.userAdded ?? true,
     expectedPriceRate: r.priceRate,
     ...(r.shipping ? { shipping: r.shipping } : {}),
     ...(r.queryLang ? { queryLang: r.queryLang } : {}),

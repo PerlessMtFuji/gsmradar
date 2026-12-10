@@ -124,7 +124,7 @@ export function renderResults(
 
 export function renderStatusBar(
   container: HTMLElement,
-  stores: { id: string; name: string; userAdded?: boolean }[],
+  stores: { id: string; name: string; userAdded?: boolean; supported?: boolean }[],
   statuses: Map<string, StoreStatus>,
 ): void {
   container.replaceChildren(
@@ -136,7 +136,7 @@ export function renderStatusBar(
       chip.dataset['status'] = status?.kind ?? 'idle';
       chip.append(el('span', 'store-name', store.name));
       if (store.userAdded) chip.append(' ', ownStoreMarker());
-      if (status) chip.append(' ', el('span', 'store-status', statusLabel(status)));
+      if (status) chip.append(' ', el('span', 'store-status', statusLabel(status, { supported: store.supported === true })));
       return chip;
     }),
   );

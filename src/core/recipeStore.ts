@@ -168,15 +168,26 @@ export function sanitizeRecipes(raw: unknown, isSelector: (s: string) => boolean
   return out;
 }
 
+/** Like `sanitizeRecipes`, for the recipes shipped with the program: they also need a known VAT mode and no login. */
+export function sanitizeSupported(raw: unknown[], isSelector: (s: string) => boolean): StoreRecipe[] {
+  return sanitizeRecipes(raw, isSelector).filter((r) => r.vatMode !== 'nieznane' && r.login.mode === 'none');
+}
+
+/** Where a store comes from; `user-over-supported` is a supported store the user taught again. */
+export type StoreSource = 'built-in' | 'supported' | 'user' | 'user-over-supported';
+
 export interface StoreRegistry {
-  /** Built-in stores, then the user's own. */
+  /** Built-in stores, then the supported ones the user has not replaced, then the user's own. */
   all(): StoreAdapter[];
   find(id: string): StoreAdapter | undefined;
+  /** The user's recipe, or else the supported one. */
   recipe(id: string): StoreRecipe | undefined;
-  /** Whether a store with this address (ignoring `www.`) is already known, built-in ones included. */
+  source(id: string): StoreSource | undefined;
+  /** Whether a store with this address (ignoring `www.`) is already known, built-in and supported ones included. */
   hasHost(url: string): boolean;
   /** Adds or replaces a store; false (nothing saved) for a recipe the next start would skip when loading. */
   upsert(r: StoreRecipe): boolean;
+  /** Removes the user's recipe (a replaced supported store comes back); nothing for a store that is not the user's. */
   remove(id: string): void;
   /** Called with the id of the store that was added, replaced or removed. */
   onChange(cb: (id: string) => void): void;
@@ -184,6 +195,8 @@ export interface StoreRegistry {
 
 export function createStoreRegistry(deps: {
   builtIn: StoreAdapter[];
+  /** Validated with `sanitizeSupported`; a built-in store with the same id wins. */
+  supported?: StoreRecipe[];
   load: () => StoreRecipe[];
   save: (r: StoreRecipe[]) => void;
   /** As for `sanitizeRecipes` when loading; without it only selectors go unchecked. */
@@ -197,7 +210,15 @@ export function createStoreRegistry(deps: {
     deps.save(recipes);
     for (const cb of listeners) cb(id);
   };
-  const all = (): StoreAdapter[] => [...deps.builtIn, ...recipes.map(adapterFromRecipe)];
+  const builtInIds = new Set(deps.builtIn.map((a) => a.id));
+  const supported = (deps.supported ?? []).filter((r, i, list) => !builtInIds.has(r.id) && list.findIndex((o) => o.id === r.id) === i);
+  const supportedRecipe = (id: string): StoreRecipe | undefined => supported.find((r) => r.id === id);
+  const userRecipe = (id: string): StoreRecipe | undefined => (builtInIds.has(id) ? undefined : recipes.find((r) => r.id === id));
+  const all = (): StoreAdapter[] => [
+    ...deps.builtIn,
+    ...supported.filter((r) => !recipes.some((o) => o.id === r.id)).map((r) => adapterFromRecipe(r, { userAdded: false })),
+    ...recipes.map((r) => adapterFromRecipe(r)),
+  ];
   const host = (url: string): string | null => {
     try {
       return bareHost(new URL(url).hostname);
@@ -209,7 +230,12 @@ export function createStoreRegistry(deps: {
   return {
     all,
     find: (id) => all().find((a) => a.id === id),
-    recipe: (id) => recipes.find((r) => r.id === id),
+    recipe: (id) => userRecipe(id) ?? supportedRecipe(id),
+    source: (id) => {
+      if (builtInIds.has(id)) return 'built-in';
+      if (userRecipe(id)) return supportedRecipe(id) ? 'user-over-supported' : 'user';
+      return supportedRecipe(id) ? 'supported' : undefined;
+    },
     hasHost: (url) => {
       const h = host(url);
       return h !== null && all().some((a) => host(a.homeUrl) === h);
@@ -221,7 +247,10 @@ export function createStoreRegistry(deps: {
       commit(recipes.some((o) => o.id === r.id) ? recipes.map((o) => (o.id === r.id ? r : o)) : [...recipes, r], r.id);
       return true;
     },
-    remove: (id) => commit(recipes.filter((r) => r.id !== id), id),
+    remove: (id) => {
+      if (!userRecipe(id)) return;
+      commit(recipes.filter((r) => r.id !== id), id);
+    },
     onChange: (cb) => {
       listeners.push(cb);
     },

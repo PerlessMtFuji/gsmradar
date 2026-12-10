@@ -2,11 +2,12 @@ import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron';
 import { join } from 'node:path';
 import { adapters } from '../adapters';
 import { isStoreUrl } from '../core/diagnostics';
-import { createStoreRegistry, type StoreRegistry } from '../core/recipeStore';
+import { createStoreRegistry, sanitizeSupported, type StoreRegistry } from '../core/recipeStore';
 import { readingInDoubt } from '../core/runner';
 import { createThumbRegistry, withThumbnails } from '../core/thumbnails';
 import { CHANNELS, type StoreInfo } from '../shared/api';
 import type { Settings, StoreStatus } from '../shared/types';
+import { supportedRaw } from '../stores/supported';
 import { runCapture } from './capture';
 import { createElectronDriver, parseHtml } from './electronDriver';
 import { removeStore } from './removeStore';
@@ -22,6 +23,8 @@ const storeInfos = (registry: StoreRegistry): StoreInfo[] =>
     id,
     name,
     userAdded: userAdded === true,
+    supported: registry.source(id) === 'supported',
+    overridesSupported: registry.source(id) === 'user-over-supported',
     currency: defaultCurrency,
     ...(shipping ? { shipping } : {}),
   }));
@@ -122,7 +125,7 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry): void {
     }
   });
 
-  // Only stores the user added can be taught again or removed; built-in ones are ignored.
+  // Only stores with a recipe (the user's or a supported one) can be taught again; built-in ones are ignored.
   const ownStoreId = (storeId: unknown): string | undefined =>
     typeof storeId === 'string' && registry.recipe(storeId) ? storeId : undefined;
 
@@ -135,13 +138,14 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry): void {
     removeStore(
       {
         nameOf: (id) => registry.recipe(id)?.name,
-        confirm: async (name) => {
+        source: (id) => registry.source(id),
+        confirm: async (question, confirmLabel) => {
           const { response } = await dialog.showMessageBox(mainWindow, {
             type: 'question',
-            buttons: ['Usuń', 'Anuluj'],
+            buttons: [confirmLabel, 'Anuluj'],
             defaultId: 1,
             cancelId: 1,
-            message: `Usunąć hurtownię ${name}? Zostaniesz z niej wylogowany w programie.`,
+            message: question,
           });
           return response === 0;
         },
@@ -202,7 +206,7 @@ async function main(): Promise<void> {
   const registry =
     smokeAt !== -1
       ? createStoreRegistry({ builtIn: adapters, load: () => [], save: () => {} })
-      : createStoreRegistry({ builtIn: adapters, load: loadRecipes, save: saveRecipes, isSelector });
+      : createStoreRegistry({ builtIn: adapters, supported: sanitizeSupported(supportedRaw, isSelector), load: loadRecipes, save: saveRecipes, isSelector });
 
   // Development only: our pages come from the dev server through this session's disk cache. A damaged entry
   // there (left by an unclean exit) fails one script silently and leaves the page blank, so start without it.

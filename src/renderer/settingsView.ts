@@ -35,9 +35,15 @@ function button(className: string, text: string, storeId?: string): HTMLButtonEl
   return node;
 }
 
-/** One store's entry: its checkbox, and for a store the user added the marker plus re-teach and remove. */
+/** One store's entry: its checkbox; a store with a recipe also re-teach, and a store the user added the marker and remove. */
 function storeEntry(store: StoreInfo, checked: boolean): HTMLElement {
   const label = labelled(input('checkbox', { name: 'store', value: store.id, checked }), store.name);
+  if (store.supported) {
+    const entry = document.createElement('span');
+    entry.className = 'store-entry';
+    entry.append(label, button('reteach-store', 'Naucz od nowa', store.id));
+    return entry;
+  }
   if (!store.userAdded) return label;
   const marker = document.createElement('span');
   marker.className = 'own-store';

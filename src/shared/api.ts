@@ -7,6 +7,10 @@ export interface StoreInfo {
   name: string;
   /** Added by the user through the store wizard, not built into the program. */
   userAdded: boolean;
+  /** Shipped with the program as a recipe, and not replaced by the user. */
+  supported: boolean;
+  /** Taught again by the user in place of a supported recipe; "Usuń" brings the supported one back. */
+  overridesSupported: boolean;
   currency: Currency;
   /** What the program knows about the store's shipping, as shipped with it or taught; absent when nothing is known. */
   shipping?: ShippingInfo;

@@ -240,6 +240,11 @@ describe('adapterFromRecipe', () => {
     expect(a.expectedPriceRate).toBe(0.9);
   });
 
+  it('is not user-added when built for a supported store', () => {
+    expect(adapterFromRecipe(recipe, { userAdded: false }).userAdded).toBe(false);
+    expect(adapterFromRecipe(recipe, { userAdded: true }).userAdded).toBe(true);
+  });
+
   it('carries shipping and queryLang over to the adapter, and adds neither when absent', () => {
     const shipping = {
       currency: 'PLN' as const,

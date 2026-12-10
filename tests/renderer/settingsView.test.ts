@@ -6,10 +6,10 @@ import type { ShippingInfo } from '../../src/shared/shipping';
 import { DEFAULT_SETTINGS, type Settings } from '../../src/shared/types';
 
 const stores: StoreInfo[] = [
-  { id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN' },
-  { id: 'marcell', name: 'Mar-Cell', userAdded: false, currency: 'PLN' },
+  { id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN', supported: false, overridesSupported: false },
+  { id: 'marcell', name: 'Mar-Cell', userAdded: false, currency: 'PLN', supported: false, overridesSupported: false },
 ];
-const withOwn: StoreInfo[] = [...stores, { id: 'u-nowa-pl', name: '<b>Nowa</b>', userAdded: true, currency: 'PLN' }];
+const withOwn: StoreInfo[] = [...stores, { id: 'u-nowa-pl', name: '<b>Nowa</b>', userAdded: true, currency: 'PLN', supported: false, overridesSupported: false }];
 const settings: Settings = { ...DEFAULT_SETTINGS, disabledStores: ['marcell'], timeoutMs: 20000, compareVat: 'brutto' };
 
 function panel(): HTMLElement {
@@ -34,6 +34,30 @@ describe('renderSettings', () => {
   });
   it('offers to edit synonyms', () => {
     expect(panel().querySelector('button.edit-lexicon')?.textContent).toBe('Edytuj synonimy');
+  });
+});
+
+describe('renderSettings with supported stores', () => {
+  const sup: StoreInfo = { id: 'u-hurt-pl', name: 'Hurt', userAdded: false, currency: 'PLN', supported: true, overridesSupported: false };
+  const replaced: StoreInfo = { ...sup, id: 'u-inna-pl', name: 'Inna', userAdded: true, supported: false, overridesSupported: true };
+  function supPanel(): HTMLElement {
+    const el = document.createElement('section');
+    renderSettings(el, [...stores, sup, replaced], settings);
+    return el;
+  }
+  it('a supported store has re-teach but no remove button and no marker', () => {
+    const el = supPanel();
+    const entry = box(el, 'u-hurt-pl')!.closest('.store-entry')!;
+    expect(entry.querySelector('button.reteach-store')?.textContent).toBe('Naucz od nowa');
+    expect(entry.querySelector('button.remove-store')).toBeNull();
+    expect(entry.querySelector('.own-store')).toBeNull();
+    expect(box(el, 'u-hurt-pl')?.checked).toBe(true);
+  });
+  it('a supported store replaced by the user has the marker, re-teach and remove', () => {
+    const entry = box(supPanel(), 'u-inna-pl')!.closest('.store-entry')!;
+    expect(entry.querySelector('.own-store')?.textContent).toBe('własna');
+    expect(entry.querySelector('button.reteach-store')).not.toBeNull();
+    expect(entry.querySelector('button.remove-store')?.textContent).toBe('Usuń');
   });
 });
 
