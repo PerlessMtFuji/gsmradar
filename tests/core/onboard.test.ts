@@ -15,6 +15,7 @@ import {
 import { adapterFromRecipe, readCards } from '../../src/core/recipeAdapter';
 import { sanitizeShipping } from '../../src/shared/shipping';
 import { sanitizeSupported } from '../../src/core/recipeStore';
+import { NONSENSE_QUERY as NONSENSE } from '../../src/core/teachChecks';
 
 const TODAY = '2026-12-10';
 const FX = 'tests/fixtures';
@@ -327,6 +328,41 @@ describe('buildOnboardResult', () => {
     const two = marcellPage(keepCards(2));
     const r = run(pagesOf({ pl: [LCD, BATTERIES], en: [two, two] }));
     expect(r.queryLang).toBe('pl');
+  });
+
+  it('takes a language whose phrases find the products asked for among others the search brings (techpolis.pl)', () => {
+    // The store lists every display of every iPhone, alphabetically, for "wyświetlacz iphone 13" (1 of the first 8
+    // is an iPhone 13 one) and three Samsung batteries for "bateria samsung a52" (1 is the A52's).
+    const home = 'https://www.techpolis.pl/';
+    const template = 'https://www.techpolis.pl/szukaj.html/szukaj={query}/fraza=nie/opis=nie';
+    const at = (q: string): string => template.replace('{query}', encodeURIComponent(q));
+    const saved = (file: string, q: string): Document => parse(readFileSync(`${FX}/onboard/${file}`, 'utf8'), at(q));
+    const nothing = (q: string): Document => page('<p class="brak">Brak produktów</p>', at(q));
+    const docs: Record<string, Document> = {
+      'wyświetlacz iphone 13': saved('techpolis-wyswietlacz-iphone-13.html', 'wyświetlacz iphone 13'),
+      'bateria samsung a52': saved('techpolis-bateria-samsung-a52.html', 'bateria samsung a52'),
+      'lcd iphone 13': nothing('lcd iphone 13'),
+      'battery samsung a52': nothing('battery samsung a52'),
+    };
+    const pages = ONBOARD_QUERIES.map(({ query, lang }) => ({ query, lang, doc: docs[query]!, url: at(query) }));
+    const r = buildOnboardResult({ homeUrl: home, name: 'techpolis.pl', searchTemplate: template, pages, emptyPage: { doc: nothing(NONSENSE), url: at(NONSENSE) }, today: TODAY });
+    expect(r.cardsPerQuery).toEqual({ 'wyświetlacz iphone 13': 8, 'bateria samsung a52': 3, 'lcd iphone 13': 0, 'battery samsung a52': 0 });
+    expect(r.queryLang).toBe('pl');
+    expect(r.problems).toEqual([]);
+    expect(r.recipe?.queryLang).toBe('pl');
+  });
+
+  it('does not take a language whose phrases bring the same list (a page that does not search)', () => {
+    // A bestseller list shown for any words, with one display and one battery that happen to match.
+    const bestsellers = marcellPage((doc) => {
+      doc.querySelectorAll('#js-product-list article.product-miniature .product-title a').forEach((a, i) => {
+        a.textContent = i === 0 ? 'LCD IPHONE 13 BLACK' : i === 1 ? 'BATERIA SAMSUNG GALAXY A52' : `ETUI SILIKONOWE CLEAR ${i + 1}`;
+      });
+    });
+    const r = run(pagesOf({ pl: [bestsellers, bestsellers], en: [bestsellers, bestsellers] }));
+    expect(r.queryLang).toBeNull();
+    expect(r.problems).toContain('no-cards');
+    expect(r.recipe).toBeNull();
   });
 
   it('is too-few when no page but the first reads three cards', () => {

@@ -161,15 +161,26 @@ function sameHost(homeUrl: string, url: string): boolean {
 }
 
 /**
- * A language works when each of its phrases (at least two) reads a card, half of them named as asked, and one
- * of them reads ≥ 3: a small catalogue may have only two products for a phrase (parts-store.pl).
+ * A language works when each of its phrases (at least two) finds a product named as asked, one of them reads
+ * ≥ 3 cards (a small catalogue may have only two products for a phrase: parts-store.pl), and no two of them
+ * bring the same list. What else a search brings next to the products asked for (techpolis.pl lists every
+ * iPhone's display, alphabetically) does not tell whether it understood the words: the program's own word
+ * filter hides those. A list that stays the same whatever is asked (bestsellers) is not a search.
  */
 function languageWorks(pages: { page: OnboardPage; run: CardRun }[]): boolean {
+  const lists = pages.map(({ run }) => run.products.map((p) => `${p.url}\n${p.title}`).join('\n'));
   return (
     pages.length >= 2 &&
     pages.some(({ run }) => run.products.length >= MIN_CARDS) &&
-    pages.every(({ page, run }) => run.products.length >= 1 && namedAsAsked(page, run))
+    pages.every(({ page, run }) => findsAsked(page, run)) &&
+    new Set(lists).size === lists.length
   );
+}
+
+/** At least one card named as the query asks (part words in either language). */
+function findsAsked(page: OnboardPage, run: CardRun): boolean {
+  const matches = createMatcher(page.query, NO_LEXICON);
+  return run.products.some((p) => matches(p.title));
 }
 
 /** At least half of the cards named as the query asks (part words in either language). */
