@@ -298,7 +298,9 @@ function linesOf(doc: Document): string[] {
   let out = '';
   const walk = (el: Element): void => {
     for (const node of Array.from(el.childNodes)) {
-      if (node.nodeType === 3) out += node.nodeValue ?? '';
+      // A line break in the source is not one on the page: only blocks start lines (a cell per source line
+      // must still give one line per table row).
+      if (node.nodeType === 3) out += (node.nodeValue ?? '').replace(/\s+/g, ' ');
       else if (node.nodeType === 1) {
         const child = node as Element;
         if (SKIPPED.has(child.tagName.toUpperCase()) || child.hasAttribute('hidden')) continue;

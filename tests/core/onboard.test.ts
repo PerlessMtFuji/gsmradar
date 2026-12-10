@@ -362,6 +362,20 @@ describe('proposeShipping', () => {
     expect(sanitizeShipping(p, STORE)).not.toBeNull();
   });
 
+  it('reads a table row as one line when the source puts each cell on its own line (4repair.pl)', () => {
+    expect(proposeShipping([delivery('cells-on-lines')], TODAY)).toEqual({
+      currency: 'PLN',
+      vat: 'brutto',
+      freeFrom: 99,
+      methods: [
+        { label: 'Paczkomaty InPost 1-2 dni robocze', cost: 12 },
+        { label: 'Kurier InPost 1-2 dni robocze', cost: 15 },
+      ],
+      checkedAt: TODAY,
+      sourceUrl: `${STORE}dostawa`,
+    });
+  });
+
   it('reads a list and a reversed "free from" sentence, netto when the page says so', () => {
     expect(proposeShipping([delivery('list')], TODAY)).toEqual({
       currency: 'PLN',
