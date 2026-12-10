@@ -10,6 +10,7 @@ import {
   buildOnboardResult,
   deliveryLinkOf,
   detectPlatform,
+  fallbackQueries,
   ONBOARD_QUERIES,
   type OnboardHint,
   type OnboardPage,
@@ -165,6 +166,11 @@ function reportStore(o: StoreOutcome): void {
   if (r) {
     lines.push('- Karty na frazę:');
     for (const [q, n] of Object.entries(r.cardsPerQuery)) lines.push(`  - „${q}”: ${n}`);
+    lines.push(
+      r.fallbacks.length > 0
+        ? `- Fraza zapasowa: ${r.fallbacks.map((f) => `„${f.query}” zamiast „${f.replaced}”`).join('; ')}`
+        : '- Fraza zapasowa: nie',
+    );
     lines.push(`- Język fraz (queryLang): ${r.queryLang ?? 'brak'}`);
     lines.push(r.outOfStock ? `- Niedostępne oznaczone plakietką: ${r.outOfStock.marked} z ${r.outOfStock.total}` : '- brak plakietki niedostępności');
     lines.push('- Pierwsze produkty (tytuł | cena | dostępność):');
@@ -236,6 +242,11 @@ async function onboardStore(arg: string, hints: Record<string, OnboardHint>): Pr
     for (const [i, q] of ONBOARD_QUERIES.entries()) {
       const page = await visitor.load(searchUrl(out.template, q.query), `query-${i + 1}-${q.lang}`);
       pages.push({ query: q.query, lang: q.lang, doc: page.doc, url: page.url });
+    }
+    // The core decides which fallback phrases the pages read so far call for (at most one per language).
+    for (const q of fallbackQueries({ homeUrl, pages, ...(hint?.vat ? { hint: { vat: hint.vat } } : {}) })) {
+      const page = await visitor.load(searchUrl(out.template, q.query), `query-fallback-${q.lang}`);
+      pages.push({ query: q.query, lang: q.lang, doc: page.doc, url: page.url, fallback: true });
     }
     const empty = await visitor.load(searchUrl(out.template, NONSENSE_QUERY), 'empty');
 

@@ -6,6 +6,8 @@ import {
   buildOnboardResult,
   deliveryLinkOf,
   detectPlatform,
+  fallbackQueries,
+  ONBOARD_FALLBACKS,
   ONBOARD_QUERIES,
   type OnboardPage,
   parseHints,
@@ -446,6 +448,118 @@ describe('buildOnboardResult', () => {
     const r = run(pagesOf({ pl: [LCD, BATTERIES], en: [LCD, BATTERIES] }), { doc: LCD, url: resultUrl('qzxv7jwk3') });
     expect(r.problems).toEqual(['no-empty-sign']);
     expect(r.recipe?.empty).toEqual({ unsure: true });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fallback phrases
+
+/** The store answering "bateria iphone 11": the saved page with every product renamed. */
+const asIphoneBatteries = (doc: Document): void => {
+  doc.querySelectorAll('#js-product-list article.product-miniature .product-title a').forEach((a, i) => {
+    a.textContent = `BATERIA APPLE IPHONE 11 3110MAH ${i + 1}`;
+  });
+};
+
+describe('ONBOARD_FALLBACKS', () => {
+  it('has one battery phrase per language', () => {
+    expect(ONBOARD_FALLBACKS).toEqual([
+      { query: 'bateria iphone 11', lang: 'pl' },
+      { query: 'battery iphone 11', lang: 'en' },
+    ]);
+  });
+});
+
+describe('fallbackQueries', () => {
+  const cases = marcellPage(asCases);
+  const fallbacks = (pages: OnboardPage[]) => fallbackQueries({ homeUrl: HOME, pages });
+
+  it('asks for no fallback when both phrases of each language find what they ask', () => {
+    expect(fallbacks(pagesOf({ pl: [LCD, BATTERIES], en: [LCD, BATTERIES] }))).toEqual([]);
+  });
+
+  it('asks for a language’s fallback when its first phrase reads three cards and its second finds nothing asked', () => {
+    expect(fallbacks(pagesOf({ pl: [LCD, cases], en: [LCD, BATTERIES] }))).toEqual([{ query: 'bateria iphone 11', lang: 'pl' }]);
+    expect(fallbacks(pagesOf({ pl: [LCD, MARCELL_EMPTY.doc], en: [LCD, MARCELL_EMPTY.doc] }))).toEqual([...ONBOARD_FALLBACKS]);
+  });
+
+  it('asks for no fallback of a language whose first phrase reads fewer than three cards', () => {
+    const two = marcellPage(keepCards(2));
+    expect(fallbacks(pagesOf({ pl: [LCD, cases], en: [two, cases] }))).toEqual([{ query: 'bateria iphone 11', lang: 'pl' }]);
+  });
+
+  it('asks for nothing after a bot check or a page on another host', () => {
+    const challenge = page('<form id="challenge-form" action="/cdn-cgi"></form>', resultUrl('x'));
+    expect(fallbacks(pagesOf({ pl: [LCD, cases], en: [challenge, cases] }))).toEqual([]);
+    const pages = pagesOf({ pl: [LCD, cases], en: [LCD, cases] });
+    pages[2] = { ...pages[2]!, url: 'https://inna.pl/?q=lcd' };
+    expect(fallbacks(pages)).toEqual([]);
+  });
+
+  it('asks for nothing when no page has cards', () => {
+    const empty = MARCELL_EMPTY.doc;
+    expect(fallbacks(pagesOf({ pl: [empty, empty], en: [empty, empty] }))).toEqual([]);
+  });
+
+  it('asks for no fallback of a language whose first phrase finds nothing asked (the language fails anyway)', () => {
+    expect(fallbacks(pagesOf({ pl: [cases, cases], en: [LCD, cases] }))).toEqual([{ query: 'battery iphone 11', lang: 'en' }]);
+  });
+});
+
+describe('buildOnboardResult with a fallback phrase', () => {
+  const cases = marcellPage(asCases);
+  const IPHONE_BATTERIES = marcellPage(asIphoneBatteries);
+  const fallbackPage = (doc: Document, lang: 'pl' | 'en' = 'pl'): OnboardPage => {
+    const { query } = ONBOARD_FALLBACKS.find((f) => f.lang === lang)!;
+    return { query, lang, doc, url: resultUrl(query), fallback: true };
+  };
+
+  it('takes the language when the fallback phrase finds what it asks in place of the second phrase', () => {
+    const r = run([...pagesOf({ pl: [LCD, cases], en: [cases, cases] }), fallbackPage(IPHONE_BATTERIES)]);
+    expect(r.problems).toEqual([]);
+    expect(r.queryLang).toBe('pl');
+    expect(r.recipe?.queryLang).toBe('pl');
+    expect(r.fallbacks).toEqual([{ query: 'bateria iphone 11', replaced: 'bateria samsung a52' }]);
+    expect(r.cardsPerQuery).toEqual({
+      'wyświetlacz iphone 13': 27,
+      'bateria samsung a52': 27,
+      'lcd iphone 13': 27,
+      'battery samsung a52': 27,
+      'bateria iphone 11': 27,
+    });
+  });
+
+  it('takes the fallback page, not the replaced one, as the language’s second reading', () => {
+    // The replaced page has two cards; the fallback page reads three: the language and both readings hold.
+    const twoCases = marcellPage((doc) => {
+      asCases(doc);
+      keepCards(2)(doc);
+    });
+    const r = run([...pagesOf({ pl: [LCD, twoCases], en: [MARCELL_EMPTY.doc, MARCELL_EMPTY.doc] }), fallbackPage(IPHONE_BATTERIES)]);
+    expect(r.problems).toEqual([]);
+    expect(r.queryLang).toBe('pl');
+  });
+
+  it('does not take the language when the fallback phrase finds nothing asked either', () => {
+    const r = run([...pagesOf({ pl: [LCD, cases], en: [cases, cases] }), fallbackPage(cases)]);
+    expect(r.queryLang).toBeNull();
+    expect(r.problems).toContain('no-cards');
+    expect(r.recipe).toBeNull();
+  });
+
+  it('does not take the language when the fallback page brings the first phrase’s list', () => {
+    const bestsellers = marcellPage((doc) => {
+      doc.querySelectorAll('#js-product-list article.product-miniature .product-title a').forEach((a, i) => {
+        a.textContent = i === 0 ? 'LCD IPHONE 13 BLACK' : i === 1 ? 'BATERIA APPLE IPHONE 11' : `ETUI SILIKONOWE CLEAR ${i + 1}`;
+      });
+    });
+    const r = run([...pagesOf({ pl: [bestsellers, cases], en: [cases, cases] }), fallbackPage(bestsellers)]);
+    expect(r.queryLang).toBeNull();
+    expect(r.problems).toContain('no-cards');
+  });
+
+  it('says no fallback was used when none was loaded', () => {
+    expect(run(pagesOf({ pl: [LCD, BATTERIES], en: [LCD, BATTERIES] })).fallbacks).toEqual([]);
   });
 });
 

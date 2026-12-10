@@ -165,7 +165,18 @@ export const ONBOARD_QUERIES: readonly { query: string; lang: 'pl' | 'en' }[] = 
   { query: 'battery samsung a52', lang: 'en' },
 ];
 
-export interface OnboardPage { query: string; lang: 'pl' | 'en'; doc: Document; url: string }
+/**
+ * A language's second phrase when the store does not have the first one's product (Apple-only catalogues,
+ * no Samsung A52 battery): loaded only when `fallbackQueries` asks for it, it then takes that language's
+ * second phrase's place in every rule.
+ */
+export const ONBOARD_FALLBACKS: readonly { query: string; lang: 'pl' | 'en' }[] = [
+  { query: 'bateria iphone 11', lang: 'pl' },
+  { query: 'battery iphone 11', lang: 'en' },
+];
+
+/** `fallback`: the page of a language's fallback phrase (ONBOARD_FALLBACKS). */
+export interface OnboardPage { query: string; lang: 'pl' | 'en'; doc: Document; url: string; fallback?: boolean }
 export type OnboardProblem =
   | 'other-host' | 'challenge' | 'no-search' | 'no-cards' | 'runs-differ'
   | 'too-few' | 'not-cards' | 'few-prices' | 'vat-unknown' | 'vat-hint-conflict' | 'no-empty-sign';
@@ -179,6 +190,8 @@ export interface OnboardResult {
   /** The first three products of the page the recipe was made on. */
   sample: { title: string; price: string; availability: string }[];
   cardsPerQuery: Record<string, number>;
+  /** The fallback phrases that took a second phrase's place (`replaced`). */
+  fallbacks: { query: string; replaced: string }[];
   /**
    * On the page the recipe was made on: cards marked unavailable by the out-of-stock badge, of all cards read
    * (the wizard's "N z M", for a human to compare with the page); null without such a badge.
@@ -272,14 +285,63 @@ function ownReadingFinds(page: OnboardPage, homeUrl: string): boolean {
   return resultsAsAsked(page, readTrial(d, page, homeUrl, 'PLN', d.priceVat ?? 'nieznane'));
 }
 
+/**
+ * The reading every page is read with: the guesser's best draft on the first page (of the fixed phrases, not
+ * a fallback) where it finds cards, its VAT mode from the price label, else from the hint; null without cards.
+ */
+function firstReading(pages: OnboardPage[], homeUrl: string, hint: { vat?: 'netto' | 'brutto' } | undefined) {
+  for (const page of pages.filter((p) => !p.fallback)) {
+    const guess = guessCards(page.doc, page.url, page.query, { preferVat: 'brutto' })[0];
+    if (!guess) continue;
+    const draft = draftFromGuess(guess);
+    // The label next to the price wins; the hint's mode serves only prices that carry none.
+    const vatMode = draft.priceVat ?? hint?.vat ?? null;
+    const read = (p: OnboardPage): CardRun => readTrial(draft, p, homeUrl, 'PLN', vatMode ?? 'nieznane');
+    return { start: page, draft, vatMode, read };
+  }
+  return null;
+}
+
+/** The fixed phrases' second pages that a language's fallback page replaces. */
+function replacedPages(pages: OnboardPage[]): Map<OnboardPage, OnboardPage> {
+  const replaced = new Map<OnboardPage, OnboardPage>();
+  for (const fallback of pages.filter((p) => p.fallback)) {
+    const second = pages.filter((p) => !p.fallback && p.lang === fallback.lang)[1];
+    if (second) replaced.set(second, fallback);
+  }
+  return replaced;
+}
+
+/**
+ * The fallback phrases to load after the four fixed ones: a language's, when its first phrase reads ≥ 3 cards
+ * (one of them named as asked) and its second finds no product named as asked (its part of the language
+ * rule). None after a bot check or
+ * a page on another host (a final result), none when no page has cards.
+ */
+export function fallbackQueries(x: {
+  homeUrl: string; pages: OnboardPage[]; hint?: { vat?: 'netto' | 'brutto' };
+}): { query: string; lang: 'pl' | 'en' }[] {
+  if (x.pages.some((p) => !sameHost(x.homeUrl, p.url) || hasChallenge(p.doc))) return [];
+  const reading = firstReading(x.pages, x.homeUrl, x.hint);
+  if (!reading) return [];
+  return ONBOARD_FALLBACKS.filter(({ lang }) => {
+    const [p1, p2] = x.pages.filter((p) => !p.fallback && p.lang === lang);
+    if (p1 === undefined || p2 === undefined) return false;
+    const run1 = reading.read(p1);
+    // A first phrase that finds nothing asked fails the language whatever the fallback finds: no page for it.
+    return run1.products.length >= MIN_CARDS && findsAsked(p1, run1) && !findsAsked(p2, reading.read(p2));
+  }).map((f) => ({ ...f }));
+}
+
 export function buildOnboardResult(x: {
   homeUrl: string; name: string; searchTemplate: string;
+  /** The four fixed phrases' pages, then the fallback phrases' pages (`fallback: true`) that were loaded. */
   pages: OnboardPage[]; emptyPage: { doc: Document; url: string };
   today: string;
   /** The store's hint (onboarding/hints.json): its VAT mode is used only when the prices carry no label. */
   hint?: { vat?: 'netto' | 'brutto' };
 }): OnboardResult {
-  const stop = (problems: OnboardProblem[]): OnboardResult => ({ recipe: null, problems, queryLang: null, sample: [], cardsPerQuery: {}, outOfStock: null, vatFromHint: false });
+  const stop = (problems: OnboardProblem[]): OnboardResult => ({ recipe: null, problems, queryLang: null, sample: [], cardsPerQuery: {}, fallbacks: [], outOfStock: null, vatFromHint: false });
 
   const all = [...x.pages, x.emptyPage];
   const early: OnboardProblem[] = [];
@@ -289,28 +351,22 @@ export function buildOnboardResult(x: {
   if (!usableSearchTemplate(x.homeUrl, x.searchTemplate)) return stop(['no-search']);
 
   const problems = new Set<OnboardProblem>();
-  let first: { page: OnboardPage; draft: Draft } | null = null;
-  for (const page of x.pages) {
-    const guess = guessCards(page.doc, page.url, page.query, { preferVat: 'brutto' })[0];
-    if (guess) {
-      first = { page, draft: draftFromGuess(guess) };
-      break;
-    }
-  }
-  if (!first) {
-    return { recipe: null, problems: ['no-cards'], queryLang: null, sample: [], cardsPerQuery: Object.fromEntries(x.pages.map((p) => [p.query, 0])), outOfStock: null, vatFromHint: false };
+  const reading = firstReading(x.pages, x.homeUrl, x.hint);
+  if (!reading) {
+    return { recipe: null, problems: ['no-cards'], queryLang: null, sample: [], cardsPerQuery: Object.fromEntries(x.pages.map((p) => [p.query, 0])), fallbacks: [], outOfStock: null, vatFromHint: false };
   }
 
-  const start = first.page;
-  const { draft } = first;
-  // The label next to the price wins; the hint's mode serves only prices that carry none.
+  const { start, draft, vatMode, read } = reading;
   const hintVat = x.hint?.vat ?? null;
   const vatConflict = draft.priceVat !== null && hintVat !== null && hintVat !== draft.priceVat;
   const vatFromHint = draft.priceVat === null && hintVat !== null;
-  const vatMode = draft.priceVat ?? hintVat;
-  const read = (page: OnboardPage): CardRun => readTrial(draft, page, x.homeUrl, 'PLN', vatMode ?? 'nieznane');
   const runs = x.pages.map((page) => ({ page, run: read(page) }));
   const runOf = (page: OnboardPage): CardRun => runs.find((r) => r.page === page)!.run;
+  // A language's fallback page takes its second phrase's place in every rule below; the replaced page still
+  // counts where more pages make a check stricter (the "nothing found" sign).
+  const replaced = replacedPages(x.pages);
+  const ruled = runs.filter((r) => !replaced.has(r.page));
+  const ruledPages = ruled.map((r) => r.page);
 
   const run1 = runOf(start);
   const firstProblem = checkRun(run1, MIN_CARDS);
@@ -319,8 +375,8 @@ export function buildOnboardResult(x: {
   // where it does. A same-language page it reads fewer on stays a short list, unless that page's own best guess
   // reads products as asked there: then the draft misses them.
   const enough = (p: OnboardPage): boolean => runOf(p).products.length >= MIN_CARDS;
-  const sameLang = x.pages.find((p) => p !== start && p.lang === start.lang);
-  const second = sameLang && enough(sameLang) ? sameLang : x.pages.find((p) => p !== start && enough(p));
+  const sameLang = ruledPages.find((p) => p !== start && p.lang === start.lang);
+  const second = sameLang && enough(sameLang) ? sameLang : ruledPages.find((p) => p !== start && enough(p));
   const run2 = second ? runOf(second) : null;
   const secondProblem = run2 ? checkRun(run2, MIN_CARDS) : 'too-few';
   if (secondProblem) problems.add(secondProblem);
@@ -329,7 +385,7 @@ export function buildOnboardResult(x: {
   if (vatMode === null) problems.add('vat-unknown');
   if (vatConflict) problems.add('vat-hint-conflict');
 
-  const works = (lang: 'pl' | 'en'): boolean => languageWorks(runs.filter((r) => r.page.lang === lang));
+  const works = (lang: 'pl' | 'en'): boolean => languageWorks(ruled.filter((r) => r.page.lang === lang));
   const pl = works('pl');
   const en = works('en');
   const queryLang: QueryLang | null = pl && en ? 'both' : pl ? 'pl' : en ? 'en' : null;
@@ -374,6 +430,7 @@ export function buildOnboardResult(x: {
     outOfStock: outOfStockOf(run1, draft),
     vatFromHint,
     cardsPerQuery: Object.fromEntries(runs.map((r) => [r.page.query, r.run.products.length])),
+    fallbacks: [...replaced].map(([second, fallback]) => ({ query: fallback.query, replaced: second.query })),
   };
 }
 
