@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { marcell } from '../../src/adapters/marcell';
 import {
   buildOnboardResult,
+  deliveryLinkOf,
   detectPlatform,
   ONBOARD_QUERIES,
   type OnboardPage,
@@ -412,6 +413,34 @@ describe('buildOnboardResult', () => {
     const r = run(pagesOf({ pl: [LCD, BATTERIES], en: [LCD, BATTERIES] }), { doc: LCD, url: resultUrl('qzxv7jwk3') });
     expect(r.problems).toEqual(['no-empty-sign']);
     expect(r.recipe?.empty).toEqual({ unsure: true });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Delivery page
+
+describe('deliveryLinkOf', () => {
+  it.each([
+    // "Power Delivery" (USB-C charging) names a category and products, not the delivery terms.
+    ['gsm-club', 'https://gsm-club.pl/', 'https://gsm-club.pl/content/6-wysylka-i-zwroty'],
+    ['gsm-hurt', 'https://gsm-hurt.pl/', 'https://gsm-hurt.pl/content/1-dostawa'],
+    // A banner whose long text says "Natychmiastowa wysyłka!" leads to a category.
+    ['telesalon', 'https://telesalon.pl/', 'https://telesalon.pl/pol-delivery.html'],
+    ['a-parts', 'https://a-parts.shop/', 'https://a-parts.shop/dostawa'],
+    // "Adresy dostaw" is the customer's address book; the delivery-cost page also says so in its address.
+    ['ishoptor', 'https://ishoptor.pl/', 'https://ishoptor.pl/koszty-dostawy,p5.html'],
+    // "dostawcami" are (cookie) vendors.
+    ['m9parts', 'https://m9parts.pl/', 'https://m9parts.pl/dostawy/'],
+    // Anchors on the home page itself are not a delivery page.
+    ['parts4phones', 'https://parts4phones.eu/', 'https://parts4phones.eu/index.php?id_cms=1&controller=cms'],
+  ])('picks the delivery terms of %s', (name, home, expected) => {
+    const doc = parse(readFileSync(`${FX}/onboard/delivery-links-${name}.html`, 'utf8'), home);
+    expect(deliveryLinkOf(doc, home)).toBe(expected);
+  });
+
+  it('takes no link to another host nor a plain http one', () => {
+    const doc = page('<a href="https://inna.pl/dostawa">Dostawa</a><a href="http://x.pl/wysylka">Wysyłka</a>', 'https://x.pl/');
+    expect(deliveryLinkOf(doc, 'https://x.pl/')).toBeNull();
   });
 });
 

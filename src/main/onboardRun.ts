@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { CHALLENGE_SELECTORS } from '../core/adapter';
 import {
   buildOnboardResult,
+  deliveryLinkOf,
   detectPlatform,
   ONBOARD_QUERIES,
   type OnboardPage,
@@ -30,7 +31,6 @@ import { isSelector } from './settings';
 const PAGE_LIMIT_MS = 20000;
 const SETTLE_MS = 2000;
 const PAUSE_MS = 2000;
-const DELIVERY_LINK = /dostaw|wysy[łl]k|shipping|delivery/i;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const root = (): string => app.getAppPath();
@@ -88,16 +88,6 @@ function sameStoreHost(host: string, url: string): boolean {
   } catch {
     return false;
   }
-}
-
-/** The first link of the page whose text or address speaks of delivery, on the store's own host (https only). */
-function deliveryLink(doc: Document, host: string): string | null {
-  for (const a of Array.from(doc.querySelectorAll<HTMLAnchorElement>('a[href]'))) {
-    const href = a.href;
-    if (!href.startsWith('https://') || !sameStoreHost(host, href)) continue;
-    if (DELIVERY_LINK.test(a.textContent ?? '') || DELIVERY_LINK.test(href)) return href.replace(/#.*$/, '');
-  }
-  return null;
 }
 
 /** The page without scripts, styles and comments (the fixture of the "nothing found" page). */
@@ -237,7 +227,7 @@ async function onboardStore(arg: string): Promise<boolean> {
     }
     const empty = await visitor.load(searchUrl(out.template, NONSENSE_QUERY), 'empty');
 
-    out.deliveryUrl = deliveryLink(home.doc, host);
+    out.deliveryUrl = deliveryLinkOf(home.doc, homeUrl);
     const shippingPages = [home];
     if (out.deliveryUrl) shippingPages.push(await visitor.load(out.deliveryUrl, 'delivery'));
     out.shipping = shippingOf(shippingPages, homeUrl);
@@ -305,7 +295,7 @@ async function checkStore(file: string): Promise<boolean> {
     const rate = Math.min(...runs.map(priceRate));
     if (recipe.priceRate - rate > 0.2) diffs.push(`priceRate ${rate.toFixed(2)} wobec zapisanego ${recipe.priceRate.toFixed(2)}`);
     const home = await visitor.load(recipe.homeUrl, 'check-home');
-    const deliveryUrl = deliveryLink(home.doc, host);
+    const deliveryUrl = deliveryLinkOf(home.doc, recipe.homeUrl);
     const shippingPages = [home];
     if (deliveryUrl) shippingPages.push(await visitor.load(deliveryUrl, 'check-delivery'));
     const shipping = shippingOf(shippingPages, recipe.homeUrl);

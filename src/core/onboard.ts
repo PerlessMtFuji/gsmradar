@@ -329,6 +329,48 @@ export function buildOnboardResult(x: {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Delivery page
+
+/**
+ * A word for delivery: not "Power Delivery" (USB-C charging: gsm-club.pl's category and products) nor
+ * "dostawca" (a supplier: the cookie banner's vendors).
+ */
+const DELIVERY_WORD = /(?<!power[\s_-]?)(?:dostaw(?!c)|wysy[łl]k|shipping|delivery)/i;
+/** Longer link texts are banners or articles that mention delivery in passing (telesalon.pl's case banner). */
+const MAX_LINK_LABEL = 50;
+
+/**
+ * Odnośnik do strony dostawy: https, na hoście sklepu, nie sama strona główna. Takes the link both labelled
+ * and addressed as delivery, else one of the two, the first on the page among equals: ishoptor.pl's
+ * "Adresy dostaw" (the customer's address book) is only labelled so, its "Koszty dostawy" is both.
+ */
+export function deliveryLinkOf(doc: Document, homeUrl: string): string | null {
+  const home = new URL(homeUrl);
+  let best: { url: string; score: number } | null = null;
+  for (const a of Array.from(doc.querySelectorAll<HTMLAnchorElement>('a[href]'))) {
+    let url: URL;
+    try {
+      url = new URL(a.href);
+    } catch {
+      continue;
+    }
+    url.hash = '';
+    if (url.protocol !== 'https:' || !sameHost(homeUrl, url.href)) continue;
+    if (url.pathname === home.pathname && url.search === home.search) continue;
+    const label = (a.textContent ?? '').replace(/\s+/g, ' ').trim();
+    let path = url.pathname;
+    try {
+      path = decodeURIComponent(path);
+    } catch {
+      // an address that is not valid percent-encoding is read as it stands
+    }
+    const score = (label.length <= MAX_LINK_LABEL && DELIVERY_WORD.test(label) ? 1 : 0) + (DELIVERY_WORD.test(path) ? 1 : 0);
+    if (score > (best?.score ?? 0)) best = { url: url.href, score };
+  }
+  return best?.url ?? null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Shipping
 
 const SKIPPED = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'SVG']);
