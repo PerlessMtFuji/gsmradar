@@ -23,41 +23,47 @@ function read(card: Element, f: FieldRead): string {
   return clean(f.attr ? el?.getAttribute(f.attr) : el?.textContent);
 }
 
+/** Reads one card the way a recipe says; null for a card without a title or store URL. */
+export function readCard(card: Element, pageUrl: string, r: CardReader): Product | null {
+  const title = read(card, r.fields.title);
+  const href = read(card, r.fields.url);
+  if (!title || !href) return null;
+  let url: string;
+  try {
+    url = new URL(href, pageUrl).href;
+  } catch {
+    return null;
+  }
+  if (!isStoreUrl(r.homeUrl, url)) return null;
+
+  const availability = r.fields.availability;
+  const availabilityText = availability ? read(card, availability) : '';
+  // A badge only unavailable products carry: a card without the element is in stock.
+  const noBadge = availability?.whenAbsent === 'in-stock' && pick(card, availability.selector) === null;
+  const sku = r.fields.sku ? read(card, r.fields.sku) : '';
+  const image = r.fields.image;
+  const imageEl = image ? pick(card, image.selector) : null;
+  const imageUrl = !image ? undefined : image.from === 'img' ? imageFromImg(imageEl, pageUrl) : imageFromBackground(imageEl, pageUrl);
+
+  return {
+    storeId: r.id,
+    title,
+    price: parsePrice(read(card, r.fields.price), { currency: r.currency, vatMode: r.vatMode }),
+    availabilityText,
+    inStock: !availability ? null : noBadge ? true : stockFromText(availabilityText),
+    url,
+    ...(sku ? { sku } : {}),
+    ...(imageUrl ? { imageUrl } : {}),
+  };
+}
+
 /** Reads products out of a results page the way a recipe says. Pure; skips cards without a title and store URL. */
 export function readCards(doc: Document, pageUrl: string, r: CardReader): CardRun {
   const cards = [...doc.querySelectorAll(r.card)];
   const products: Product[] = [];
   for (const card of cards) {
-    const title = read(card, r.fields.title);
-    const href = read(card, r.fields.url);
-    if (!title || !href) continue;
-    let url: string;
-    try {
-      url = new URL(href, pageUrl).href;
-    } catch {
-      continue;
-    }
-    if (!isStoreUrl(r.homeUrl, url)) continue;
-
-    const availability = r.fields.availability;
-    const availabilityText = availability ? read(card, availability) : '';
-    // A badge only unavailable products carry: a card without the element is in stock.
-    const noBadge = availability?.whenAbsent === 'in-stock' && pick(card, availability.selector) === null;
-    const sku = r.fields.sku ? read(card, r.fields.sku) : '';
-    const image = r.fields.image;
-    const imageEl = image ? pick(card, image.selector) : null;
-    const imageUrl = !image ? undefined : image.from === 'img' ? imageFromImg(imageEl, pageUrl) : imageFromBackground(imageEl, pageUrl);
-
-    products.push({
-      storeId: r.id,
-      title,
-      price: parsePrice(read(card, r.fields.price), { currency: r.currency, vatMode: r.vatMode }),
-      availabilityText,
-      inStock: !availability ? null : noBadge ? true : stockFromText(availabilityText),
-      url,
-      ...(sku ? { sku } : {}),
-      ...(imageUrl ? { imageUrl } : {}),
-    });
+    const product = readCard(card, pageUrl, r);
+    if (product) products.push(product);
   }
   return { products, matched: cards.length };
 }

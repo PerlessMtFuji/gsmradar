@@ -7,6 +7,7 @@ import {
   deliveryLinkOf,
   detectPlatform,
   fallbackQueries,
+  fixtureCards,
   hintsFromFile,
   ONBOARD_FALLBACKS,
   ONBOARD_QUERIES,
@@ -720,6 +721,36 @@ describe('trimResultsPage', () => {
     expect(html.length).toBeLessThan(MARCELL_HTML.length / 5);
     // The page it was cut from stays whole.
     expect(LCD.querySelectorAll(card)).toHaveLength(27);
+  });
+});
+
+describe('fixtureCards', () => {
+  const reader = {
+    id: 'u-x.pl', homeUrl: 'https://x.pl/', currency: 'PLN' as const, vatMode: 'brutto' as const, card: 'li.p',
+    fields: {
+      title: { selector: 'a' }, url: { selector: 'a', attr: 'href' }, price: { selector: '.c' },
+      availability: { selector: '.brak', whenAbsent: 'in-stock' as const },
+    },
+  };
+  const li = (i: number, out = false) => `<li class="p"><a href="/p${i}">Część ${i}</a><span class="c">${i} zł</span>${out ? '<b class="brak">Brak</b>' : ''}</li>`;
+  const list = (outAt: number[], n = 8) => page(`<ul>${Array.from({ length: n }, (_, i) => li(i, outAt.includes(i))).join('')}</ul>`);
+
+  it('keeps the first n cards when one of them is unavailable, or when no card is', () => {
+    expect(fixtureCards(list([2]), 'https://x.pl/', reader, 5)).toEqual([0, 1, 2, 3, 4]);
+    expect(fixtureCards(list([]), 'https://x.pl/', reader, 5)).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it('swaps the last of the first n for the first unavailable card further down, so the fixture pins that reading', () => {
+    expect(fixtureCards(list([6, 7]), 'https://x.pl/', reader, 5)).toEqual([0, 1, 2, 3, 6]);
+  });
+
+  it('feeds trimResultsPage, which keeps exactly those cards in page order', () => {
+    const doc = list([6]);
+    const kept = parse(trimResultsPage(doc, 'li.p', fixtureCards(doc, 'https://x.pl/', reader, 5)), 'https://x.pl/');
+    const run = readCards(kept, 'https://x.pl/', reader);
+    expect(run.products.map((p) => [p.title, p.inStock])).toEqual([
+      ['Część 0', true], ['Część 1', true], ['Część 2', true], ['Część 3', true], ['Część 6', false],
+    ]);
   });
 });
 

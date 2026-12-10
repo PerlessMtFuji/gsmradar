@@ -11,6 +11,7 @@ import {
   deliveryLinkOf,
   detectPlatform,
   fallbackQueries,
+  fixtureCards,
   hintsFromFile,
   ONBOARD_QUERIES,
   type OnboardHint,
@@ -195,7 +196,7 @@ function writeJson(path: string, value: unknown): void {
 function writeStore(host: string, recipe: StoreRecipe, resultPage: OnboardPage, emptyDoc: Document): string {
   const [sane] = sanitizeSupported([recipe], isSelector);
   if (!sane) return 'nie — przepis nie przeszedł sanitizeSupported';
-  const trimmed = trimResultsPage(resultPage.doc, sane.card, 5);
+  const trimmed = trimResultsPage(resultPage.doc, sane.card, fixtureCards(resultPage.doc, resultPage.url, sane, 5));
   const products = readCards(parseHtml(trimmed, sane.homeUrl), sane.homeUrl, sane).products;
   if (products.length === 0) return 'nie — przepis nie czyta żadnego produktu z okrojonej strony wyników';
   const fixtures = join(root(), 'tests', 'fixtures', 'supported', host);

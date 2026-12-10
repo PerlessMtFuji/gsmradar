@@ -10,7 +10,7 @@ import type { QueryLang, ShippingInfo, ShippingMethod } from '../shared/shipping
 import { CHALLENGE_SELECTORS } from './adapter';
 import { isStoreUrl } from './diagnostics';
 import { guessCards } from './guess';
-import type { CardRun } from './recipeAdapter';
+import { type CardReader, type CardRun, readCard } from './recipeAdapter';
 import { recipeIdForHost } from './recipeStore';
 import { checkRun, findEmptySelector, NONSENSE_QUERY, priceRate, searchFromObservation } from './teachChecks';
 import { buildRecipe, CURRENCY_SIGN, type Draft, draftFromGuess, hostName, readingOf, readTrial } from './teachDraft';
@@ -678,10 +678,28 @@ export function proposeShipping(docs: { doc: Document; url: string }[], today: s
 // ---------------------------------------------------------------------------------------------------------------
 // Trimmed page
 
-/** Okrojona strona: pierwsze `n` kart z ich przodkami aż do <body>, bez <script>/<style>/komentarzy. */
-export function trimResultsPage(doc: Document, card: string, n: number): string {
+/**
+ * Which cards (indices among the elements matching `r.card`) a fixture keeps: the first `n`. When none of them
+ * reads as unavailable but a later card does, the first `n − 1` and that card, so the fixture pins the
+ * unavailable reading (a badge-only store's first cards are often all in stock).
+ */
+export function fixtureCards(doc: Document, pageUrl: string, r: CardReader, n: number): number[] {
+  const cards = Array.from(doc.querySelectorAll(r.card));
+  const first = Array.from({ length: Math.min(n, cards.length) }, (_, i) => i);
+  const unavailable = (i: number): boolean => readCard(cards[i]!, pageUrl, r)?.inStock === false;
+  if (first.some(unavailable)) return first;
+  const later = cards.findIndex((_, i) => i >= n && unavailable(i));
+  return later === -1 ? first : [...first.slice(0, n - 1), later];
+}
+
+/**
+ * Okrojona strona: karty `which` (pierwsze `which`, gdy to liczba; inaczej te o podanych numerach) z ich przodkami
+ * aż do <body>, bez <script>/<style>/komentarzy.
+ */
+export function trimResultsPage(doc: Document, card: string, which: number | readonly number[]): string {
   const copy = doc.cloneNode(true) as Document;
-  const cards = Array.from(copy.querySelectorAll(card)).slice(0, n);
+  const all = Array.from(copy.querySelectorAll(card));
+  const cards = typeof which === 'number' ? all.slice(0, which) : all.filter((_, i) => which.includes(i));
   const keep = new Set<Element>();
   for (const c of cards) for (let el: Element | null = c; el && !keep.has(el); el = el.parentElement) keep.add(el);
   const prune = (el: Element): void => {
