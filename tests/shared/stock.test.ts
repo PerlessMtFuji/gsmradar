@@ -10,3 +10,9 @@ it.each([
   ['Dostępność: 5 szt.', true], ['Stan: 12', true], ['Na stanie 3 pcs', true],
   ['', null], ['Wysyłka 24h', null],
 ])('%s → %s', (text, expected) => expect(stockFromText(text)).toBe(expected));
+
+// The unit a price is given for ("44,01 zł brutto/1szt.") says nothing about stock.
+it.each([
+  ['/1szt.', null], ['/ szt.', null], ['44,01 zł brutto/1szt.', null], ['za 1 szt.', null],
+  ['Dostępny /1szt.', true], ['Brak /1szt.', false], ['Na stanie 5 szt. / 1 szt.', true],
+])('per-unit note: %s → %s', (text, expected) => expect(stockFromText(text)).toBe(expected));

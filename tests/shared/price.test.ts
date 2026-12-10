@@ -84,6 +84,31 @@ describe('parsePrice refuses to guess', () => {
   });
 });
 
+describe('parsePrice with a per-unit note', () => {
+  it('reads a price given per one piece (IdoSell: "44,01 zł brutto/1szt.")', () => {
+    expect(parsePrice('44,01 zł brutto/1szt.', d)).toMatchObject({ amount: 44.01, currency: 'PLN', vatMode: 'brutto' });
+  });
+  it('reads the usual spellings of "per piece"', () => {
+    for (const text of ['44,01 zł / szt.', '44,01 zł/1 szt', '44,01 zł / 1 kpl.', '€5.50 / 1 pc', '5,50 zł za 1 szt.', '5,50 zł za szt.']) {
+      expect(parsePrice(text, d).amount, text).toBe(text.includes('44') ? 44.01 : 5.5);
+    }
+  });
+  it('keeps the text as the shop wrote it', () => {
+    expect(parsePrice('44,01 zł brutto/1szt.', d).text).toBe('44,01 zł brutto/1szt.');
+  });
+  it('refuses a price given for several pieces', () => {
+    expect(parsePrice('44,01 zł / 10 szt.', d).amount).toBeNull();
+    expect(parsePrice('44,01 zł/12szt.', d).amount).toBeNull();
+  });
+  it('refuses a piece count that is not a per-unit note', () => {
+    expect(parsePrice('44,01 zł 1 szt.', d).amount).toBeNull();
+    expect(parsePrice('2 szt. 44,01 zł', d).amount).toBeNull();
+  });
+  it('still refuses two prices around a slash', () => {
+    expect(parsePrice('100,00 zł / 123,00 zł', d).amount).toBeNull();
+  });
+});
+
 describe('labelledVat', () => {
   it.each([
     ['100,00 zł netto', 'netto'],

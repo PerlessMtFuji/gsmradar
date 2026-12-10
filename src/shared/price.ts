@@ -20,6 +20,11 @@ const FROM_WORDING = /(^|[^\p{L}])(od|from|as low as|starting at)(?=$|[^\p{L}])/
 // rather than something else ("iPhone 13 129,00 zł" is a model number followed by a price).
 const PRICE_LABEL = /(^|[^\p{L}\p{N}]|netto|brutto|cena|price|vat)$/iu;
 
+// "/1szt.", "/ szt.", "za 1 kpl.": the price is for one piece, and that "1" is not a second amount.
+// Only a count of exactly one (or none) is dropped; "/ 10 szt." is a pack price and stays unreadable.
+export const PER_UNIT =
+  /(?:\/|(?<![\p{L}\p{N}])za)\s*(?:1\s*)?(?:szt(?:uk[aęi])?|kpl|komplet|op(?:ak)?|pcs?|pieces?|unit|item)(?![\p{L}\p{N}])\.?/giu;
+
 function toNumber(raw: string): number | null {
   const s = raw.replace(/[   ]/g, '');
   const decimal = /[.,](\d{1,2})$/.exec(s);
@@ -43,11 +48,12 @@ export function parsePrice(text: string, defaults: { currency: Currency; vatMode
   const hasBrutto = /brutto/i.test(clean);
   const vatMode: VatMode = hasNetto === hasBrutto ? defaults.vatMode : hasNetto ? 'netto' : 'brutto';
 
-  const matches = [...clean.matchAll(AMOUNT)];
+  const priced = clean.replace(PER_UNIT, ' ');
+  const matches = [...priced.matchAll(AMOUNT)];
   let amount: number | null = null;
   const only = matches.length === 1 ? matches[0] : undefined;
   if (only) {
-    const before = clean.slice(0, only.index).trim();
+    const before = priced.slice(0, only.index).trim();
     const spaceGrouped = /[   ]/.test(only[0]);
     if (!FROM_WORDING.test(before) && (!spaceGrouped || PRICE_LABEL.test(before))) {
       amount = toNumber(only[0]);
