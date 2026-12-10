@@ -185,7 +185,11 @@ describe('createSearchSession', () => {
       updates.filter((u) => u.storeId === storeId).map((u) => u.status.kind);
 
     /** Drivers whose page never shows results until `finish(id)` is called, so a store's end is under test control. */
-    function manual(count: number, maxParallel: number, overrides: { makeDriver?: (id: string) => PageDriver } = {}) {
+    function manual(
+      count: number,
+      maxParallel: number,
+      overrides: { makeDriver?: (id: string) => PageDriver; emit?: (u: StoreUpdate, push: () => void) => void } = {},
+    ) {
       const stores = ids(count).map(adapter);
       const updates: StoreUpdate[] = [];
       const made: string[] = [];
@@ -201,7 +205,7 @@ describe('createSearchSession', () => {
           }),
         parse,
         getSettings: () => DEFAULT_SETTINGS,
-        emit: (u) => updates.push(u),
+        emit: (u) => (overrides.emit ? overrides.emit(u, () => updates.push(u)) : updates.push(u)),
         maxParallel,
       });
       return { session, updates, made, finish: (id: string) => ready.add(id) };
@@ -297,6 +301,47 @@ describe('createSearchSession', () => {
       expect(updates.find((u) => u.storeId === 's1' && u.status.kind === 'error')?.status).toEqual({ kind: 'error', message: 'boom' });
       expect(made).toEqual(['s1', 's2', 's3']);
       expect(kinds(updates, 's3')).toEqual(['queued', 'searching', 'ok']);
+    });
+
+    it('frees the slot when emitting a store outcome throws, so the queue moves on and the phrase can run again', async () => {
+      let thrown = false;
+      const { session, updates, made, finish } = manual(2, 1, {
+        emit: (u, push) => {
+          if (u.storeId === 's1' && u.status.kind === 'ok' && !thrown) {
+            thrown = true;
+            throw new Error('window gone');
+          }
+          push();
+        },
+      });
+      session.search('lcd');
+      await vi.advanceTimersByTimeAsync(300);
+      finish('s1');
+      finish('s2');
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(thrown).toBe(true);
+      expect(made).toEqual(['s1', 's2']);
+      expect(kinds(updates, 's2')).toEqual(['queued', 'searching', 'ok']);
+      // Nothing is left pending: the same phrase runs again.
+      session.search('lcd');
+      expect(made).toEqual(['s1', 's2', 's1']);
+    });
+
+    it('moves on when emitting "searching" throws: the store is not counted as pending any more', async () => {
+      const { session, updates, made, finish } = manual(2, 1, {
+        emit: (u, push) => {
+          if (u.storeId === 's1' && u.status.kind === 'searching') throw new Error('window gone');
+          push();
+        },
+      });
+      session.search('lcd');
+      await vi.advanceTimersByTimeAsync(300);
+      finish('s2');
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(made).toEqual(['s2']);
+      expect(kinds(updates, 's2')).toEqual(['queued', 'searching', 'ok']);
+      session.search('lcd');
+      expect(made).toEqual(['s2', 's2']);
     });
 
     it('returns the same id for a repeated phrase while something is still waiting in the queue', async () => {

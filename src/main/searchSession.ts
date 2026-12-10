@@ -36,6 +36,18 @@ export function createSearchSession(deps: SearchSessionDeps): SearchSession {
   let currentQuery: string | undefined;
   /** Stores of the current search that are working or waiting. */
   let pending = 0;
+  /**
+   * An update the window could not take must not stop the queue: a slot or a pending count lost to a throw
+   * would leave waiting stores "w kolejce" and make a repeat of the phrase a no-op for the rest of the search.
+   */
+  const emit = (u: StoreUpdate): boolean => {
+    try {
+      deps.emit(u);
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   return {
     cancel(storeId) {
@@ -67,14 +79,17 @@ export function createSearchSession(deps: SearchSessionDeps): SearchSession {
           const adapter = queue.shift();
           if (!adapter) break;
           const storeId = adapter.id;
-          deps.emit({ searchId, storeId, status: { kind: 'searching' }, products: [] });
+          if (!emit({ searchId, storeId, status: { kind: 'searching' }, products: [] })) {
+            pending -= 1;
+            continue;
+          }
           let driver: PageDriver;
           try {
             driver = deps.makeDriver(storeId);
           } catch (e) {
             const message = e instanceof Error ? e.message : String(e);
             pending -= 1;
-            deps.emit({ searchId, storeId, status: { kind: 'error', message }, products: [] });
+            emit({ searchId, storeId, status: { kind: 'error', message }, products: [] });
             continue;
           }
           active += 1;
@@ -96,13 +111,13 @@ export function createSearchSession(deps: SearchSessionDeps): SearchSession {
             parse: deps.parse,
           }).then(
             (outcome) => {
-              if (isCurrent() && outcome && !controller.signal.aborted) deps.emit({ searchId, storeId, ...outcome });
+              if (isCurrent() && outcome && !controller.signal.aborted) emit({ searchId, storeId, ...outcome });
               release();
             },
             (e: unknown) => {
               if (isCurrent() && !controller.signal.aborted) {
                 const message = e instanceof Error ? e.message : String(e);
-                deps.emit({ searchId, storeId, status: { kind: 'error', message }, products: [] });
+                emit({ searchId, storeId, status: { kind: 'error', message }, products: [] });
               }
               release();
             },
@@ -113,12 +128,12 @@ export function createSearchSession(deps: SearchSessionDeps): SearchSession {
       for (const adapter of deps.getAdapters()) {
         const storeId = adapter.id;
         if (settings.disabledStores.includes(storeId)) {
-          deps.emit({ searchId, storeId, status: { kind: 'disabled' }, products: [] });
+          emit({ searchId, storeId, status: { kind: 'disabled' }, products: [] });
           continue;
         }
         queue.push(adapter);
         pending += 1;
-        if (queue.length > maxParallel) deps.emit({ searchId, storeId, status: { kind: 'queued' }, products: [] });
+        if (queue.length > maxParallel) emit({ searchId, storeId, status: { kind: 'queued' }, products: [] });
       }
       pump();
       return searchId;
