@@ -240,6 +240,22 @@ describe('adapterFromRecipe', () => {
     expect(a.expectedPriceRate).toBe(0.9);
   });
 
+  it('carries shipping and queryLang over to the adapter, and adds neither when absent', () => {
+    const shipping = {
+      currency: 'PLN' as const,
+      vat: 'netto' as const,
+      methods: [{ label: 'Kurier', cost: 15 }],
+      checkedAt: '2026-12-10',
+      sourceUrl: 'https://x.pl/dostawa',
+    };
+    const a = adapterFromRecipe({ ...recipe, shipping, queryLang: 'both' });
+    expect(a.shipping).toEqual(shipping);
+    expect(a.queryLang).toBe('both');
+    const plain = adapterFromRecipe(recipe);
+    expect(plain).not.toHaveProperty('shipping');
+    expect(plain).not.toHaveProperty('queryLang');
+  });
+
   it('does not treat $ in the query as a replacement pattern', () => {
     expect(adapterFromRecipe(recipe).startSearch("a$&b")).toEqual({ kind: 'url', url: 'https://x.pl/s?q=a%24%26b' });
   });

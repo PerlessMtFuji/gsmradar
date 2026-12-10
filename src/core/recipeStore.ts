@@ -1,4 +1,5 @@
 import { type FieldRead, type ImageRead, MAX_RECIPE_TEXT, type RecipeFields, type RecipeLogin, type RecipeSearch, type StoreRecipe } from '../shared/recipe';
+import { type QueryLang, sanitizeShipping } from '../shared/shipping';
 import type { Currency, VatMode } from '../shared/types';
 import type { StoreAdapter } from './adapter';
 import { isStoreUrl } from './diagnostics';
@@ -128,6 +129,10 @@ function sanitizeRecipe(raw: unknown, isSelector: (s: string) => boolean): Store
     login = { mode: 'detected', selector: sel(l.selector), requiresLogin: l.requiresLogin as boolean };
   }
 
+  // Optional extras: a bad one is left out, it never costs the store.
+  const shipping = sanitizeShipping(r.shipping, homeUrl);
+  const queryLang = r.queryLang === 'pl' || r.queryLang === 'en' || r.queryLang === 'both' ? (r.queryLang as QueryLang) : undefined;
+
   return {
     version: 1,
     id,
@@ -143,6 +148,8 @@ function sanitizeRecipe(raw: unknown, isSelector: (s: string) => boolean): Store
     empty,
     login,
     priceRate: r.priceRate as number,
+    ...(shipping ? { shipping } : {}),
+    ...(queryLang ? { queryLang } : {}),
   };
 }
 

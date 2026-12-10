@@ -1,3 +1,4 @@
+import type { QueryLang, ShippingInfo } from './shipping';
 import type { Currency, VatMode } from './types';
 
 /** The longest text (address, selector, ...) a saved recipe may hold; longer entries are skipped when loading. */
@@ -45,4 +46,6 @@ export interface StoreRecipe {
   login: RecipeLogin;
   /** 0..1: the lower of the two learning attempts' share of cards with an amount. */
   priceRate: number;
+  shipping?: ShippingInfo;
+  queryLang?: QueryLang;
 }

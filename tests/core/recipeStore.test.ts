@@ -62,6 +62,39 @@ describe('sanitizeRecipes', () => {
     const odd = { ...badge, fields: { ...fields, availability: { selector: '.off', whenAbsent: 'gone' } } };
     expect(sanitizeRecipes([odd], usable)).toEqual([]);
   });
+  describe('shipping and query language', () => {
+    const shipping = {
+      currency: 'PLN',
+      vat: 'brutto',
+      methods: [{ label: 'Kurier', cost: 15 }],
+      checkedAt: '2026-12-10',
+      sourceUrl: 'https://www.sklep-gsm.pl/dostawa',
+    };
+    it('keeps valid shipping and queryLang', () => {
+      const r = recipe({ shipping: shipping as StoreRecipe['shipping'], queryLang: 'pl' });
+      expect(sanitizeRecipes([r], usable)).toEqual([r]);
+    });
+    it('adds neither field to a recipe that had none (an old stores.json)', () => {
+      const [r] = sanitizeRecipes([recipe()], usable);
+      expect(r).not.toHaveProperty('shipping');
+      expect(r).not.toHaveProperty('queryLang');
+    });
+    it('drops invalid shipping but keeps the store', () => {
+      const broken = { ...recipe(), shipping: { ...shipping, methods: [] } };
+      const [r] = sanitizeRecipes([broken], usable);
+      expect(r).toEqual(recipe());
+      expect(r).not.toHaveProperty('shipping');
+    });
+    it('drops shipping that points at a foreign host', () => {
+      const broken = { ...recipe(), shipping: { ...shipping, sourceUrl: 'https://inny.pl/' } };
+      expect(sanitizeRecipes([broken], usable)).toEqual([recipe()]);
+    });
+    it('drops an unknown queryLang but keeps the store', () => {
+      const [r] = sanitizeRecipes([{ ...recipe(), queryLang: 'de' }], usable);
+      expect(r).toEqual(recipe());
+      expect(r).not.toHaveProperty('queryLang');
+    });
+  });
   it('keeps a good entry and skips a bad one beside it', () => {
     const bad = recipe({ id: 'u-other-pl', homeUrl: 'http://other.pl/' });
     expect(sanitizeRecipes([bad, recipe()], usable)).toEqual([recipe()]);

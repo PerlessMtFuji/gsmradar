@@ -82,6 +82,8 @@ export function adapterFromRecipe(r: StoreRecipe): StoreAdapter {
     ...('unsure' in r.empty ? { emptyUnsureAfterMs: EMPTY_UNSURE_AFTER_MS } : {}),
     userAdded: true,
     expectedPriceRate: r.priceRate,
+    ...(r.shipping ? { shipping: r.shipping } : {}),
+    ...(r.queryLang ? { queryLang: r.queryLang } : {}),
     startSearch: (query) =>
       search.kind === 'url'
         ? { kind: 'url', url: search.template.replace('{query}', () => encodeURIComponent(query)) }

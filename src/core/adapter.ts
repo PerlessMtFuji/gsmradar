@@ -1,3 +1,4 @@
+import type { QueryLang, ShippingInfo } from '../shared/shipping';
 import type { Currency, Product, VatMode } from '../shared/types';
 
 /** How to get a store to show search results for a query. */
@@ -41,6 +42,10 @@ export interface StoreAdapter {
   emptyUnsureAfterMs?: number;
   /** Share of cards with an amount, measured when the store was taught. */
   expectedPriceRate?: number;
+  /** What the store charges for delivery, as last checked. */
+  shipping?: ShippingInfo;
+  /** Language of the words the store's search understands; absent = not known. */
+  queryLang?: QueryLang;
   startSearch(query: string): SearchStart;
   /** Pure: reads products out of a results page. URLs must be absolute. */
   extract(doc: Document, pageUrl: string): Product[];
