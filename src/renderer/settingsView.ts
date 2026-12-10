@@ -77,8 +77,8 @@ function shipField(name: string, storeId: string, label: string, value: string, 
   return labelled(field, label, true);
 }
 
-/** A known amount as the user enters it: brutto. EUR is never converted, as in the badge. */
-const gross = (n: number, known: ShippingInfo): number => (known.currency === 'EUR' ? n : convertVat(n, known.vat, 'brutto'));
+/** A known amount as the user enters it: brutto, in the store's currency (VAT converted as in the badge). */
+const gross = (n: number, known: ShippingInfo): number => convertVat(n, known.vat, 'brutto');
 
 /** The user's shipping entry for every store; the placeholders show what the program itself knows. */
 function shippingFieldset(stores: StoreInfo[], settings: Settings): HTMLFieldSetElement {

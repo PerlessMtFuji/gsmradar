@@ -93,8 +93,8 @@ export function shippingBadge(
 ): ShippingBadge | null {
   if (!info || price.currency !== info.currency) return null;
   const c = info.currency;
-  // EUR amounts are never converted: the rate would be a guess, and so would the "≈".
-  const convert = info.vat !== compareVat && c !== 'EUR';
+  // VAT is converted for every currency, as the price comparison does; the currency itself never is.
+  const convert = info.vat !== compareVat;
   const shown = (n: number): string => (convert ? '≈' : '') + amountText(convert ? convertVat(n, info.vat, compareVat) : n, c);
 
   const lines: string[] = [];
@@ -111,7 +111,7 @@ export function shippingBadge(
     return { kind: 'info', text, tooltip };
   }
   if (info.freeFrom !== undefined) {
-    const amount = price.vatMode === info.vat || c === 'EUR' ? price.amount : convertVat(price.amount, price.vatMode, info.vat);
+    const amount = convertVat(price.amount, price.vatMode, info.vat);
     if (amount >= info.freeFrom) return { kind: 'free', text: `wysyłka gratis${info.freeNote ? '*' : ''}`, tooltip };
   }
   return { kind: 'cost', text: `+${shown(cost)} wysyłka`, tooltip };

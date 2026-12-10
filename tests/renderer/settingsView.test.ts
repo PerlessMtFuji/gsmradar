@@ -191,7 +191,7 @@ describe('shipping fields', () => {
     const pln = fields(el, 'gsmok');
     expect([pln.free.placeholder, pln.cost.placeholder]).toEqual(['123', '12,3']);
     const eur = fields(el, 'marcell');
-    expect([eur.free.placeholder, eur.cost.placeholder]).toEqual(['100', '10']);
+    expect([eur.free.placeholder, eur.cost.placeholder]).toEqual(['123', '12,3']);
   });
   it('fills the fields from the user entry', () => {
     const f = fields(shipPanel({ gsmok: { freeFrom: 250.5, cost: 12, setAt: '2026-11-02' } }), 'gsmok');

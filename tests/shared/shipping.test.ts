@@ -127,9 +127,15 @@ describe('shippingBadge', () => {
     expect(shippingBadge(price(290, 'brutto'), i, 'brutto')?.kind).toBe('cost');
     expect(shippingBadge(price(310, 'brutto'), i, 'brutto')?.kind).toBe('free');
   });
-  it('never converts EUR amounts', () => {
+  it('converts EUR amounts by VAT like any other, keeping the currency', () => {
     const i = info({ currency: 'EUR', vat: 'netto', freeFrom: undefined, methods: [{ label: 'DHL', cost: 7.3 }] });
-    expect(shippingBadge(price(50, 'brutto', 'EUR'), i, 'brutto')?.text).toBe('+7,30 € wysyłka');
+    expect(shippingBadge(price(50, 'brutto', 'EUR'), i, 'brutto')?.text).toBe('+≈8,98 € wysyłka');
+  });
+  it('compares a netto EUR price with the user\'s brutto EUR threshold after conversion (mobilesentrix.eu)', () => {
+    const entry = effectiveShipping(undefined, { freeFrom: 500, cost: 15, setAt: '2026-12-10' }, 'EUR');
+    // 450 netto = 553,50 brutto
+    expect(shippingBadge(price(450, 'netto', 'EUR'), entry, 'netto')).toMatchObject({ kind: 'free', text: 'wysyłka gratis' });
+    expect(shippingBadge(price(400, 'netto', 'EUR'), entry, 'netto')?.text).toBe('+≈12,20 € wysyłka');
   });
   it('is an info badge without a price amount', () => {
     expect(shippingBadge(price(null), info({ freeFrom: 150 }), 'brutto')).toMatchObject({ kind: 'info', text: 'wysyłka 9,99 zł · gratis od 150 zł' });
@@ -144,9 +150,9 @@ describe('shippingBadge', () => {
     const i = info({ vat: 'netto', freeFrom: 100, methods: [{ label: 'x', cost: 10 }] });
     expect(shippingBadge(price(null), i, 'brutto')?.text).toBe('wysyłka ≈12,30 zł · gratis od ≈123 zł');
   });
-  it('does not mark EUR info amounts', () => {
+  it('converts and marks EUR info amounts like any other', () => {
     const i = info({ currency: 'EUR', vat: 'netto', freeFrom: 100, methods: [{ label: 'x', cost: 7.3 }] });
-    expect(shippingBadge(price(null, 'brutto', 'EUR'), i, 'brutto')?.text).toBe('wysyłka 7,30 € · gratis od 100 €');
+    expect(shippingBadge(price(null, 'brutto', 'EUR'), i, 'brutto')?.text).toBe('wysyłka ≈8,98 € · gratis od ≈123 €');
   });
   it('writes the tooltip with threshold, methods and check date', () => {
     const b = shippingBadge(price(50), info({ freeNote: 'min. 2 produkty' }), 'brutto');
