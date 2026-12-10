@@ -201,6 +201,27 @@ describe('buildOnboardResult', () => {
     expect(mine.map((p) => p.inStock === false)).toEqual(theirs.map((p) => p.inStock === false));
   });
 
+  it('counts the cards marked out of stock as the built-in adapter does', () => {
+    const theirs = marcell.extract(LCD, HOME);
+    expect(ok.recipe?.fields.availability?.whenAbsent).toBe('in-stock');
+    expect(ok.outOfStock).toEqual({ marked: theirs.filter((p) => p.inStock === false).length, total: theirs.length });
+    expect(ok.outOfStock!.marked).toBeGreaterThan(0);
+  });
+
+  it('has no out-of-stock count when the reading has no out-of-stock badge', () => {
+    // Mar-Cell marks an unavailable product twice: the "brak" label and the "Powiadom mnie o dostępności" button.
+    const removeBadges = (doc: Document): void => doc.querySelectorAll('.brak, .mailalert_link').forEach((b) => b.remove());
+    const noBadge = marcellPage(removeBadges);
+    const noBadgeBatteries = marcellPage((doc) => {
+      removeBadges(doc);
+      asBatteries(doc);
+    });
+    const r = run(pagesOf({ pl: [noBadge, noBadgeBatteries], en: [noBadge, noBadgeBatteries] }));
+    expect(r.recipe).not.toBeNull();
+    expect(r.recipe!.fields.availability?.whenAbsent).toBeUndefined();
+    expect(r.outOfStock).toBeNull();
+  });
+
   it('builds a recipe the supported-store check accepts', () => {
     expect(sanitizeSupported([ok.recipe], isSelector)).toEqual([ok.recipe]);
   });
@@ -386,6 +407,33 @@ describe('proposeShipping', () => {
   it('says nothing about a page without shipping terms', () => {
     const doc = page('<p>Kurier DPD dostarcza w 24h.</p><p>Kurier InPost od 9,99 zł</p><p>Torba kurierska 49 zł</p>', STORE);
     expect(proposeShipping([{ doc, url: STORE }], TODAY)).toEqual({});
+  });
+
+  it('takes netto from the header of the price column', () => {
+    const p = proposeShipping([delivery('table-netto')], TODAY);
+    expect(p).toMatchObject({ vat: 'netto', methods: [{ label: 'Paczkomat InPost', cost: 10 }, { label: 'Kurier DPD', cost: 14 }] });
+    expect(sanitizeShipping(p, STORE)?.vat).toBe('netto');
+  });
+
+  it('takes netto from a page-wide "all prices are netto" line', () => {
+    expect(proposeShipping([delivery('page-netto')], TODAY)).toMatchObject({ vat: 'netto', freeFrom: 400 });
+  });
+
+  it('gives no VAT when the page labels prices netto in one place and brutto in another', () => {
+    const p = proposeShipping([delivery('conflict')], TODAY);
+    expect(p.vat).toBeUndefined();
+    expect(p.methods).toEqual([{ label: 'Kurier DPD', cost: 14 }]);
+    expect(sanitizeShipping(p, STORE)).toBeNull();
+  });
+
+  it('prefers the label in the sentence of the amount to one elsewhere on the page', () => {
+    const doc = page('<ul><li>Kurier DPD 15 zł brutto</li></ul><p>Ceny produktów podajemy netto.</p>', STORE);
+    expect(proposeShipping([{ doc, url: STORE }], TODAY).vat).toBe('brutto');
+  });
+
+  it('does not take a label from a page that supplied nothing', () => {
+    const home = page('<p>Ceny netto.</p>', STORE);
+    expect(proposeShipping([{ doc: home, url: STORE }, delivery('table')], TODAY).vat).toBe('brutto');
   });
 
   it('gives no threshold when the page names two', () => {

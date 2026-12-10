@@ -13,7 +13,7 @@ import { guessCards } from './guess';
 import type { CardRun } from './recipeAdapter';
 import { recipeIdForHost } from './recipeStore';
 import { checkRun, findEmptySelector, NONSENSE_QUERY, priceRate, searchFromObservation } from './teachChecks';
-import { buildRecipe, CURRENCY_SIGN, type Draft, draftFromGuess, hostName, readTrial } from './teachDraft';
+import { buildRecipe, CURRENCY_SIGN, type Draft, draftFromGuess, hostName, readingOf, readTrial } from './teachDraft';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Platform and search address
@@ -120,6 +120,11 @@ export interface OnboardResult {
   /** The first three products of the page the recipe was made on. */
   sample: { title: string; price: string; availability: string }[];
   cardsPerQuery: Record<string, number>;
+  /**
+   * On the page the recipe was made on: cards marked unavailable by the out-of-stock badge, of all cards read
+   * (the wizard's "N z M", for a human to compare with the page); null without such a badge.
+   */
+  outOfStock: { marked: number; total: number } | null;
 }
 
 const MIN_CARDS = 3;
@@ -171,6 +176,12 @@ function sampleOf(run: CardRun): OnboardResult['sample'] {
   }));
 }
 
+/** The wizard's out-of-stock count of a run (`readingOf`), when the draft reads an out-of-stock badge. */
+function outOfStockOf(run: CardRun, d: Draft): OnboardResult['outOfStock'] {
+  const reading = readingOf(run, d);
+  return reading?.markedOut === undefined ? null : { marked: reading.markedOut, total: reading.count };
+}
+
 /**
  * The problem with the second page of the language, if any. Too few cards where the page's own best guess
  * reads a list of products named as asked: the first page's reading does not fit this page ('runs-differ').
@@ -189,7 +200,7 @@ export function buildOnboardResult(x: {
   pages: OnboardPage[]; emptyPage: { doc: Document; url: string };
   today: string;
 }): OnboardResult {
-  const stop = (problems: OnboardProblem[]): OnboardResult => ({ recipe: null, problems, queryLang: null, sample: [], cardsPerQuery: {} });
+  const stop = (problems: OnboardProblem[]): OnboardResult => ({ recipe: null, problems, queryLang: null, sample: [], cardsPerQuery: {}, outOfStock: null });
 
   const all = [...x.pages, x.emptyPage];
   const early: OnboardProblem[] = [];
@@ -208,7 +219,7 @@ export function buildOnboardResult(x: {
     }
   }
   if (!first) {
-    return { recipe: null, problems: ['no-cards'], queryLang: null, sample: [], cardsPerQuery: Object.fromEntries(x.pages.map((p) => [p.query, 0])) };
+    return { recipe: null, problems: ['no-cards'], queryLang: null, sample: [], cardsPerQuery: Object.fromEntries(x.pages.map((p) => [p.query, 0])), outOfStock: null };
   }
 
   const start = first.page;
@@ -270,6 +281,7 @@ export function buildOnboardResult(x: {
     problems: list,
     queryLang,
     sample: sampleOf(run1),
+    outOfStock: outOfStockOf(run1, draft),
     cardsPerQuery: Object.fromEntries(runs.map((r) => [r.page.query, r.run.products.length])),
   };
 }
@@ -362,13 +374,16 @@ function methodIn(sentence: string): ShippingMethod | null {
   return { label, cost: amountOf(only[1]!, only[2]) };
 }
 
-interface PageTerms { url: string; freeFrom: number[]; methods: ShippingMethod[]; vats: Set<'netto' | 'brutto'> }
+type Vat = 'netto' | 'brutto';
+/** `vats`: labels in the sentences of the threshold and methods; `pageVats`: labels anywhere on the page. */
+interface PageTerms { url: string; freeFrom: number[]; methods: ShippingMethod[]; vats: Set<Vat>; pageVats: Set<Vat> }
 
 function termsOf(doc: Document, url: string): PageTerms {
-  const terms: PageTerms = { url, freeFrom: [], methods: [], vats: new Set() };
-  const methodVats = new Set<'netto' | 'brutto'>();
+  const terms: PageTerms = { url, freeFrom: [], methods: [], vats: new Set(), pageVats: new Set() };
+  const methodVats = new Set<Vat>();
   for (const sentence of linesOf(doc).flatMap(sentencesOf)) {
     const vat = labelledVat(sentence);
+    if (vat) terms.pageVats.add(vat);
     const free = thresholdIn(sentence);
     if (free !== null) {
       terms.freeFrom.push(free);
@@ -394,7 +409,9 @@ export function proposeShipping(docs: { doc: Document; url: string }[], today: s
   if (!withMethods && !withFree) return {};
 
   const out: Partial<ShippingInfo> = { currency: 'PLN', checkedAt: today, sourceUrl: (withMethods ?? withFree)!.url };
-  const vats = new Set<'netto' | 'brutto'>();
+  const vats = new Set<Vat>();
+  const pageVats = new Set<Vat>();
+  for (const p of new Set([withFree, withMethods])) for (const v of p?.pageVats ?? []) pageVats.add(v);
   if (withFree) {
     // Two different thresholds on one page (per carrier, per region...): which one applies is not ours to guess.
     const values = new Set(withFree.freeFrom);
@@ -405,8 +422,11 @@ export function proposeShipping(docs: { doc: Document; url: string }[], today: s
     out.methods = [...withMethods.methods].sort((a, b) => a.cost - b.cost);
     for (const v of withMethods.vats) vats.add(v);
   }
-  // Labelled both ways: which one the amounts are is not known, and a wrong VAT is a wrong price.
-  if (vats.size <= 1) out.vat = [...vats][0] ?? 'brutto';
+  // The label next to the amounts first; else what the page says elsewhere ("Cena netto" over a table,
+  // "Wszystkie ceny są cenami netto"); unlabelled → brutto. Labelled both ways: which one the amounts are
+  // is not known, and a wrong VAT is a wrong price, so no VAT (the proposal will not pass sanitizeShipping).
+  const labels = vats.size > 0 ? vats : pageVats;
+  if (labels.size <= 1) out.vat = [...labels][0] ?? 'brutto';
   return out;
 }
 
