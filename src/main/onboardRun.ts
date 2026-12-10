@@ -11,11 +11,11 @@ import {
   deliveryLinkOf,
   detectPlatform,
   fallbackQueries,
+  hintsFromFile,
   ONBOARD_QUERIES,
   type OnboardHint,
   type OnboardPage,
   type OnboardResult,
-  parseHints,
   type Platform,
   proposeShipping,
   searchTemplateFor,
@@ -342,22 +342,17 @@ async function checkStore(file: string): Promise<boolean> {
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * onboarding/hints.json, by host; {} without the file. null (the run stops) when it is not JSON: a hint
- * silently lost would let the automaton guess what a human already found out. Malformed entries are named.
+ * onboarding/hints.json, by host; {} without the file. null (the run stops) when the core rejects the file or
+ * any entry in it (`hintsFromFile`): a hint silently lost would let the automaton guess.
  */
 function readHints(): Record<string, OnboardHint> | null {
   const file = join(root(), 'onboarding', 'hints.json');
-  if (!existsSync(file)) return {};
-  let raw: unknown;
-  try {
-    raw = JSON.parse(readFileSync(file, 'utf8'));
-  } catch (e) {
-    console.error(`onboard: ${file} nie jest poprawnym JSON-em: ${e instanceof Error ? e.message : String(e)}`);
+  const read = hintsFromFile(existsSync(file) ? readFileSync(file, 'utf8') : null);
+  if ('stop' in read) {
+    console.error(`onboard: ${read.stop}`);
     return null;
   }
-  const { hints, rejected } = parseHints(raw);
-  for (const host of rejected) console.error(`onboard: podpowiedź pominięta (brak „note” albo złe pole): ${host}`);
-  return hints;
+  return read.hints;
 }
 
 /** `args`: store hosts without the scheme, or `--check`. Exit code: 0 when every store gave a recipe (no differences). */

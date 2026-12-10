@@ -128,20 +128,26 @@ export interface OnboardHint { vat?: 'netto' | 'brutto'; search?: string; note: 
 
 const HINT_KEYS = new Set(['vat', 'search', 'note']);
 
-/** Hints by host (without www.); a malformed entry is left out and its host named in `rejected`. */
+/**
+ * Hints by host (without www.); a malformed entry is left out and its host named in `rejected`, and so is an
+ * entry whose host an earlier entry already gave ("www.a.pl" and "a.pl").
+ */
 export function parseHints(raw: unknown): { hints: Record<string, OnboardHint>; rejected: string[] } {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { hints: {}, rejected: ['(plik)'] };
   const hints: Record<string, OnboardHint> = {};
   const rejected: string[] = [];
+  const seen = new Set<string>();
   for (const [key, entry] of Object.entries(raw)) {
     const host = key.trim().toLowerCase().replace(/^www\./, '');
     const e = entry as Record<string, unknown>;
     const ok =
+      !seen.has(host) &&
       typeof entry === 'object' && entry !== null && !Array.isArray(entry) &&
       Object.keys(e).every((k) => HINT_KEYS.has(k)) &&
       typeof e.note === 'string' && e.note.trim() !== '' &&
       (e.vat === undefined || e.vat === 'netto' || e.vat === 'brutto') &&
       (e.search === undefined || typeof e.search === 'string');
+    seen.add(host);
     if (!ok) {
       rejected.push(key);
       continue;
@@ -153,6 +159,27 @@ export function parseHints(raw: unknown): { hints: Record<string, OnboardHint>; 
     };
   }
   return { hints, rejected };
+}
+
+/**
+ * The hints of onboarding/hints.json (`text`; null without the file), or why the run must stop: a file that is
+ * not a JSON object or any entry rejected. A hint silently lost would let the automaton guess what a human
+ * already found out.
+ */
+export function hintsFromFile(text: string | null): { hints: Record<string, OnboardHint> } | { stop: string } {
+  if (text === null) return { hints: {} };
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (e) {
+    return { stop: `onboarding/hints.json nie jest poprawnym JSON-em: ${e instanceof Error ? e.message : String(e)}` };
+  }
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { stop: 'onboarding/hints.json nie jest obiektem podpowiedzi { "<host>": {…} }' };
+  const { hints, rejected } = parseHints(raw);
+  if (rejected.length > 0) {
+    return { stop: `onboarding/hints.json: odrzucone podpowiedzi (brak „note”, złe albo nieznane pole, albo host podany drugi raz, także z www.): ${rejected.join(', ')}` };
+  }
+  return { hints };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -235,13 +262,30 @@ function sameHost(homeUrl: string, url: string): boolean {
  * filter hides those. A list that stays the same whatever is asked (bestsellers) is not a search.
  */
 function languageWorks(pages: { page: OnboardPage; run: CardRun }[]): boolean {
-  const lists = pages.map(({ run }) => run.products.map((p) => `${p.url}\n${p.title}`).join('\n'));
+  const lists = pages.map(({ run }) => run.products);
   return (
     pages.length >= 2 &&
     pages.some(({ run }) => run.products.length >= MIN_CARDS) &&
     pages.every(({ page, run }) => findsAsked(page, run)) &&
-    new Set(lists).size === lists.length
+    lists.every((a, i) => lists.every((b, j) => j <= i || !sameResultList(a, b)))
   );
+}
+
+/** Share of the smaller list's cards that, found in the other list too, make the two one list. */
+const SAME_LIST_SHARE = 0.8;
+
+/**
+ * Whether two result lists are the same list: as sets of cards (address and title), sharing ≥ 80% of the
+ * smaller one's cards. A list shown whatever is asked may come in another order or with a rotating item.
+ */
+export function sameResultList(a: readonly { url: string; title: string }[], b: readonly { url: string; title: string }[]): boolean {
+  const key = (p: { url: string; title: string }): string => `${p.url}\n${p.title}`;
+  const setA = new Set(a.map(key));
+  const setB = new Set(b.map(key));
+  const smaller = Math.min(setA.size, setB.size);
+  if (smaller === 0) return setA.size === setB.size;
+  const shared = [...setA].filter((k) => setB.has(k)).length;
+  return shared >= SAME_LIST_SHARE * smaller;
 }
 
 /** At least one card named as the query asks (part words in either language). */

@@ -7,10 +7,12 @@ import {
   deliveryLinkOf,
   detectPlatform,
   fallbackQueries,
+  hintsFromFile,
   ONBOARD_FALLBACKS,
   ONBOARD_QUERIES,
   type OnboardPage,
   parseHints,
+  sameResultList,
   proposeShipping,
   searchTemplateFor,
   searchTemplateFromForm,
@@ -384,6 +386,22 @@ describe('buildOnboardResult', () => {
     expect(r.recipe).toBeNull();
   });
 
+  it('does not take a language whose phrases bring the same cards in another order', () => {
+    const bestsellers = (order: 'up' | 'down') => marcellPage((doc) => {
+      const titles = [...doc.querySelectorAll('#js-product-list article.product-miniature .product-title a')];
+      titles.forEach((a, i) => {
+        a.textContent = i === 0 ? 'LCD IPHONE 13 BLACK' : i === 1 ? 'BATERIA SAMSUNG GALAXY A52' : `ETUI SILIKONOWE CLEAR ${i + 1}`;
+      });
+      if (order === 'down') {
+        const list = doc.querySelector('#js-product-list .products')!;
+        [...list.children].reverse().forEach((c) => list.appendChild(c));
+      }
+    });
+    const r = run(pagesOf({ pl: [bestsellers('up'), bestsellers('down')], en: [bestsellers('up'), bestsellers('down')] }));
+    expect(r.queryLang).toBeNull();
+    expect(r.problems).toContain('no-cards');
+  });
+
   it('is too-few when no page but the first reads three cards', () => {
     const two = marcellPage(keepCards(2));
     const r = run(pagesOf({ pl: [LCD, two], en: [two, two] }));
@@ -448,6 +466,28 @@ describe('buildOnboardResult', () => {
     const r = run(pagesOf({ pl: [LCD, BATTERIES], en: [LCD, BATTERIES] }), { doc: LCD, url: resultUrl('qzxv7jwk3') });
     expect(r.problems).toEqual(['no-empty-sign']);
     expect(r.recipe?.empty).toEqual({ unsure: true });
+  });
+});
+
+describe('sameResultList', () => {
+  const cards = (names: string[]) => names.map((n) => ({ url: `https://x.pl/${n}`, title: `Produkt ${n}` }));
+  const ten = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
+
+  it('takes the same cards in another order for the same list', () => {
+    expect(sameResultList(cards(ten), cards([...ten].reverse()))).toBe(true);
+  });
+
+  it('takes a list with one card of ten swapped out (a rotating banner item) for the same list', () => {
+    expect(sameResultList(cards(ten), cards([...ten.slice(0, 9), 'z']))).toBe(true);
+  });
+
+  it('measures against the smaller list', () => {
+    expect(sameResultList(cards(['a', 'b', 'c', 'd', 'e']), cards(ten))).toBe(true);
+  });
+
+  it('tells genuinely different lists apart', () => {
+    expect(sameResultList(cards(ten), cards(['k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 'a', 'b']))).toBe(false);
+    expect(sameResultList(cards(['a', 'b', 'c']), cards(['a', 'x', 'y']))).toBe(false);
   });
 });
 
@@ -566,7 +606,33 @@ describe('buildOnboardResult with a fallback phrase', () => {
 // ---------------------------------------------------------------------------------------------------------------
 // Hints
 
+describe('hintsFromFile', () => {
+  it('reads no hints without the file', () => {
+    expect(hintsFromFile(null)).toEqual({ hints: {} });
+  });
+
+  it('reads the hints of a valid file', () => {
+    expect(hintsFromFile('{"www.a.pl": {"vat": "brutto", "note": "regulamin"}}')).toEqual({ hints: { 'a.pl': { vat: 'brutto', note: 'regulamin' } } });
+  });
+
+  it.each([
+    ['not JSON', '{"a.pl": ', /JSON/],
+    ['not an object', '[]', /obiektem/],
+    ['with a rejected entry', '{"a.pl": {"vat": "brutto", "note": "x"}, "b.pl": {"vat": "brutto"}}', /b\.pl/],
+    ['with a host given twice (www. and without)', '{"www.a.pl": {"vat": "brutto", "note": "x"}, "a.pl": {"vat": "netto", "note": "y"}}', /a\.pl/],
+  ])('stops on a file %s, naming the reason', (_, text, message) => {
+    const r = hintsFromFile(text);
+    expect(r).not.toHaveProperty('hints');
+    expect((r as { stop: string }).stop).toMatch(message);
+  });
+});
+
 describe('parseHints', () => {
+  it('rejects a host given twice once www. is left out', () => {
+    const { rejected } = parseHints({ 'www.a.pl': { vat: 'brutto', note: 'x' }, 'A.pl': { vat: 'netto', note: 'y' } });
+    expect(rejected).toEqual(['A.pl']);
+  });
+
   it('reads hints by host, www. left out', () => {
     const { hints, rejected } = parseHints({
       'www.sklep.pl': { search: 'https://sklep.pl/szukaj?q={query}', note: 'formularz na stronie głównej' },
