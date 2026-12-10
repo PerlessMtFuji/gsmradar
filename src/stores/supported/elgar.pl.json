@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "id": "u-elgar-pl",
+  "name": "elgar.pl",
+  "homeUrl": "https://elgar.pl/",
+  "loginUrl": "https://elgar.pl/",
+  "taughtAt": "2026-12-10",
+  "currency": "PLN",
+  "vatMode": "brutto",
+  "search": {
+    "kind": "url",
+    "template": "https://elgar.pl/szukaj?controller=search&s={query}"
+  },
+  "card": "div.js-product.product.col-xs-12.col-sm-6.col-xl-3",
+  "fields": {
+    "title": {
+      "selector": ".h3.product-title"
+    },
+    "url": {
+      "selector": "h3.h3.product-title > a",
+      "attr": "href"
+    },
+    "price": {
+      "selector": ".price"
+    },
+    "availability": {
+      "selector": ".product-flag.out_of_stock",
+      "whenAbsent": "in-stock"
+    },
+    "image": {
+      "selector": "img",
+      "from": "img"
+    }
+  },
+  "empty": {
+    "selector": "section.page-content.page-not-found"
+  },
+  "login": {
+    "mode": "none"
+  },
+  "priceRate": 1,
+  "shipping": {
+    "currency": "PLN",
+    "vat": "brutto",
+    "freeFrom": 350,
+    "methods": [
+      {
+        "label": "InPost Paczkomat 24/7",
+        "cost": 17
+      },
+      {
+        "label": "Kurier InPost",
+        "cost": 17
+      },
+      {
+        "label": "Kurier DPD",
+        "cost": 17
+      },
+      {
+        "label": "Kurier DHL",
+        "cost": 17
+      }
+    ],
+    "checkedAt": "2026-12-10",
+    "sourceUrl": "https://elgar.pl/content/7-najczesciej-zadawane-pytania"
+  },
+  "queryLang": "both"
+}

@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "id": "u-parts4phones-eu",
+  "name": "parts4phones.eu",
+  "homeUrl": "https://parts4phones.eu/",
+  "loginUrl": "https://parts4phones.eu/",
+  "taughtAt": "2026-12-10",
+  "currency": "PLN",
+  "vatMode": "brutto",
+  "search": {
+    "kind": "url",
+    "template": "https://parts4phones.eu/index.php?controller=search&s={query}"
+  },
+  "card": "div.product-miniature.js-product-miniature.reviews-loading",
+  "fields": {
+    "title": {
+      "selector": ".product-name"
+    },
+    "url": {
+      "selector": "h5.product-name > a",
+      "attr": "href"
+    },
+    "price": {
+      "selector": ".third-block"
+    },
+    "image": {
+      "selector": ".img-fluid",
+      "from": "img"
+    }
+  },
+  "empty": {
+    "unsure": true
+  },
+  "login": {
+    "mode": "none"
+  },
+  "priceRate": 1,
+  "queryLang": "pl"
+}

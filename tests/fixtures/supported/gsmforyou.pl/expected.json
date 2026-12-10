@@ -1,0 +1,29 @@
+{
+  "products": [
+    {
+      "title": "iPhone 13 Pro Wyświetlacz Lcd Soft Oled Dotyk Szyba",
+      "amount": 949,
+      "inStock": false
+    },
+    {
+      "title": "iPhone 13 Pro Max Wyświetlacz Lcd Dotyk Szyba Soft OLED",
+      "amount": 999,
+      "inStock": true
+    },
+    {
+      "title": "iPhone 13 Wyświetlacz Lcd Soft Oled Dotyk Szyba Incell RJ",
+      "amount": 249,
+      "inStock": true
+    },
+    {
+      "title": "Apple iPhone 13 Mini Wyświetlacz Lcd TFT Dotyk Szyba InCell RJ Super Jakość",
+      "amount": 229,
+      "inStock": true
+    },
+    {
+      "title": "Wymiana Wyświetlacza Szyby iPhone 13",
+      "amount": 499,
+      "inStock": true
+    }
+  ]
+}

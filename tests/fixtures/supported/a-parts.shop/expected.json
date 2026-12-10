@@ -1,0 +1,29 @@
+{
+  "products": [
+    {
+      "title": "WYŚWIETLACZ LCD + EKRAN DOTYKOWY DO IPHONE 13 MS INCELL HD+",
+      "amount": 117.17,
+      "inStock": true
+    },
+    {
+      "title": "WYŚWIETLACZ LCD + EKRAN DOTYKOWY DO IPHONE 13 PRO + TAŚMA FLEX SENSORÓW Z DEMONTAŻU",
+      "amount": 831.91,
+      "inStock": true
+    },
+    {
+      "title": "WYŚWIETLACZ LCD + EKRAN DOTYKOWY DO IPHONE 13 PRO MAX Z DEMONTAŻU",
+      "amount": 911.05,
+      "inStock": true
+    },
+    {
+      "title": "WYŚWIETLACZ LCD + EKRAN DOTYKOWY DO IPHONE 13 PRO MS INCELL HD+",
+      "amount": 133.41,
+      "inStock": true
+    },
+    {
+      "title": "WYŚWIETLACZ LCD + EKRAN DOTYKOWY DO IPHONE 13 PRO MAX MS INCELL HD+",
+      "amount": 140.17,
+      "inStock": true
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "products": [
+    {
+      "title": "Wyświetlacz Apple Iphone XR JK Nowy",
+      "amount": 83,
+      "inStock": null
+    },
+    {
+      "title": "Wyświetlacz Apple Iphone 11 PRO GX Nowy",
+      "amount": 165,
+      "inStock": null
+    },
+    {
+      "title": "Wyświetlacz Apple Iphone 11 PRO JK Nowy",
+      "amount": 95,
+      "inStock": null
+    },
+    {
+      "title": "Wyświetlacz Apple Iphone X GX Nowy",
+      "amount": 145,
+      "inStock": null
+    },
+    {
+      "title": "Wyświetlacz Apple Iphone 15 JK Nowy",
+      "amount": 318,
+      "inStock": null
+    }
+  ]
+}

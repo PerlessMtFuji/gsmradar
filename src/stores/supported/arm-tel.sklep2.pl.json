@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "id": "u-arm-tel-sklep2-pl",
+  "name": "arm-tel.sklep2.pl",
+  "homeUrl": "https://arm-tel.sklep2.pl/",
+  "loginUrl": "https://arm-tel.sklep2.pl/",
+  "taughtAt": "2026-12-10",
+  "currency": "PLN",
+  "vatMode": "netto",
+  "search": {
+    "kind": "url",
+    "template": "https://arm-tel.sklep2.pl/advanced_search_result.php?keywords={query}"
+  },
+  "card": "div.obramowanie.boxProdSmall",
+  "fields": {
+    "title": {
+      "selector": "p.nazwa > a"
+    },
+    "url": {
+      "selector": "p.nazwa > a",
+      "attr": "href"
+    },
+    "price": {
+      "selector": ".cenaNetto"
+    },
+    "image": {
+      "selector": "img",
+      "from": "img"
+    }
+  },
+  "empty": {
+    "unsure": true
+  },
+  "login": {
+    "mode": "none"
+  },
+  "priceRate": 1,
+  "queryLang": "pl"
+}

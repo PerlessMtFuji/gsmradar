@@ -1,0 +1,29 @@
+{
+  "products": [
+    {
+      "title": "Wyświetlacz LCD do iPhone 5S White",
+      "amount": 45.01,
+      "inStock": true
+    },
+    {
+      "title": "Wyświetlacz LCD do iPhone 6+ Black",
+      "amount": 50,
+      "inStock": true
+    },
+    {
+      "title": "Wyświetlacz LCD do iPhone 7 Black",
+      "amount": 45.01,
+      "inStock": true
+    },
+    {
+      "title": "Wyświetlacz LCD do iPhone 6 White HQ",
+      "amount": 60,
+      "inStock": true
+    },
+    {
+      "title": "Wyświetlacz LCD do iPhone 6+ Black HQ",
+      "amount": 55.01,
+      "inStock": true
+    }
+  ]
+}

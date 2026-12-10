@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "id": "u-lcdpartner-com",
+  "name": "lcdpartner.com",
+  "homeUrl": "https://lcdpartner.com/",
+  "loginUrl": "https://lcdpartner.com/",
+  "taughtAt": "2026-12-10",
+  "currency": "EUR",
+  "vatMode": "brutto",
+  "search": {
+    "kind": "url",
+    "template": "https://lcdpartner.com/szukaj?controller=search&s={query}"
+  },
+  "card": "div.product-miniature.js-product-miniature",
+  "fields": {
+    "title": {
+      "selector": ".product-name"
+    },
+    "url": {
+      "selector": "h5.product-name > a",
+      "attr": "href"
+    },
+    "price": {
+      "selector": ".third-block"
+    }
+  },
+  "empty": {
+    "selector": ".category-empty-product"
+  },
+  "login": {
+    "mode": "none"
+  },
+  "priceRate": 1,
+  "queryLang": "en"
+}

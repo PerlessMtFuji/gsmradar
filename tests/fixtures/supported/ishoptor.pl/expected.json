@@ -1,0 +1,29 @@
+{
+  "products": [
+    {
+      "title": "Wyświetlacz do iPhone 13 mini Refurbished",
+      "amount": 549,
+      "inStock": null
+    },
+    {
+      "title": "Wyświetlacz do iPhone 13 Refurbished",
+      "amount": 289,
+      "inStock": null
+    },
+    {
+      "title": "Wyświetlacz inCell do iPhone 13",
+      "amount": 119,
+      "inStock": null
+    },
+    {
+      "title": "Wyświetlacz inCell do iPhone 13 mini",
+      "amount": 149,
+      "inStock": null
+    },
+    {
+      "title": "Wyświetlacz OLED do iPhone 13 mini",
+      "amount": 299,
+      "inStock": null
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "id": "u-gsmforyou-pl",
+  "name": "gsmforyou.pl",
+  "homeUrl": "https://gsmforyou.pl/",
+  "loginUrl": "https://gsmforyou.pl/",
+  "taughtAt": "2026-12-10",
+  "currency": "PLN",
+  "vatMode": "brutto",
+  "search": {
+    "kind": "url",
+    "template": "https://gsmforyou.pl/pl/search.html?text={query}"
+  },
+  "card": "#search > div.product",
+  "fields": {
+    "title": {
+      "selector": "h2"
+    },
+    "url": {
+      "selector": ".product__name",
+      "attr": "href"
+    },
+    "price": {
+      "selector": ".price.--main"
+    },
+    "availability": {
+      "selector": ".label.--disable",
+      "whenAbsent": "in-stock"
+    },
+    "image": {
+      "selector": "img",
+      "from": "img"
+    }
+  },
+  "empty": {
+    "selector": ".noproduct_page"
+  },
+  "login": {
+    "mode": "none"
+  },
+  "priceRate": 1,
+  "queryLang": "pl"
+}

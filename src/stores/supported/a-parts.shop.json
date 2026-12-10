@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "id": "u-a-parts-shop",
+  "name": "a-parts.shop",
+  "homeUrl": "https://a-parts.shop/",
+  "loginUrl": "https://a-parts.shop/",
+  "taughtAt": "2026-12-10",
+  "currency": "PLN",
+  "vatMode": "brutto",
+  "search": {
+    "kind": "url",
+    "template": "https://a-parts.shop/szukaj?q={query}"
+  },
+  "card": "article.flex.group.relative.bg-\\(--color-surface-white\\).border.border-\\(--color-border-subtle\\).rounded-\\(--radius-lg\\).gap-3.transition-all.duration-150.ease-out.product-card-press.touch-manipulation",
+  "fields": {
+    "title": {
+      "selector": "h3"
+    },
+    "url": {
+      "selector": ".block.leading-snug.text-slate-900.font-semibold.line-clamp-2",
+      "attr": "href"
+    },
+    "price": {
+      "selector": ".font-bold.text-\\(--color-brand-primary\\)"
+    },
+    "availability": {
+      "selector": ".text-\\(--color-brand-primary\\).inline-flex.items-center.gap-0\\.5",
+      "whenAbsent": "in-stock"
+    },
+    "image": {
+      "selector": ".absolute.inset-0.w-full.h-full.object-contain.pointer-events-none.select-none",
+      "from": "img"
+    }
+  },
+  "empty": {
+    "selector": "p.text-neutral-700"
+  },
+  "login": {
+    "mode": "none"
+  },
+  "priceRate": 1,
+  "queryLang": "both"
+}
