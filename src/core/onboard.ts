@@ -117,6 +117,45 @@ export function searchTemplateFromForm(doc: Document, pageUrl: string): string |
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Hints (onboarding/hints.json)
+
+/**
+ * What a human found out about a store that the automaton cannot read: the search address (in place of the
+ * detected one, checked the same way) and the VAT mode of prices that carry no label (a label on the page
+ * always wins). `note` says where it was found.
+ */
+export interface OnboardHint { vat?: 'netto' | 'brutto'; search?: string; note: string }
+
+const HINT_KEYS = new Set(['vat', 'search', 'note']);
+
+/** Hints by host (without www.); a malformed entry is left out and its host named in `rejected`. */
+export function parseHints(raw: unknown): { hints: Record<string, OnboardHint>; rejected: string[] } {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { hints: {}, rejected: ['(plik)'] };
+  const hints: Record<string, OnboardHint> = {};
+  const rejected: string[] = [];
+  for (const [key, entry] of Object.entries(raw)) {
+    const host = key.trim().toLowerCase().replace(/^www\./, '');
+    const e = entry as Record<string, unknown>;
+    const ok =
+      typeof entry === 'object' && entry !== null && !Array.isArray(entry) &&
+      Object.keys(e).every((k) => HINT_KEYS.has(k)) &&
+      typeof e.note === 'string' && e.note.trim() !== '' &&
+      (e.vat === undefined || e.vat === 'netto' || e.vat === 'brutto') &&
+      (e.search === undefined || typeof e.search === 'string');
+    if (!ok) {
+      rejected.push(key);
+      continue;
+    }
+    hints[host] = {
+      ...(e.vat !== undefined ? { vat: e.vat as 'netto' | 'brutto' } : {}),
+      ...(e.search !== undefined ? { search: e.search as string } : {}),
+      note: e.note as string,
+    };
+  }
+  return { hints, rejected };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Recipe from results pages
 
 export const ONBOARD_QUERIES: readonly { query: string; lang: 'pl' | 'en' }[] = [
@@ -129,12 +168,14 @@ export const ONBOARD_QUERIES: readonly { query: string; lang: 'pl' | 'en' }[] = 
 export interface OnboardPage { query: string; lang: 'pl' | 'en'; doc: Document; url: string }
 export type OnboardProblem =
   | 'other-host' | 'challenge' | 'no-search' | 'no-cards' | 'runs-differ'
-  | 'too-few' | 'not-cards' | 'few-prices' | 'vat-unknown' | 'no-empty-sign';
+  | 'too-few' | 'not-cards' | 'few-prices' | 'vat-unknown' | 'vat-hint-conflict' | 'no-empty-sign';
 export interface OnboardResult {
   /** null when a problem other than 'no-empty-sign' was found. */
   recipe: StoreRecipe | null;
   problems: OnboardProblem[];
   queryLang: QueryLang | null;
+  /** Whether the VAT mode came from the store's hint (the prices carry no label). */
+  vatFromHint: boolean;
   /** The first three products of the page the recipe was made on. */
   sample: { title: string; price: string; availability: string }[];
   cardsPerQuery: Record<string, number>;
@@ -151,7 +192,7 @@ const PRICE_DEFAULTS = { currency: 'PLN', vatMode: 'nieznane' } as const;
 const NO_LEXICON = withPartWords({ synonyms: [], variants: [] });
 
 /** Whether `template` holds exactly one {query} and leads to an https page of the store, short enough to save. */
-function usableTemplate(homeUrl: string, template: string): boolean {
+export function usableSearchTemplate(homeUrl: string, template: string): boolean {
   if (template.length > MAX_RECIPE_TEXT || template.split('{query}').length !== 2) return false;
   try {
     const url = template.replace('{query}', 'x');
@@ -235,15 +276,17 @@ export function buildOnboardResult(x: {
   homeUrl: string; name: string; searchTemplate: string;
   pages: OnboardPage[]; emptyPage: { doc: Document; url: string };
   today: string;
+  /** The store's hint (onboarding/hints.json): its VAT mode is used only when the prices carry no label. */
+  hint?: { vat?: 'netto' | 'brutto' };
 }): OnboardResult {
-  const stop = (problems: OnboardProblem[]): OnboardResult => ({ recipe: null, problems, queryLang: null, sample: [], cardsPerQuery: {}, outOfStock: null });
+  const stop = (problems: OnboardProblem[]): OnboardResult => ({ recipe: null, problems, queryLang: null, sample: [], cardsPerQuery: {}, outOfStock: null, vatFromHint: false });
 
   const all = [...x.pages, x.emptyPage];
   const early: OnboardProblem[] = [];
   if (all.some((p) => !sameHost(x.homeUrl, p.url))) early.push('other-host');
   if (all.some((p) => hasChallenge(p.doc))) early.push('challenge');
   if (early.length > 0) return stop(early);
-  if (!usableTemplate(x.homeUrl, x.searchTemplate)) return stop(['no-search']);
+  if (!usableSearchTemplate(x.homeUrl, x.searchTemplate)) return stop(['no-search']);
 
   const problems = new Set<OnboardProblem>();
   let first: { page: OnboardPage; draft: Draft } | null = null;
@@ -255,12 +298,16 @@ export function buildOnboardResult(x: {
     }
   }
   if (!first) {
-    return { recipe: null, problems: ['no-cards'], queryLang: null, sample: [], cardsPerQuery: Object.fromEntries(x.pages.map((p) => [p.query, 0])), outOfStock: null };
+    return { recipe: null, problems: ['no-cards'], queryLang: null, sample: [], cardsPerQuery: Object.fromEntries(x.pages.map((p) => [p.query, 0])), outOfStock: null, vatFromHint: false };
   }
 
   const start = first.page;
   const { draft } = first;
-  const vatMode = draft.priceVat;
+  // The label next to the price wins; the hint's mode serves only prices that carry none.
+  const hintVat = x.hint?.vat ?? null;
+  const vatConflict = draft.priceVat !== null && hintVat !== null && hintVat !== draft.priceVat;
+  const vatFromHint = draft.priceVat === null && hintVat !== null;
+  const vatMode = draft.priceVat ?? hintVat;
   const read = (page: OnboardPage): CardRun => readTrial(draft, page, x.homeUrl, 'PLN', vatMode ?? 'nieznane');
   const runs = x.pages.map((page) => ({ page, run: read(page) }));
   const runOf = (page: OnboardPage): CardRun => runs.find((r) => r.page === page)!.run;
@@ -280,6 +327,7 @@ export function buildOnboardResult(x: {
   if (sameLang && sameLang !== second && ownReadingFinds(sameLang, x.homeUrl)) problems.add('runs-differ');
 
   if (vatMode === null) problems.add('vat-unknown');
+  if (vatConflict) problems.add('vat-hint-conflict');
 
   const works = (lang: 'pl' | 'en'): boolean => languageWorks(runs.filter((r) => r.page.lang === lang));
   const pl = works('pl');
@@ -324,6 +372,7 @@ export function buildOnboardResult(x: {
     queryLang,
     sample: sampleOf(run1),
     outOfStock: outOfStockOf(run1, draft),
+    vatFromHint,
     cardsPerQuery: Object.fromEntries(runs.map((r) => [r.page.query, r.run.products.length])),
   };
 }

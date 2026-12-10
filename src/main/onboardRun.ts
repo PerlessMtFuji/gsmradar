@@ -11,13 +11,16 @@ import {
   deliveryLinkOf,
   detectPlatform,
   ONBOARD_QUERIES,
+  type OnboardHint,
   type OnboardPage,
   type OnboardResult,
+  parseHints,
   type Platform,
   proposeShipping,
   searchTemplateFor,
   searchTemplateFromForm,
   trimResultsPage,
+  usableSearchTemplate,
 } from '../core/onboard';
 import { readCards } from '../core/recipeAdapter';
 import { sanitizeSupported } from '../core/recipeStore';
@@ -134,6 +137,7 @@ function shippingLines(s: { raw: Partial<ShippingInfo>; accepted: ShippingInfo |
 
 interface StoreOutcome {
   host: string;
+  hint: OnboardHint | undefined;
   platform?: Platform;
   template?: string | null;
   deliveryUrl?: string | null;
@@ -152,6 +156,12 @@ function reportStore(o: StoreOutcome): void {
     `- Wzór wyszukiwania: ${o.template ?? 'brak'}`,
     `- Problemy: ${o.problems.length > 0 ? o.problems.join(', ') : 'brak'}`,
   ];
+  const h = o.hint;
+  if (h?.search) lines.push(`- Podpowiedź (onboarding/hints.json): wzór wyszukiwania z podpowiedzi${o.problems.includes('no-search') ? ' — odrzucony (nie https, inny host albo nie jedno {query})' : ''}; uwaga: ${h.note}`);
+  if (h?.vat) {
+    const how = r?.vatFromHint ? 'użyty (ceny bez etykiety)' : r?.problems.includes('vat-hint-conflict') ? 'sprzeczny z etykietą ceny' : r ? 'nieużyty (etykieta przy cenie ma pierwszeństwo)' : 'nie sprawdzono';
+    lines.push(`- Podpowiedź (onboarding/hints.json): VAT ${h.vat} — ${how}; uwaga: ${h.note}`);
+  }
   if (r) {
     lines.push('- Karty na frazę:');
     for (const [q, n] of Object.entries(r.cardsPerQuery)) lines.push(`  - „${q}”: ${n}`);
@@ -194,9 +204,10 @@ function writeStore(host: string, recipe: StoreRecipe, resultPage: OnboardPage, 
   return `tak — src/stores/supported/${host}.json, tests/fixtures/supported/${host}/ (results.html z „${resultPage.query}”, ${products.length} kart)`;
 }
 
-async function onboardStore(arg: string): Promise<boolean> {
+async function onboardStore(arg: string, hints: Record<string, OnboardHint>): Promise<boolean> {
   const host = hostName(`https://${arg.replace(/^https?:\/\//i, '')}`);
-  const out: StoreOutcome = { host, problems: [], written: 'nie', loads: 0 };
+  const hint = hints[host];
+  const out: StoreOutcome = { host, hint, problems: [], written: 'nie', loads: 0 };
   const visitor = createVisitor(host, { dump: true });
   try {
     const home = await visitor.load(`https://${arg.replace(/^https?:\/\//i, '').replace(/\/+$/, '')}/`, 'home');
@@ -214,8 +225,9 @@ async function onboardStore(arg: string): Promise<boolean> {
     // under /pl/szukaj; the platform's /szukaj redirects there and loses the query). The platform's known path
     // serves stores whose search box is not a GET form (ShopGold's posts). Only a form that looks like a search
     // counts, so a newsletter form never becomes the search address.
-    out.template = searchTemplateFromForm(home.doc, home.url) ?? searchTemplateFor(out.platform, homeUrl);
-    if (!out.template) {
+    // A hint's address replaces the detected one, and is checked the same way before anything is loaded.
+    out.template = hint?.search ?? searchTemplateFromForm(home.doc, home.url) ?? searchTemplateFor(out.platform, homeUrl);
+    if (!out.template || !usableSearchTemplate(homeUrl, out.template)) {
       out.problems.push('no-search');
       return false;
     }
@@ -232,7 +244,10 @@ async function onboardStore(arg: string): Promise<boolean> {
     if (out.deliveryUrl) shippingPages.push(await visitor.load(out.deliveryUrl, 'delivery'));
     out.shipping = shippingOf(shippingPages, homeUrl);
 
-    const result = buildOnboardResult({ homeUrl, name: host, searchTemplate: out.template, pages, emptyPage: { doc: empty.doc, url: empty.url }, today: today() });
+    const result = buildOnboardResult({
+      homeUrl, name: host, searchTemplate: out.template, pages, emptyPage: { doc: empty.doc, url: empty.url }, today: today(),
+      ...(hint?.vat ? { hint: { vat: hint.vat } } : {}),
+    });
     out.result = result;
     out.problems.push(...result.problems);
     if (!result.recipe) {
@@ -315,6 +330,25 @@ async function checkStore(file: string): Promise<boolean> {
 
 // ---------------------------------------------------------------------------------------------------------------
 
+/**
+ * onboarding/hints.json, by host; {} without the file. null (the run stops) when it is not JSON: a hint
+ * silently lost would let the automaton guess what a human already found out. Malformed entries are named.
+ */
+function readHints(): Record<string, OnboardHint> | null {
+  const file = join(root(), 'onboarding', 'hints.json');
+  if (!existsSync(file)) return {};
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (e) {
+    console.error(`onboard: ${file} nie jest poprawnym JSON-em: ${e instanceof Error ? e.message : String(e)}`);
+    return null;
+  }
+  const { hints, rejected } = parseHints(raw);
+  for (const host of rejected) console.error(`onboard: podpowiedź pominięta (brak „note” albo złe pole): ${host}`);
+  return hints;
+}
+
 /** `args`: store hosts without the scheme, or `--check`. Exit code: 0 when every store gave a recipe (no differences). */
 export async function runOnboard(args: string[]): Promise<number> {
   // Each store's hidden window closes before the next one opens: that must not end the program.
@@ -330,8 +364,10 @@ export async function runOnboard(args: string[]): Promise<number> {
     console.error('użycie: --onboard <adres-bez-https>… | --onboard --check');
     return 2;
   }
+  const hints = readHints();
+  if (!hints) return 2;
   let ok = true;
-  for (const host of hosts) ok = (await onboardStore(host)) && ok;
+  for (const host of hosts) ok = (await onboardStore(host, hints)) && ok;
   console.log(`onboard: raport w ${reportFile()}`);
   return ok ? 0 : 1;
 }

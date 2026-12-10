@@ -8,10 +8,12 @@ import {
   detectPlatform,
   ONBOARD_QUERIES,
   type OnboardPage,
+  parseHints,
   proposeShipping,
   searchTemplateFor,
   searchTemplateFromForm,
   trimResultsPage,
+  usableSearchTemplate,
 } from '../../src/core/onboard';
 import { adapterFromRecipe, readCards } from '../../src/core/recipeAdapter';
 import { sanitizeShipping } from '../../src/shared/shipping';
@@ -407,12 +409,89 @@ describe('buildOnboardResult', () => {
     const r = run(pagesOf({ pl: [plain, plainBatteries], en: [plain, plainBatteries] }));
     expect(r.problems).toEqual(['vat-unknown']);
     expect(r.recipe).toBeNull();
+    expect(r.vatFromHint).toBe(false);
+  });
+
+  const withHint = (pages: OnboardPage[], vat: 'netto' | 'brutto') =>
+    buildOnboardResult({ homeUrl: HOME, name: 'Mar-Cell', searchTemplate: SEARCH, pages, emptyPage: MARCELL_EMPTY, today: TODAY, hint: { vat } });
+
+  it('takes the VAT of a hint when the prices carry no label', () => {
+    const plain = marcellPage(unlabelled);
+    const plainBatteries = marcellPage((d) => {
+      unlabelled(d);
+      asBatteries(d);
+    });
+    const r = withHint(pagesOf({ pl: [plain, plainBatteries], en: [plain, plainBatteries] }), 'netto');
+    expect(r.problems).toEqual([]);
+    expect(r.vatFromHint).toBe(true);
+    expect(r.recipe?.vatMode).toBe('netto');
+    expect(readCards(plain, HOME, r.recipe!).products[0]?.price.vatMode).toBe('netto');
+  });
+
+  it('keeps the label of the page when a hint agrees with it, without saying the hint was used', () => {
+    const r = withHint(pagesOf({ pl: [LCD, BATTERIES], en: [LCD, BATTERIES] }), 'brutto');
+    expect(r.problems).toEqual([]);
+    expect(r.vatFromHint).toBe(false);
+    expect(r.recipe?.vatMode).toBe('brutto');
+  });
+
+  it('is vat-hint-conflict, with no recipe, when a hint contradicts the label of the page', () => {
+    const r = withHint(pagesOf({ pl: [LCD, BATTERIES], en: [LCD, BATTERIES] }), 'netto');
+    expect(r.problems).toEqual(['vat-hint-conflict']);
+    expect(r.vatFromHint).toBe(false);
+    expect(r.recipe).toBeNull();
   });
 
   it('builds the recipe without a sure empty sign, and says so', () => {
     const r = run(pagesOf({ pl: [LCD, BATTERIES], en: [LCD, BATTERIES] }), { doc: LCD, url: resultUrl('qzxv7jwk3') });
     expect(r.problems).toEqual(['no-empty-sign']);
     expect(r.recipe?.empty).toEqual({ unsure: true });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Hints
+
+describe('parseHints', () => {
+  it('reads hints by host, www. left out', () => {
+    const { hints, rejected } = parseHints({
+      'www.sklep.pl': { search: 'https://sklep.pl/szukaj?q={query}', note: 'formularz na stronie głównej' },
+      'inny.pl': { vat: 'netto', note: 'koszyk: „ceny netto”' },
+    });
+    expect(hints).toEqual({
+      'sklep.pl': { search: 'https://sklep.pl/szukaj?q={query}', note: 'formularz na stronie głównej' },
+      'inny.pl': { vat: 'netto', note: 'koszyk: „ceny netto”' },
+    });
+    expect(rejected).toEqual([]);
+  });
+
+  it.each([
+    ['without a note', { search: 'https://a.pl/?q={query}' }],
+    ['with an empty note', { vat: 'brutto', note: '  ' }],
+    ['with an unknown VAT', { vat: 'gross', note: 'x' }],
+    ['with a search that is not text', { search: 5, note: 'x' }],
+    ['with a misspelt key', { serach: 'https://a.pl/?q={query}', note: 'x' }],
+    ['that is not an object', 'netto'],
+  ])('rejects a hint %s, naming its host', (_, entry) => {
+    expect(parseHints({ 'a.pl': entry })).toEqual({ hints: {}, rejected: ['a.pl'] });
+  });
+
+  it('reads nothing from a file that is not an object of hints', () => {
+    expect(parseHints([])).toEqual({ hints: {}, rejected: ['(plik)'] });
+    expect(parseHints({})).toEqual({ hints: {}, rejected: [] });
+  });
+});
+
+describe('usableSearchTemplate', () => {
+  it.each([
+    ['https://sklep.pl/szukaj?q={query}', true],
+    ['https://www.sklep.pl/szukaj?q={query}', true],
+    ['http://sklep.pl/szukaj?q={query}', false],
+    ['https://inny.pl/szukaj?q={query}', false],
+    ['https://sklep.pl/szukaj/{query}?url={query}', false],
+    ['https://sklep.pl/szukaj', false],
+  ])('%s → %s', (template, ok) => {
+    expect(usableSearchTemplate('https://sklep.pl/', template)).toBe(ok);
   });
 });
 

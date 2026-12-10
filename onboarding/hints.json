@@ -1,0 +1,14 @@
+{
+  "a-parts.shop": {
+    "search": "https://a-parts.shop/szukaj?q={query}",
+    "note": "Strona główna https://a-parts.shop/ deklaruje w JSON-LD (schema.org SearchAction) urlTemplate https://a-parts.shop/szukaj?q={search_term_string}. Jej pole wyszukiwania to formularz bez action i bez przycisku submit (obsługiwany skryptem): wzór z niego (/kategoria?q=) dał te same 36 kart dla wszystkich czterech fraz (przebieg 2026-12-10)."
+  },
+  "fonparts.pl": {
+    "search": "https://fonparts.pl/pl/searchquery/{query}/1/desc/5",
+    "note": "Shoper, bez formularza GET na stronie głównej. Sklep sam linkuje wyszukiwanie jako https://fonparts.pl/pl/searchquery/MUSTTBY/1/desc/5?url=MUSTTBY, a JSON-LD SearchAction jako /pl_PL/searchquery/{search_term_string}/1/desc/5?url={search_term_string}; obie postacie niosą frazę dwa razy, wzór może mieć jedno {query}, więc zostaje fraza w ścieżce bez ?url= — czy sklep tak szuka, rozstrzyga przebieg automatu (zgodność kart z frazami)."
+  },
+  "sklep.kolegainformatyk.pl": {
+    "search": "https://sklep.kolegainformatyk.pl/produkty?q={query}",
+    "note": "Strona główna https://sklep.kolegainformatyk.pl/ nie ma formularza wyszukiwania (pola type=search bez formularza i bez name, obsługiwane skryptem); deklaruje w JSON-LD (schema.org SearchAction) urlTemplate https://sklep.kolegainformatyk.pl/produkty?q={search_term_string}."
+  }
+}
