@@ -70,6 +70,7 @@ describe('sanitizeSettings', () => {
       compareVat: 'brutto',
       sort: 'price-asc',
       availableFirst: true,
+      shippingOverrides: {},
     });
   });
   it('defaults the sort to cheapest first with available offers on top', () => {
@@ -80,6 +81,34 @@ describe('sanitizeSettings', () => {
   });
   it('replaces an unknown sort and a non-boolean availableFirst with defaults', () => {
     expect(sanitizeSettings({ sort: 'cheapest', availableFirst: 'yes' })).toMatchObject({ sort: 'price-asc', availableFirst: true });
+  });
+});
+
+describe('sanitizeSettings shippingOverrides', () => {
+  const ok = { freeFrom: 150, cost: 12.5, setAt: '2026-12-10' };
+  it('defaults to an empty object for settings saved by an older version', () => {
+    expect(sanitizeSettings({ compareVat: 'netto' }).shippingOverrides).toEqual({});
+    expect(DEFAULT_SETTINGS.shippingOverrides).toEqual({});
+  });
+  it('keeps valid overrides, including a null threshold', () => {
+    const o = { a: ok, b: { freeFrom: null, cost: 0, setAt: '2026-01-02' } };
+    expect(sanitizeSettings({ shippingOverrides: o }).shippingOverrides).toEqual(o);
+  });
+  it.each([
+    ['negative cost', { ...ok, cost: -1 }],
+    ['zero threshold', { ...ok, freeFrom: 0 }],
+    ['negative threshold', { ...ok, freeFrom: -5 }],
+    ['undefined threshold', { cost: 1, setAt: '2026-12-10' }],
+    ['bad date', { ...ok, setAt: '10.12.2026' }],
+    ['non-numeric cost', { ...ok, cost: '12' }],
+    ['non-finite cost', { ...ok, cost: Infinity }],
+    ['not an object', 'x'],
+  ])('drops an entry with %s but keeps the others', (_n, bad) => {
+    expect(sanitizeSettings({ shippingOverrides: { bad, good: ok } }).shippingOverrides).toEqual({ good: ok });
+  });
+  it('falls back to {} for a non-object value', () => {
+    expect(sanitizeSettings({ shippingOverrides: [ok] }).shippingOverrides).toEqual({});
+    expect(sanitizeSettings({ shippingOverrides: 5 }).shippingOverrides).toEqual({});
   });
 });
 

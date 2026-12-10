@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sanitizeShipping } from '../../src/shared/shipping';
+import { effectiveShipping, sanitizeShipping, shippingBadge, type ShippingInfo } from '../../src/shared/shipping';
 
 const HOME = 'https://www.sklep.pl/';
 const good = () => ({
@@ -59,5 +59,102 @@ describe('sanitizeShipping', () => {
 
   it('returns null for non-objects', () => {
     for (const v of [null, undefined, 5, 'x', [], [good()]]) expect(sanitizeShipping(v, HOME)).toBeNull();
+  });
+});
+
+const info = (o: Partial<ShippingInfo> = {}): ShippingInfo => ({
+  currency: 'PLN', vat: 'brutto', freeFrom: 100, methods: [{ label: 'Paczkomat InPost', cost: 9.99 }, { label: 'Kurier', cost: 14.5 }],
+  checkedAt: '2026-12-10', sourceUrl: 'https://www.sklep.pl/dostawa', ...o,
+});
+const price = (amount: number | null, vatMode: 'netto' | 'brutto' | 'nieznane' = 'brutto', currency: 'PLN' | 'EUR' = 'PLN') => ({ amount, currency, vatMode });
+
+describe('effectiveShipping', () => {
+  const o = { freeFrom: 200, cost: 15, setAt: '2026-11-01' };
+  it('is null with neither info nor override', () => {
+    expect(effectiveShipping(undefined, undefined, 'PLN')).toBeNull();
+  });
+  it('returns the info untouched without an override', () => {
+    expect(effectiveShipping(info(), undefined, 'PLN')).toEqual(info());
+  });
+  it('builds data from an override alone', () => {
+    expect(effectiveShipping(undefined, o, 'PLN')).toEqual({
+      currency: 'PLN', vat: 'brutto', freeFrom: 200, methods: [{ label: 'wysyłka', cost: 15 }], checkedAt: '2026-11-01', sourceUrl: '',
+    });
+  });
+  it('replaces threshold and methods but keeps freeNote and sourceUrl', () => {
+    expect(effectiveShipping(info({ freeNote: 'min. 2 produkty' }), o, 'PLN')).toEqual({
+      currency: 'PLN', vat: 'brutto', freeFrom: 200, freeNote: 'min. 2 produkty', methods: [{ label: 'wysyłka', cost: 15 }],
+      checkedAt: '2026-11-01', sourceUrl: 'https://www.sklep.pl/dostawa',
+    });
+  });
+  it('null freeFrom in the override means no threshold', () => {
+    expect(effectiveShipping(info(), { ...o, freeFrom: null }, 'PLN')?.freeFrom).toBeUndefined();
+  });
+  it('uses the store currency for an override', () => {
+    expect(effectiveShipping(undefined, o, 'EUR')?.currency).toBe('EUR');
+  });
+});
+
+describe('shippingBadge', () => {
+  it('is null without data', () => {
+    expect(shippingBadge(price(50), null, 'brutto')).toBeNull();
+  });
+  it('is null when currencies differ', () => {
+    expect(shippingBadge(price(50, 'brutto', 'EUR'), info(), 'brutto')).toBeNull();
+  });
+  it('is free at or above the threshold, equal included', () => {
+    expect(shippingBadge(price(100), info(), 'brutto')).toMatchObject({ kind: 'free', text: 'wysyłka gratis' });
+    expect(shippingBadge(price(130), info(), 'brutto')).toMatchObject({ kind: 'free' });
+  });
+  it('marks free shipping with an asterisk when there is a note', () => {
+    expect(shippingBadge(price(130), info({ freeNote: 'min. 2 produkty' }), 'brutto')?.text).toBe('wysyłka gratis*');
+  });
+  it('shows the cheapest method below the threshold', () => {
+    expect(shippingBadge(price(50), info(), 'brutto')).toMatchObject({ kind: 'cost', text: '+9,99 zł wysyłka' });
+  });
+  it('shows cost without a threshold', () => {
+    expect(shippingBadge(price(5000), info({ freeFrom: undefined }), 'brutto')).toMatchObject({ kind: 'cost', text: '+9,99 zł wysyłka' });
+  });
+  it('drops ",00" from whole amounts', () => {
+    expect(shippingBadge(price(50), info({ methods: [{ label: 'x', cost: 12 }] }), 'brutto')?.text).toBe('+12 zł wysyłka');
+  });
+  it('converts the cost to compareVat and marks it with a tilde', () => {
+    // 10 netto -> 12.30 brutto
+    expect(shippingBadge(price(50), info({ vat: 'netto', methods: [{ label: 'x', cost: 10 }] }), 'brutto')?.text).toBe('+≈12,30 zł wysyłka');
+  });
+  it('compares netto threshold with a brutto price after conversion', () => {
+    const i = info({ vat: 'netto', freeFrom: 250 }); // 250 netto = 307.50 brutto
+    expect(shippingBadge(price(290, 'brutto'), i, 'brutto')?.kind).toBe('cost');
+    expect(shippingBadge(price(310, 'brutto'), i, 'brutto')?.kind).toBe('free');
+  });
+  it('never converts EUR amounts', () => {
+    const i = info({ currency: 'EUR', vat: 'netto', freeFrom: undefined, methods: [{ label: 'DHL', cost: 7.3 }] });
+    expect(shippingBadge(price(50, 'brutto', 'EUR'), i, 'brutto')?.text).toBe('+7,30 € wysyłka');
+  });
+  it('is an info badge without a price amount', () => {
+    expect(shippingBadge(price(null), info({ freeFrom: 150 }), 'brutto')).toMatchObject({ kind: 'info', text: 'wysyłka 9,99 zł · gratis od 150 zł' });
+  });
+  it('omits the threshold part when there is none', () => {
+    expect(shippingBadge(price(null), info({ freeFrom: undefined }), 'brutto')?.text).toBe('wysyłka 9,99 zł');
+  });
+  it('treats an unknown vat mode as no price', () => {
+    expect(shippingBadge(price(500, 'nieznane'), info(), 'brutto')).toMatchObject({ kind: 'info', text: 'wysyłka 9,99 zł · gratis od 100 zł' });
+  });
+  it('converts both amounts in an info badge, with a tilde each', () => {
+    const i = info({ vat: 'netto', freeFrom: 100, methods: [{ label: 'x', cost: 10 }] });
+    expect(shippingBadge(price(null), i, 'brutto')?.text).toBe('wysyłka ≈12,30 zł · gratis od ≈123 zł');
+  });
+  it('does not mark EUR info amounts', () => {
+    const i = info({ currency: 'EUR', vat: 'netto', freeFrom: 100, methods: [{ label: 'x', cost: 7.3 }] });
+    expect(shippingBadge(price(null, 'brutto', 'EUR'), i, 'brutto')?.text).toBe('wysyłka 7,30 € · gratis od 100 €');
+  });
+  it('writes the tooltip with threshold, methods and check date', () => {
+    const b = shippingBadge(price(50), info({ freeNote: 'min. 2 produkty' }), 'brutto');
+    expect(b?.tooltip).toBe(
+      'Darmowa dostawa od 100 zł brutto (min. 2 produkty)\nPaczkomat InPost: 9,99 zł brutto\nKurier: 14,50 zł brutto\nSprawdzono: 2026-12-10',
+    );
+  });
+  it('leaves the threshold line out of the tooltip when there is none', () => {
+    expect(shippingBadge(price(50), info({ freeFrom: undefined, vat: 'netto' }), 'brutto')?.tooltip.split('\n')[0]).toBe('Paczkomat InPost: 9,99 zł netto');
   });
 });

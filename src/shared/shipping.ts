@@ -1,5 +1,6 @@
 import { isStoreUrl } from '../core/diagnostics';
-import type { Currency } from './types';
+import { convertVat } from './price';
+import type { Currency, VatMode } from './types';
 
 export interface ShippingMethod { label: string; cost: number }
 export interface ShippingInfo {
@@ -56,4 +57,62 @@ export function sanitizeShipping(raw: unknown, homeUrl: string): ShippingInfo | 
     out.freeNote = raw.freeNote;
   }
   return out;
+}
+
+/** What the user typed in for a store whose shipping could not be read; always brutto. */
+export interface ShippingOverride { freeFrom: number | null; cost: number; setAt: string }
+
+/** The data after applying the user's entry; null when there is neither. The result is not re-sanitized, so sourceUrl may be ''. */
+export function effectiveShipping(info: ShippingInfo | undefined, o: ShippingOverride | undefined, currency: Currency): ShippingInfo | null {
+  if (!o) return info ?? null;
+  const out: ShippingInfo = {
+    currency,
+    vat: 'brutto',
+    methods: [{ label: 'wysyłka', cost: o.cost }],
+    checkedAt: o.setAt,
+    sourceUrl: info?.sourceUrl ?? '',
+  };
+  if (o.freeFrom !== null) out.freeFrom = o.freeFrom;
+  if (info?.freeNote !== undefined) out.freeNote = info.freeNote;
+  return out;
+}
+
+export interface ShippingBadge { kind: 'free' | 'cost' | 'info'; text: string; tooltip: string }
+
+const SIGN: Record<Currency, string> = { PLN: 'zł', EUR: '€', USD: '$', GBP: '£' };
+
+function amountText(n: number, c: Currency): string {
+  return `${n.toFixed(2).replace('.', ',').replace(/,00$/, '')} ${SIGN[c]}`;
+}
+
+/** The badge for one offer; null when there is nothing trustworthy to say. */
+export function shippingBadge(
+  price: { amount: number | null; currency: Currency; vatMode: VatMode },
+  info: ShippingInfo | null,
+  compareVat: 'netto' | 'brutto',
+): ShippingBadge | null {
+  if (!info || price.currency !== info.currency) return null;
+  const c = info.currency;
+  // EUR amounts are never converted: the rate would be a guess, and so would the "≈".
+  const convert = info.vat !== compareVat && c !== 'EUR';
+  const shown = (n: number): string => (convert ? '≈' : '') + amountText(convert ? convertVat(n, info.vat, compareVat) : n, c);
+
+  const lines: string[] = [];
+  if (info.freeFrom !== undefined) {
+    lines.push(`Darmowa dostawa od ${amountText(info.freeFrom, c)} ${info.vat}${info.freeNote ? ` (${info.freeNote})` : ''}`);
+  }
+  for (const m of info.methods) lines.push(`${m.label}: ${amountText(m.cost, c)} ${info.vat}`);
+  lines.push(`Sprawdzono: ${info.checkedAt}`);
+  const tooltip = lines.join('\n');
+
+  const cost = info.methods[0]!.cost;
+  if (price.amount === null || price.vatMode === 'nieznane') {
+    const text = `wysyłka ${shown(cost)}` + (info.freeFrom !== undefined ? ` · gratis od ${shown(info.freeFrom)}` : '');
+    return { kind: 'info', text, tooltip };
+  }
+  if (info.freeFrom !== undefined) {
+    const amount = price.vatMode === info.vat || c === 'EUR' ? price.amount : convertVat(price.amount, price.vatMode, info.vat);
+    if (amount >= info.freeFrom) return { kind: 'free', text: `wysyłka gratis${info.freeNote ? '*' : ''}`, tooltip };
+  }
+  return { kind: 'cost', text: `+${shown(cost)} wysyłka`, tooltip };
 }

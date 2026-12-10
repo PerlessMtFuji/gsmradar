@@ -1,3 +1,4 @@
+import type { ShippingOverride } from './shipping';
 export type Currency = 'PLN' | 'EUR' | 'USD' | 'GBP';
 export type VatMode = 'netto' | 'brutto' | 'nieznane';
 
@@ -46,6 +47,8 @@ export interface Settings {
   compareVat: 'netto' | 'brutto';
   sort: SortKey;
   availableFirst: boolean;
+  /** Shipping typed in by the user, by store id. */
+  shippingOverrides: Record<string, ShippingOverride>;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -54,6 +57,7 @@ export const DEFAULT_SETTINGS: Settings = {
   compareVat: 'brutto',
   sort: 'price-asc',
   availableFirst: true,
+  shippingOverrides: {},
 };
 
 export interface StoreUpdate {
