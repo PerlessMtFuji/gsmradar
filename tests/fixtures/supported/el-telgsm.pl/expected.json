@@ -1,0 +1,24 @@
+{
+  "products": [
+    {
+      "title": "WYŚWIETLACZ LCD iPHONE 13 6.1 FULL HD INCELL (Change IC) JK czarny",
+      "amount": 125.99,
+      "inStock": null
+    },
+    {
+      "title": "WYŚWIETLACZ LCD iPHONE 13 MINI 5.4 FULL HD INCELL JK czarny",
+      "amount": 159.99,
+      "inStock": null
+    },
+    {
+      "title": "WYŚWIETLACZ LCD iPHONE 13 PRO MAX 6.1 SOFT OLED (Change IC) JK czarny",
+      "amount": 239.99,
+      "inStock": null
+    },
+    {
+      "title": "WYŚWIETLACZ LCD iPHONE 13 PRO MAX 6.7 FULL HD INCELL (Change IC) JK czarny",
+      "amount": 149.99,
+      "inStock": null
+    }
+  ]
+}

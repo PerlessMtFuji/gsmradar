@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "id": "u-gsm-club-pl",
+  "name": "gsm-club.pl",
+  "homeUrl": "https://gsm-club.pl/",
+  "loginUrl": "https://gsm-club.pl/",
+  "taughtAt": "2026-12-10",
+  "currency": "PLN",
+  "vatMode": "brutto",
+  "search": {
+    "kind": "url",
+    "template": "https://gsm-club.pl/szukaj?controller=search&orderby=position&orderway=desc&search_query={query}"
+  },
+  "card": "li.ajax_block_product.col-xs-12",
+  "fields": {
+    "title": {
+      "selector": "h5"
+    },
+    "url": {
+      "selector": ".product-name",
+      "attr": "href"
+    },
+    "price": {
+      "selector": "div.content_price.col-xs-5.col-md-12 > span.price.product-price > span"
+    },
+    "image": {
+      "selector": ".replace-2x.img-responsive",
+      "from": "img"
+    }
+  },
+  "empty": {
+    "selector": "p.alert.alert-warning"
+  },
+  "login": {
+    "mode": "none"
+  },
+  "priceRate": 1,
+  "queryLang": "both"
+}

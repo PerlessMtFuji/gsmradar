@@ -1,0 +1,29 @@
+{
+  "products": [
+    {
+      "title": "LCD IPHONE 13 FHD1080P SUPPORT IC CHANGE BLACK",
+      "amount": 97.56,
+      "inStock": true
+    },
+    {
+      "title": "LCD IPHONE 13 PRO MAX FHD1080p SUPPORT IC CHANGE",
+      "amount": 113.82,
+      "inStock": true
+    },
+    {
+      "title": "LCD IPHONE 13 PRO IC CHANGE BLACK SOFT OLED",
+      "amount": 178.86,
+      "inStock": false
+    },
+    {
+      "title": "LCD IPHONE 13 PRO FHD1080 SUPPORT IC CHANGE",
+      "amount": 105.69,
+      "inStock": true
+    },
+    {
+      "title": "LCD IPHONE 13 SUPPORT IC CHANGE BLACK SOFT OLED",
+      "amount": 186.99,
+      "inStock": true
+    }
+  ]
+}

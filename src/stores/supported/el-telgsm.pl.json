@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "id": "u-el-telgsm-pl",
+  "name": "el-telgsm.pl",
+  "homeUrl": "https://el-telgsm.pl/",
+  "loginUrl": "https://el-telgsm.pl/",
+  "taughtAt": "2026-12-10",
+  "currency": "PLN",
+  "vatMode": "brutto",
+  "search": {
+    "kind": "url",
+    "template": "https://el-telgsm.pl/szukaj?controller=search&orderby=position&orderway=desc&search_query={query}"
+  },
+  "card": "div.col-xl-3.col-lg-3.col-md-4.col-sm-6.col-xs-12",
+  "fields": {
+    "title": {
+      "selector": "h5.product-name"
+    },
+    "url": {
+      "selector": ".product-name.inslide-url.main_color-hover-color",
+      "attr": "href"
+    },
+    "price": {
+      "selector": ".price.price-tax-incl"
+    },
+    "image": {
+      "selector": ".img-responsive.transition-300",
+      "from": "img"
+    }
+  },
+  "empty": {
+    "selector": "section.page-content.page-not-found.text-xs-center > h4:not([class])"
+  },
+  "login": {
+    "mode": "none"
+  },
+  "priceRate": 1,
+  "queryLang": "pl"
+}

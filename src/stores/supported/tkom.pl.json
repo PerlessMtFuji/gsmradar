@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "id": "u-tkom-pl",
+  "name": "tkom.pl",
+  "homeUrl": "https://tkom.pl/",
+  "loginUrl": "https://tkom.pl/",
+  "taughtAt": "2026-12-10",
+  "currency": "PLN",
+  "vatMode": "netto",
+  "search": {
+    "kind": "url",
+    "template": "https://tkom.pl/szukaj?s={query}&controller=search"
+  },
+  "card": "div.products-list__block.products-list__block--grid-small",
+  "fields": {
+    "title": {
+      "selector": ".product-miniature__title"
+    },
+    "url": {
+      "selector": "h2.product-miniature__title > a",
+      "attr": "href"
+    },
+    "price": {
+      "selector": ".price-tax-excluded"
+    },
+    "availability": {
+      "selector": ".product-miniature__info"
+    },
+    "image": {
+      "selector": ".img-fluid.product-miniature__thumb-primary",
+      "from": "img"
+    }
+  },
+  "empty": {
+    "selector": "section.page-content.page-not-found"
+  },
+  "login": {
+    "mode": "none"
+  },
+  "priceRate": 1,
+  "queryLang": "pl",
+  "shipping": {
+    "currency": "PLN",
+    "vat": "brutto",
+    "freeFrom": 150,
+    "methods": [
+      {
+        "label": "DPD Pickup (punkt, automat)",
+        "cost": 10
+      },
+      {
+        "label": "Kurier GLS lub DPD",
+        "cost": 16
+      }
+    ],
+    "checkedAt": "2026-12-10",
+    "sourceUrl": "https://tkom.pl/content/regulamin"
+  }
+}

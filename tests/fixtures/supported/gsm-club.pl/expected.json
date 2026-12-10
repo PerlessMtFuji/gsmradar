@@ -1,0 +1,29 @@
+{
+  "products": [
+    {
+      "title": "iPHONE 13 PRO 6,1'' Wyświetlacz LCD OLED SOFT JK",
+      "amount": 194.99,
+      "inStock": null
+    },
+    {
+      "title": "iPHONE 13 13 PRO 6.1'' PROTECTOR SZKŁO HARTOWANE NA LCD 9H 6D black",
+      "amount": 7.99,
+      "inStock": null
+    },
+    {
+      "title": "iPHONE 13 PRO 6,1'' Wyświetlacz LCD INCELL JH",
+      "amount": 99.99,
+      "inStock": null
+    },
+    {
+      "title": "iPHONE 13 PRO 6,1'' Wyświetlacz LCD OLED SOFT",
+      "amount": 249.99,
+      "inStock": null
+    },
+    {
+      "title": "iPHONE 13 MINI 5.4'' Wyświetlacz LCD INCELL JH",
+      "amount": 74.99,
+      "inStock": null
+    }
+  ]
+}
