@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "id": "u-mobilepart-pl",
+  "name": "mobilepart.pl",
+  "homeUrl": "https://mobilepart.pl/",
+  "loginUrl": "https://mobilepart.pl/",
+  "taughtAt": "2026-12-10",
+  "currency": "PLN",
+  "vatMode": "brutto",
+  "search": {
+    "kind": "url",
+    "template": "https://mobilepart.pl/pl/szukaj?s={query}"
+  },
+  "card": "div.products-list__block.products-list__block--list",
+  "fields": {
+    "title": {
+      "selector": ".text-reset"
+    },
+    "url": {
+      "selector": ".text-reset",
+      "attr": "href"
+    },
+    "price": {
+      "selector": ".price"
+    },
+    "availability": {
+      "selector": ".mp-category-product__stock.is-unavailable",
+      "whenAbsent": "in-stock"
+    },
+    "image": {
+      "selector": ".img-fluid.rounded",
+      "from": "img"
+    }
+  },
+  "empty": {
+    "selector": "section.page-content.page-not-found"
+  },
+  "login": {
+    "mode": "none"
+  },
+  "priceRate": 1,
+  "queryLang": "pl",
+  "shipping": {
+    "currency": "PLN",
+    "vat": "brutto",
+    "freeFrom": 100,
+    "freeNote": "nie dotyczy Paczki w Weekend (19,99 zł)",
+    "methods": [
+      {
+        "label": "DPD Pickup",
+        "cost": 5.99
+      },
+      {
+        "label": "Paczkomaty InPost",
+        "cost": 9.99
+      },
+      {
+        "label": "Kurier InPost",
+        "cost": 9.99
+      },
+      {
+        "label": "Kurier DPD",
+        "cost": 9.99
+      }
+    ],
+    "checkedAt": "2026-12-10",
+    "sourceUrl": "https://mobilepart.pl/terminy-dostaw"
+  }
+}

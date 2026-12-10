@@ -1,0 +1,29 @@
+{
+  "products": [
+    {
+      "title": "Wyświetlacz do Apple iPhone 13 Soft OLED Wymienny IC",
+      "amount": 249,
+      "inStock": true
+    },
+    {
+      "title": "Wyświetlacz do Apple iPhone 13 Incell FHD Wymienny IC",
+      "amount": 139,
+      "inStock": true
+    },
+    {
+      "title": "Wyświetlacz do Apple iPhone 13 Pro Hard OLED Wymienny IC",
+      "amount": 239.9,
+      "inStock": true
+    },
+    {
+      "title": "Wyświetlacz do Apple iPhone 13 Mini Incell FHD Wymienny IC",
+      "amount": 174.9,
+      "inStock": true
+    },
+    {
+      "title": "Wyświetlacz do Apple iPhone 13 Pro Max Soft OLED Wymienny IC",
+      "amount": 279.9,
+      "inStock": true
+    }
+  ]
+}

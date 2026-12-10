@@ -1,0 +1,29 @@
+{
+  "products": [
+    {
+      "title": "iPhone 13 A2482 LCD Incell Zamiennik",
+      "amount": 65,
+      "inStock": true
+    },
+    {
+      "title": "iPhone 13 LCD Ramka Incell Wersja JK Zamiennik",
+      "amount": 93,
+      "inStock": true
+    },
+    {
+      "title": "iPhone 13 A2633 Zmienne IC LCD Oled Wersja GX Zamiennik",
+      "amount": 139,
+      "inStock": true
+    },
+    {
+      "title": "iPhone 13 LCD Oryginał Refabrykowany Diagnostic z Możliwością Przypisania",
+      "amount": 341,
+      "inStock": true
+    },
+    {
+      "title": "iPhone 13 LCD Oryginał Oryginalny z demontażu Diagnostic z Możliwością Przypisania",
+      "amount": 360,
+      "inStock": true
+    }
+  ]
+}
