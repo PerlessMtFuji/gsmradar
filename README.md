@@ -92,6 +92,18 @@ wyników, oczekiwane produkty) oraz sekcję w `onboarding/report.md`; pełne zrz
 `onboarding/pages/<host>/` (poza gitem). Przed commitem porównaj 3 produkty i wysyłkę z raportu z prawdziwym
 sklepem. Kod wyjścia 0, gdy każdy sklep dał przepis (przy `--check`: brak różnic).
 
+Raport i zrzuty: `onboarding/report.md` (co automat odczytał i jakie problemy zgłosił) oraz `onboarding/pages/<host>/`
+(poza gitem).
+
+`onboarding/hints.json` — podpowiedzi dla pojedynczych sklepów, gdy automat sam czegoś nie ustali: wzór wyszukiwania
+(`search`, z `{query}`) albo tryb VAT (`vat`: `netto`/`brutto`, używany tylko gdy cena na liście nie ma etykiety).
+Każdy wpis wymaga `note` z dowodem (cytat z regulaminu i adres strony); wpis bez notatki odrzuca automat, a podpowiedź
+VAT sprzeczna z etykietą na stronie blokuje przepis.
+
+Przepis wchodzi do repozytorium dopiero po porównaniu z prawdziwym sklepem: 3 pierwsze produkty (tytuł, cena,
+dostępność), produkt niedostępny, jeśli sklep go oznacza, i warunki dostawy. Co już sprawdzono i co pominięto:
+`docs/stores.md`.
+
 `npx electron . --smoke "lcd iphone 13" zrzut.png` (po `npm run build`) wykonuje wyszukanie w prawdziwym oknie,
 wypisuje stany hurtowni i zapisuje zrzut ekranu.
 
