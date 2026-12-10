@@ -21,6 +21,25 @@ export const gsmok: StoreAdapter = {
   // Every card labels its prices "Netto" and "Brutto"; we read the one labelled Netto.
   defaultVatMode: 'netto',
   requiresLogin: false,
+  // Read from the shop's public shipping page on 2026-12-10 (prices there are brutto).
+  shipping: {
+    currency: 'PLN',
+    vat: 'brutto',
+    freeFrom: 59,
+    freeNote: 'od 59 zł: InPost Paczkomat i Orlen Paczka; DPD punkty od 99 zł; kurierzy od 250–500 zł',
+    methods: [
+      { label: 'Orlen Paczka', cost: 8 },
+      { label: 'DPD Automaty i Punkty Odbioru', cost: 10 },
+      { label: 'InPost Paczkomat', cost: 12 },
+      { label: 'DHL Automaty BOX', cost: 14 },
+      { label: 'InPost Kurier', cost: 14 },
+      { label: 'GLS Kurier', cost: 15 },
+      { label: 'DHL Kurier', cost: 16 },
+      { label: 'DPD Kurier', cost: 16 },
+    ],
+    checkedAt: '2026-12-10',
+    sourceUrl: 'https://gsmok.pl/koszty-wysylki-im24-is36',
+  },
   selectors: {
     results: CARD,
     // The "Brak wyników" box carries no class of its own, only layout utilities. The new layout draws it

@@ -16,6 +16,19 @@ export const marcell: StoreAdapter = {
   // Every card labels its main price "cena brutto:".
   defaultVatMode: 'brutto',
   requiresLogin: false,
+  // Read from the shop's public shipping page on 2026-12-10.
+  shipping: {
+    currency: 'PLN',
+    vat: 'brutto',
+    freeFrom: 199,
+    methods: [
+      { label: 'InPost Paczkomat', cost: 12.99 },
+      { label: 'Kurier DHL / GLS', cost: 15.99 },
+      { label: 'Kurier InPost', cost: 15.99 },
+    ],
+    checkedAt: '2026-12-10',
+    sourceUrl: 'https://mar-cell.pl/content/1-wysylka-i-zwroty',
+  },
   selectors: {
     // The no-results page renders inside #js-product-list too, so the container alone is not enough.
     results: '#js-product-list article.product-miniature',
