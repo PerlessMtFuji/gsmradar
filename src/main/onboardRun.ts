@@ -41,12 +41,15 @@ const today = (): string => {
 
 interface Loaded { html: string; url: string; doc: Document }
 
-/** One hidden window in the in-memory session `onboard-<host>`; each page is saved in onboarding/pages/<host>/. */
-function createVisitor(host: string) {
+/**
+ * One hidden window in the in-memory session `onboard-<host>`; with `dump` (not in --check, which writes
+ * nothing but its report) each page is saved in onboarding/pages/<host>/.
+ */
+function createVisitor(host: string, o: { dump: boolean }) {
   const partition = `onboard-${host}`;
   const driver = createElectronDriver(partition, { partition });
   const dumpDir = join(root(), 'onboarding', 'pages', host);
-  mkdirSync(dumpDir, { recursive: true });
+  if (o.dump) mkdirSync(dumpDir, { recursive: true });
   let loads = 0;
   return {
     get loads() {
@@ -64,9 +67,11 @@ function createVisitor(host: string) {
         clearTimeout(timer);
       }
       while (Date.now() < deadline && !(await driver.loaded())) await sleep(250);
+      // Past the page's time limit: stop the load, so nothing of it carries over into the next page's.
+      if (!(await driver.loaded()) && !driver.window.isDestroyed()) driver.window.webContents.stop();
       await sleep(SETTLE_MS);
       const snap = await driver.snapshot();
-      writeFileSync(join(dumpDir, `${name}.html`), snap.html, 'utf8');
+      if (o.dump) writeFileSync(join(dumpDir, `${name}.html`), snap.html, 'utf8');
       console.log(`onboard: ${host}: ${name} <- ${snap.url}`);
       return { ...snap, doc: parseHtml(snap.html, snap.url) };
     },
@@ -202,7 +207,7 @@ function writeStore(host: string, recipe: StoreRecipe, resultPage: OnboardPage, 
 async function onboardStore(arg: string): Promise<boolean> {
   const host = hostName(`https://${arg.replace(/^https?:\/\//i, '')}`);
   const out: StoreOutcome = { host, problems: [], written: 'nie', loads: 0 };
-  const visitor = createVisitor(host);
+  const visitor = createVisitor(host, { dump: true });
   try {
     const home = await visitor.load(`https://${arg.replace(/^https?:\/\//i, '').replace(/\/+$/, '')}/`, 'home');
     if (!sameStoreHost(host, home.url)) {
@@ -217,7 +222,8 @@ async function onboardStore(arg: string): Promise<boolean> {
     out.platform = detectPlatform(home.html);
     // The page's own search form first: it names the store's real address (mobilepart.pl's PrestaShop searches
     // under /pl/szukaj; the platform's /szukaj redirects there and loses the query). The platform's known path
-    // serves stores whose search box is not a GET form (ShopGold's posts).
+    // serves stores whose search box is not a GET form (ShopGold's posts). Only a form that looks like a search
+    // counts, so a newsletter form never becomes the search address.
     out.template = searchTemplateFromForm(home.doc, home.url) ?? searchTemplateFor(out.platform, homeUrl);
     if (!out.template) {
       out.problems.push('no-search');
@@ -286,7 +292,7 @@ async function checkStore(file: string): Promise<boolean> {
     return false;
   }
   const lang = recipe.queryLang === 'en' ? 'en' : 'pl';
-  const visitor = createVisitor(host);
+  const visitor = createVisitor(host, { dump: false });
   try {
     const runs = [];
     for (const [i, q] of ONBOARD_QUERIES.filter((q) => q.lang === lang).slice(0, 2).entries()) {
