@@ -164,6 +164,8 @@ const sentSuffix = (sent: string | undefined): string => (sent === undefined ? '
 
 export function statusLabel(s: StoreStatus): string {
   switch (s.kind) {
+    case 'queued':
+      return 'w kolejce';
     case 'searching':
       return 'szuka…';
     case 'ok':

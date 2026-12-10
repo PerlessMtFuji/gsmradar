@@ -9,6 +9,8 @@ export interface SearchSessionDeps {
   parse: RunOptions['parse'];
   getSettings: () => Settings;
   emit: (u: StoreUpdate) => void;
+  /** How many stores may work at once; the rest wait as "queued". Default 6. */
+  maxParallel?: number;
 }
 
 export interface SearchSession {
@@ -17,30 +19,96 @@ export interface SearchSession {
   cancel(storeId: string): void;
 }
 
+const DEFAULT_MAX_PARALLEL = 6;
+
 /**
- * Runs searches across all stores in parallel. Starting a new search cancels the
- * one in flight, and nothing from a cancelled search is emitted afterwards.
+ * Runs searches across the stores, at most `maxParallel` at a time (the rest wait in list order).
+ * Starting a new search cancels the one in flight and clears its queue, and nothing from a
+ * cancelled search is emitted afterwards.
  */
 export function createSearchSession(deps: SearchSessionDeps): SearchSession {
+  const maxParallel = Math.max(1, deps.maxParallel ?? DEFAULT_MAX_PARALLEL);
   let lastId = 0;
-  /** The running search's stores, each with its own stop switch. */
+  /** The running search's stores that have started, each with its own stop switch. */
   let current = new Map<string, AbortController>();
+  /** The running search's stores still waiting for a free slot. */
+  let waiting: StoreAdapter[] = [];
   let currentQuery: string | undefined;
-  let running = 0;
+  /** Stores of the current search that are working or waiting. */
+  let pending = 0;
 
   return {
     cancel(storeId) {
       current.get(storeId)?.abort();
+      const at = waiting.findIndex((a) => a.id === storeId);
+      if (at >= 0) {
+        // A store that never started frees no slot, but it no longer counts as pending.
+        waiting.splice(at, 1);
+        pending -= 1;
+      }
     },
     search(query) {
       // Enter held down or an impatient second click must not send the shops the same request again.
-      if (query === currentQuery && running > 0) return lastId;
+      if (query === currentQuery && pending > 0) return lastId;
       currentQuery = query;
-      running = 0;
+      pending = 0;
       for (const controller of current.values()) controller.abort();
       const mine = (current = new Map());
+      const queue: StoreAdapter[] = (waiting = []);
       const searchId = ++lastId;
       const settings = deps.getSettings();
+      let active = 0;
+
+      const isCurrent = () => current === mine;
+
+      /** Gives every free slot to the next waiting store; a stale search starts nothing. */
+      const pump = (): void => {
+        while (isCurrent() && active < maxParallel && queue.length > 0) {
+          const adapter = queue.shift();
+          if (!adapter) break;
+          const storeId = adapter.id;
+          deps.emit({ searchId, storeId, status: { kind: 'searching' }, products: [] });
+          let driver: PageDriver;
+          try {
+            driver = deps.makeDriver(storeId);
+          } catch (e) {
+            const message = e instanceof Error ? e.message : String(e);
+            pending -= 1;
+            deps.emit({ searchId, storeId, status: { kind: 'error', message }, products: [] });
+            continue;
+          }
+          active += 1;
+          const controller = new AbortController();
+          mine.set(storeId, controller);
+          let released = false;
+          const release = (): void => {
+            if (released) return;
+            released = true;
+            // A newer search has taken over; its own counts started from zero.
+            if (!isCurrent()) return;
+            active -= 1;
+            pending -= 1;
+            pump();
+          };
+          void runStoreSearch(adapter, query, driver, {
+            timeoutMs: settings.timeoutMs,
+            signal: controller.signal,
+            parse: deps.parse,
+          }).then(
+            (outcome) => {
+              if (isCurrent() && outcome && !controller.signal.aborted) deps.emit({ searchId, storeId, ...outcome });
+              release();
+            },
+            (e: unknown) => {
+              if (isCurrent() && !controller.signal.aborted) {
+                const message = e instanceof Error ? e.message : String(e);
+                deps.emit({ searchId, storeId, status: { kind: 'error', message }, products: [] });
+              }
+              release();
+            },
+          );
+        }
+      };
 
       for (const adapter of deps.getAdapters()) {
         const storeId = adapter.id;
@@ -48,30 +116,11 @@ export function createSearchSession(deps: SearchSessionDeps): SearchSession {
           deps.emit({ searchId, storeId, status: { kind: 'disabled' }, products: [] });
           continue;
         }
-        deps.emit({ searchId, storeId, status: { kind: 'searching' }, products: [] });
-
-        let driver: PageDriver;
-        try {
-          driver = deps.makeDriver(storeId);
-        } catch (e) {
-          const message = e instanceof Error ? e.message : String(e);
-          deps.emit({ searchId, storeId, status: { kind: 'error', message }, products: [] });
-          continue;
-        }
-        running += 1;
-        const controller = new AbortController();
-        mine.set(storeId, controller);
-        void runStoreSearch(adapter, query, driver, {
-          timeoutMs: settings.timeoutMs,
-          signal: controller.signal,
-          parse: deps.parse,
-        }).then((outcome) => {
-          // A newer search has taken over; its own count started from zero.
-          if (current !== mine) return;
-          running -= 1;
-          if (outcome && !controller.signal.aborted) deps.emit({ searchId, storeId, ...outcome });
-        });
+        queue.push(adapter);
+        pending += 1;
+        if (queue.length > maxParallel) deps.emit({ searchId, storeId, status: { kind: 'queued' }, products: [] });
       }
+      pump();
       return searchId;
     },
   };

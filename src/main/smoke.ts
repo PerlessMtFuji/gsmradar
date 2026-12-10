@@ -24,7 +24,7 @@ export async function runSmoke(win: BrowserWindow, query: string, screenshotFile
       const chips = [...document.querySelectorAll('button.store')];
       return {
         chips: chips.map(text),
-        busy: chips.some((c) => c.dataset.status === 'searching' || c.dataset.status === 'idle'),
+        busy: chips.some((c) => c.dataset.status === 'searching' || c.dataset.status === 'queued' || c.dataset.status === 'idle'),
         rows: document.querySelectorAll('tr.result').length,
         firstRows: [...document.querySelectorAll('tr.result')].slice(0, 8).map(text),
         note: text(document.querySelector('.hidden-note') || document.createElement('p')),

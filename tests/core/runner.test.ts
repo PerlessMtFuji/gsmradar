@@ -374,6 +374,7 @@ describe('statusLabel', () => {
   });
 
   it.each([
+    [{ kind: 'queued' }, 'w kolejce'],
     [{ kind: 'searching' }, 'szuka…'],
     [{ kind: 'ok', count: 12, guest: false }, '✓ 12'],
     [{ kind: 'ok', count: 3, guest: true }, '✓ 3 · ceny bez logowania'],

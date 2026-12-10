@@ -24,6 +24,7 @@ export interface Product {
 }
 
 export type StoreStatus =
+  | { kind: 'queued' }
   | { kind: 'searching' }
   | { kind: 'ok'; count: number; guest: boolean; login?: 'unchecked'; priceDoubt?: true; sent?: string }
   | { kind: 'empty'; unsure?: true; sent?: string }

@@ -105,6 +105,7 @@ button.store[data-status='ok'] .store-status {
 }
 
 button.store[data-status='searching'] .store-status,
+button.store[data-status='queued'] .store-status,
 button.store[data-status='empty'] .store-status,
 button.store[data-status='disabled'] .store-status {
   color: var(--muted);

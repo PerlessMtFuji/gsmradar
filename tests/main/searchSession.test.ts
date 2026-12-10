@@ -179,6 +179,135 @@ describe('createSearchSession', () => {
     expect(session.search('b')).toBeGreaterThan(first);
   });
 
+  describe('queue', () => {
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `s${i + 1}`);
+    const kinds = (updates: StoreUpdate[], storeId: string) =>
+      updates.filter((u) => u.storeId === storeId).map((u) => u.status.kind);
+
+    /** Drivers whose page never shows results until `finish(id)` is called, so a store's end is under test control. */
+    function manual(count: number, maxParallel: number, overrides: { makeDriver?: (id: string) => PageDriver } = {}) {
+      const stores = ids(count).map(adapter);
+      const updates: StoreUpdate[] = [];
+      const made: string[] = [];
+      const ready = new Set<string>();
+      const session = createSearchSession({
+        getAdapters: () => stores,
+        makeDriver:
+          overrides.makeDriver ??
+          ((id) => {
+            made.push(id);
+            const d = driver(0);
+            return { ...d, probe: async () => (ready.has(id) ? '.p' : null) };
+          }),
+        parse,
+        getSettings: () => DEFAULT_SETTINGS,
+        emit: (u) => updates.push(u),
+        maxParallel,
+      });
+      return { session, updates, made, finish: (id: string) => ready.add(id) };
+    }
+
+    it('starts only maxParallel stores and marks the rest as queued', async () => {
+      const { session, updates, made } = manual(8, 3);
+      session.search('lcd');
+      await vi.advanceTimersByTimeAsync(300);
+      expect(made).toEqual(['s1', 's2', 's3']);
+      for (const id of ['s1', 's2', 's3']) expect(kinds(updates, id)).toEqual(['searching']);
+      for (const id of ids(8).slice(3)) expect(kinds(updates, id)).toEqual(['queued']);
+    });
+
+    it('starts the next queued store, in list order, when one finishes', async () => {
+      const { session, updates, made, finish } = manual(8, 3);
+      session.search('lcd');
+      await vi.advanceTimersByTimeAsync(300);
+      finish('s2');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(kinds(updates, 's2')).toEqual(['searching', 'ok']);
+      expect(made).toEqual(['s1', 's2', 's3', 's4']);
+      expect(kinds(updates, 's4')).toEqual(['queued', 'searching']);
+      expect(kinds(updates, 's5')).toEqual(['queued']);
+    });
+
+    it('defaults to six at a time', async () => {
+      const stores = ids(9).map(adapter);
+      const made: string[] = [];
+      const session = createSearchSession({
+        getAdapters: () => stores,
+        makeDriver: (id) => (made.push(id), driver(Infinity)),
+        parse,
+        getSettings: () => DEFAULT_SETTINGS,
+        emit: () => {},
+      });
+      session.search('lcd');
+      await vi.advanceTimersByTimeAsync(300);
+      expect(made).toEqual(ids(6));
+    });
+
+    it('never starts, nor emits for, a queued store of a replaced search', async () => {
+      const { session, updates, made, finish } = manual(4, 2);
+      const first = session.search('lcd');
+      await vi.advanceTimersByTimeAsync(300);
+      const second = session.search('led');
+      await vi.advanceTimersByTimeAsync(300);
+      // Only the second search's own first two stores were started after the replacement.
+      expect(made).toEqual(['s1', 's2', 's1', 's2']);
+      for (const id of ids(4)) finish(id);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(made).toEqual(['s1', 's2', 's1', 's2', 's3', 's4']);
+      expect(updates.filter((u) => u.searchId === first).map((u) => u.status.kind)).not.toContain('ok');
+      expect(updates.filter((u) => u.searchId === first && ['s3', 's4'].includes(u.storeId)).map((u) => u.status.kind)).toEqual([
+        'queued',
+        'queued',
+      ]);
+      expect(updates.filter((u) => u.searchId === second && u.status.kind === 'ok').length).toBe(4);
+    });
+
+    it('never starts a queued store that was cancelled and lets the queue move on', async () => {
+      const { session, updates, made, finish } = manual(4, 2);
+      session.search('lcd');
+      await vi.advanceTimersByTimeAsync(300);
+      session.cancel('s3');
+      finish('s1');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(made).toEqual(['s1', 's2', 's4']);
+      expect(kinds(updates, 's3')).toEqual(['queued']);
+      expect(kinds(updates, 's4')).toEqual(['queued', 'searching']);
+    });
+
+    it('frees the slot when a running store is cancelled', async () => {
+      const { session, made } = manual(3, 2);
+      session.search('lcd');
+      await vi.advanceTimersByTimeAsync(300);
+      session.cancel('s1');
+      await vi.advanceTimersByTimeAsync(300);
+      expect(made).toEqual(['s1', 's2', 's3']);
+    });
+
+    it('reports an error when makeDriver throws and starts the next store', async () => {
+      const made: string[] = [];
+      const { session, updates } = manual(3, 1, {
+        makeDriver: (id) => {
+          made.push(id);
+          if (id === 's1') throw new Error('boom');
+          return driver(0);
+        },
+      });
+      session.search('lcd');
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(updates.find((u) => u.storeId === 's1' && u.status.kind === 'error')?.status).toEqual({ kind: 'error', message: 'boom' });
+      expect(made).toEqual(['s1', 's2', 's3']);
+      expect(kinds(updates, 's3')).toEqual(['queued', 'searching', 'ok']);
+    });
+
+    it('returns the same id for a repeated phrase while something is still waiting in the queue', async () => {
+      const { session, made } = manual(4, 1);
+      const first = session.search('lcd');
+      await vi.advanceTimersByTimeAsync(300);
+      expect(session.search('lcd')).toBe(first);
+      expect(made).toEqual(['s1']);
+    });
+  });
+
   it('uses the timeout from settings', async () => {
     const { session, updates } = setup({ ...DEFAULT_SETTINGS, timeoutMs: 5000 }, () => Infinity);
     session.search('lcd');
