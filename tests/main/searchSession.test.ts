@@ -344,6 +344,31 @@ describe('createSearchSession', () => {
       expect(made).toEqual(['s2', 's2']);
     });
 
+    it('counts a queued store\'s time limit from when it starts working, not from the search', async () => {
+      const stores = ids(2).map(adapter);
+      const updates: StoreUpdate[] = [];
+      const ready = new Set<string>();
+      const session = createSearchSession({
+        getAdapters: () => stores,
+        makeDriver: (id) => ({ ...driver(0), probe: async () => (ready.has(id) ? '.p' : null) }),
+        parse,
+        getSettings: () => ({ ...DEFAULT_SETTINGS, timeoutMs: 5000 }),
+        emit: (u) => updates.push(u),
+        maxParallel: 1,
+      });
+      session.search('lcd');
+      await vi.advanceTimersByTimeAsync(4000);
+      ready.add('s1');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(kinds(updates, 's1')).toEqual(['searching', 'ok']);
+      expect(kinds(updates, 's2')).toEqual(['queued', 'searching']);
+      // 5 s after the search started, s2 has worked only ~1 s of its 5 s.
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(kinds(updates, 's2')).toEqual(['queued', 'searching']);
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(kinds(updates, 's2')).toEqual(['queued', 'searching', 'timeout']);
+    });
+
     it('returns the same id for a repeated phrase while something is still waiting in the queue', async () => {
       const { session, made } = manual(4, 1);
       const first = session.search('lcd');

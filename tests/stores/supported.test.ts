@@ -39,6 +39,14 @@ describe('supported stores', () => {
         expect(sanitizeSupported([raw], isSelector)).toHaveLength(1);
       });
 
+      it('loses nothing in validation: an optional block it drops (shipping, queryLang...) is an error here', () => {
+        expect(recipe).toEqual(raw);
+      });
+
+      it('is named after the host of its home address', () => {
+        expect(new URL((raw as { homeUrl: string }).homeUrl).hostname.replace(/^www\./, '')).toBe(host);
+      });
+
       it('has fixtures: results page, empty page and expected products', () => {
         for (const name of ['results.html', 'empty.html', 'expected.json']) expect(existsSync(join(fixtureDir, host, name))).toBe(true);
       });

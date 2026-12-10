@@ -130,6 +130,12 @@ describe('shippingBadge', () => {
     expect(shippingBadge(price(290, 'brutto'), i, 'brutto')?.kind).toBe('cost');
     expect(shippingBadge(price(310, 'brutto'), i, 'brutto')?.kind).toBe('free');
   });
+  it('compares a netto price with a brutto threshold after conversion (gsmok.pl)', () => {
+    const i = info({ vat: 'brutto', freeFrom: 59, methods: [{ label: 'InPost', cost: 12.3 }] });
+    // 47 netto = 57,81 brutto; 48 netto = 59,04 brutto
+    expect(shippingBadge(price(47, 'netto'), i, 'netto')).toMatchObject({ kind: 'cost', text: '+≈10 zł wysyłka' });
+    expect(shippingBadge(price(48, 'netto'), i, 'netto')).toMatchObject({ kind: 'free', text: 'wysyłka gratis' });
+  });
   it('converts EUR amounts by VAT like any other, keeping the currency', () => {
     const i = info({ currency: 'EUR', vat: 'netto', freeFrom: undefined, methods: [{ label: 'DHL', cost: 7.3 }] });
     expect(shippingBadge(price(50, 'brutto', 'EUR'), i, 'brutto')?.text).toBe('+≈8,98 € wysyłka');
