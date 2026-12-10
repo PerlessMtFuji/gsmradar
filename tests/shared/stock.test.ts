@@ -16,3 +16,10 @@ it.each([
   ['/1szt.', null], ['/ szt.', null], ['44,01 zł brutto/1szt.', null], ['za 1 szt.', null],
   ['Dostępny /1szt.', true], ['Brak /1szt.', false], ['Na stanie 5 szt. / 1 szt.', true],
 ])('per-unit note: %s → %s', (text, expected) => expect(stockFromText(text)).toBe(expected));
+
+// A label with no value ("Dostępność:" with the level drawn as an icon) says nothing about stock.
+it.each([
+  ['Dostępność:', null], ['Dostępność', null], ['Dostępność :', null], ['Stan magazynowy:', null],
+  ['Availability:', null], ['Stock:', null], ['  Dostępność:  ', null],
+  ['Dostępność: dostępny', true], ['Dostępność: brak', false], ['Stock: in stock', true],
+])('bare label: %s → %s', (text, expected) => expect(stockFromText(text)).toBe(expected));
