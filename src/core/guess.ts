@@ -3,7 +3,7 @@
 // store links, text that reads as a price or as availability, and the words of the query.
 import { imageFromBackground, imageFromImg } from '../adapters/image';
 import { labelledVat, parsePrice } from '../shared/price';
-import type { FieldRead, ImageRead } from '../shared/recipe';
+import type { AvailabilityRead, FieldRead, ImageRead } from '../shared/recipe';
 import { stockFromText } from '../shared/stock';
 import { tokenize } from '../shared/text';
 import { isStoreUrl } from './diagnostics';
@@ -13,7 +13,7 @@ import { groupSelector, isStableClass, relativeSelector } from './selectors';
 export interface PriceCandidate { read: FieldRead; vat: 'netto' | 'brutto' | null }
 export interface CardGuess {
   card: string;
-  fields: { title: FieldRead; url: FieldRead; availability?: FieldRead; image?: ImageRead };
+  fields: { title: FieldRead; url: FieldRead; availability?: AvailabilityRead; image?: ImageRead };
   /** In proposal order; may be empty. */
   prices: PriceCandidate[];
 }
@@ -393,6 +393,36 @@ function stockElement(card: Element, title: Element, page: Page): Element | null
   );
 }
 
+/** Whether `selector` picks, in at least one card and never wrongly, an element saying the product is unavailable. */
+function marksUnavailable(cards: Element[], selector: string): boolean {
+  const texts = cards.flatMap((c) => {
+    const el = pick(c, selector);
+    return el ? [clean(el.textContent)] : [];
+  });
+  return texts.length > 0 && texts.every((t) => t.length <= STOCK_TEXT_MAX && stockFromText(t) === false);
+}
+
+/**
+ * A badge that only unavailable products carry (nothing is written on the others): the selector most such
+ * cards agree on, which on this page picks nothing but "unavailable" wording. Null when there is none.
+ */
+function unavailableBadge(cards: Element[], titles: Element[], page: Page): string | null {
+  const votes = new Map<string, number>();
+  cards.forEach((c, i) => {
+    const said = within(c).filter((el) => {
+      const t = textOf(page, el);
+      return el !== c && t.length <= STOCK_TEXT_MAX && stockFromText(t) === false && unrelated(el, titles[i]!) && !page.holdsPrice.has(el);
+    });
+    // The innermost element saying it: the label itself rather than the box that may hold other labels too.
+    for (const el of said.filter((x) => !said.some((y) => y !== x && x.contains(y)))) {
+      const sel = relativeSelector(el, c);
+      votes.set(sel, (votes.get(sel) ?? 0) + 1);
+    }
+  });
+  const ranked = [...votes].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length);
+  return ranked.find(([sel]) => marksUnavailable(cards, sel))?.[0] ?? null;
+}
+
 function imageOk(el: Element, pageUrl: string): boolean {
   return (el.tagName === 'IMG' ? imageFromImg(el, pageUrl) : imageFromBackground(el, pageUrl)) !== undefined;
 }
@@ -494,13 +524,17 @@ function buildGuess(group: Group, doc: Document, page: Page, words: string[], o:
     cards.map((c, i) => stockElement(c, titles[i]!, page)),
     (el) => stockFromText(textOf(page, el)) !== null,
   );
+  // No wording on (nearly) every card: the store may mark only the products it does not have.
+  const badgeSel = stockSel === null ? unavailableBadge(cards, titles, page) : null;
+  const availability: AvailabilityRead | null =
+    stockSel !== null ? { selector: stockSel } : badgeSel !== null ? { selector: badgeSel, whenAbsent: 'in-stock' } : null;
   const image = imageField(cards, page.pageUrl);
   const guess: CardGuess = {
     card,
     fields: {
       title: { selector: titleSel },
       url: { selector: urlSel, attr: 'href' },
-      ...(stockSel !== null ? { availability: { selector: stockSel } } : {}),
+      ...(availability ? { availability } : {}),
       ...(image ? { image } : {}),
     },
     prices: priceCandidates(cards, titles, page, o.preferVat),
@@ -562,6 +596,23 @@ export function fieldFromPick(doc: Document, card: string, picked: Element): Fie
     return el !== null && (!needsText || clean(el.textContent) !== '');
   });
   return share(hits, cards.length) >= MIN_SHARE ? { selector } : null;
+}
+
+/**
+ * From a badge clicked on any unavailable product: a read that marks only such products, the others being
+ * in stock. Null when the clicked element does not say "unavailable" or its selector picks other wording too.
+ */
+export function badgeFromPick(doc: Document, card: string, picked: Element): AvailabilityRead | null {
+  let cards: Element[];
+  try {
+    cards = Array.from(doc.querySelectorAll(card));
+  } catch {
+    return null;
+  }
+  const owner = cards.find((c) => c.contains(picked));
+  if (!owner || owner === picked || stockFromText(clean(picked.textContent)) !== false) return null;
+  const selector = relativeSelector(picked, owner);
+  return marksUnavailable(cards, selector) ? { selector, whenAbsent: 'in-stock' } : null;
 }
 
 /** Z nazw dwóch pierwszych produktów: selektor karty (≥ 3 trafienia); inaczej null. */

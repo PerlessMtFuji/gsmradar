@@ -3,7 +3,7 @@
 // The phrase typed in step 3 lives only in memory here: it is used to find it in the result address, never saved.
 // See docs/superpowers/specs/2026-12-09-kreator-hurtowni-design.md, "Kroki", "Kontrole przed zapisaniem", "Okno kreatora".
 import { CHALLENGE_SELECTORS, type SearchStart } from './adapter';
-import { type CardGuess, cardFromPicks, fieldFromPick, guessCards } from './guess';
+import { type CardGuess, badgeFromPick, cardFromPicks, fieldFromPick, guessCards } from './guess';
 import { type CardRun, adapterFromRecipe } from './recipeAdapter';
 import { type StoreRegistry, recipeIdForHost, sanitizeRecipes } from './recipeStore';
 import {
@@ -394,7 +394,9 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     if (!draft) return null;
     const el = shot?.picked[0];
     if (!shot || !el) return null;
-    const field = fieldFromPick(shot.trial.doc, draft.card, el);
+    // Availability may also be a badge that only unavailable products carry, clicked on any of them.
+    const field =
+      fieldFromPick(shot.trial.doc, draft.card, el) ?? (target === 'availability' ? badgeFromPick(shot.trial.doc, draft.card, el) : null);
     if (!field) return null;
     const fields: RecipeFields = { ...draft.fields };
     if (target === 'title') fields.title = field;

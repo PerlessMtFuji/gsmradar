@@ -5,6 +5,11 @@ export const MAX_RECIPE_TEXT = 500;
 
 /** Where to read one value on a card. `selector: ''` is the card itself; no `attr` means the element's text. */
 export interface FieldRead { selector: string; attr?: string }
+/**
+ * Availability wording on a card. `whenAbsent: 'in-stock'`: the element is a badge that only unavailable
+ * products carry ("Chwilowo niedostępny"), so a card without it is in stock.
+ */
+export interface AvailabilityRead extends FieldRead { whenAbsent?: 'in-stock' }
 export interface ImageRead { selector: string; from: 'img' | 'background' }
 export type RecipeSearch =
   /** `template` holds exactly one `{query}`. */
@@ -18,7 +23,7 @@ export interface RecipeFields {
   title: FieldRead;
   url: FieldRead;
   price: FieldRead;
-  availability?: FieldRead;
+  availability?: AvailabilityRead;
   image?: ImageRead;
   sku?: FieldRead;
 }

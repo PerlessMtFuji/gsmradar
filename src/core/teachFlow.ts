@@ -8,7 +8,15 @@ export type TeachStep =
   | 'address' | 'login' | 'search' | 'confirm' | 'whats-wrong' | 'pick'
   | 'vat' | 'currency' | 'phrase2' | 'checking' | 'summary' | 'failed' | 'done';
 export type FixTarget = 'title' | 'price' | 'availability' | 'cards' | 'wrong-results';
-export interface Reading { count: number; title: string; priceText: string; stock: boolean | null; hasAvailability: boolean }
+export interface Reading {
+  count: number;
+  title: string;
+  priceText: string;
+  stock: boolean | null;
+  hasAvailability: boolean;
+  /** Set when availability is a badge only unavailable products carry: how many of the products have it. */
+  markedOut?: number;
+}
 /** Products read in the first and the second trial, and the VAT choice. */
 export interface TeachSummary { run1: number; run2: number; vatMode: VatMode }
 export interface TeachState {

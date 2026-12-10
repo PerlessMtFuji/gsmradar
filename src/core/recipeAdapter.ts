@@ -39,7 +39,10 @@ export function readCards(doc: Document, pageUrl: string, r: CardReader): CardRu
     }
     if (!isStoreUrl(r.homeUrl, url)) continue;
 
-    const availabilityText = r.fields.availability ? read(card, r.fields.availability) : '';
+    const availability = r.fields.availability;
+    const availabilityText = availability ? read(card, availability) : '';
+    // A badge only unavailable products carry: a card without the element is in stock.
+    const noBadge = availability?.whenAbsent === 'in-stock' && pick(card, availability.selector) === null;
     const sku = r.fields.sku ? read(card, r.fields.sku) : '';
     const image = r.fields.image;
     const imageEl = image ? pick(card, image.selector) : null;
@@ -50,7 +53,7 @@ export function readCards(doc: Document, pageUrl: string, r: CardReader): CardRu
       title,
       price: parsePrice(read(card, r.fields.price), { currency: r.currency, vatMode: r.vatMode }),
       availabilityText,
-      inStock: r.fields.availability ? stockFromText(availabilityText) : null,
+      inStock: !availability ? null : noBadge ? true : stockFromText(availabilityText),
       url,
       ...(sku ? { sku } : {}),
       ...(imageUrl ? { imageUrl } : {}),

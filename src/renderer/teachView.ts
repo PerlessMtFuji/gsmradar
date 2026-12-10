@@ -47,7 +47,8 @@ interface Body {
 const PICK_QUESTION: Record<FixTarget, string> = {
   title: 'Kliknij po lewej nazwę pierwszego produktu.',
   price: 'Kliknij po lewej cenę pierwszego produktu.',
-  availability: 'Kliknij po lewej dostępność pierwszego produktu.',
+  availability:
+    'Kliknij po lewej dostępność pierwszego produktu. Jeśli sklep oznacza tylko niedostępne, kliknij taką plakietkę na dowolnym produkcie.',
   cards: 'Kliknij po lewej nazwę pierwszego produktu, potem drugiego.',
   'wrong-results': 'Kliknij po lewej nazwę pierwszego produktu.',
 };
@@ -76,6 +77,7 @@ function readingLines(s: TeachState): HTMLElement[] {
   const list = node('div', 'reading');
   list.append(line('Nazwa', r.title), line('Cena', r.priceText));
   if (r.hasAvailability) list.append(line('Dostępny', r.stock === null ? 'nie wiem' : r.stock ? 'tak' : 'nie'));
+  if (r.markedOut !== undefined) list.append(line('Niedostępne oznaczone plakietką', `${r.markedOut} z ${r.count}`));
   return [node('p', '', `Znalazłem ${products(r.count)}. Pierwszy zaznaczyłem po lewej:`), list];
 }
 

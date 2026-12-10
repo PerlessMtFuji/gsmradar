@@ -211,7 +211,8 @@ describe('createTeachController — Mar-Cell', { timeout: SLOW }, () => {
     expect(t.last().step).toBe('summary');
     expect(t.last().busy).toBe(false);
     expect(t.last().notes).toContain(NOTE_NO_LOGIN_MARKER);
-    expect(t.last().notes).toContain(NOTE_NO_AVAILABILITY);
+    // Mar-Cell marks only the products it does not have ("brak"); that badge is read.
+    expect(t.last().notes).not.toContain(NOTE_NO_AVAILABILITY);
     expect(t.last().notes).not.toContain(NOTE_VAT_UNKNOWN);
     // Both runs' product counts, as confirmed, and the VAT choice.
     const confirmed = (run: 1 | 2) => t.states.filter((s) => s.step === 'confirm' && s.run === run && s.reading).at(-1)?.reading?.count;
@@ -264,7 +265,8 @@ describe('createTeachController — Mar-Cell', { timeout: SLOW }, () => {
     const first = doc.querySelector(mark!.card)!;
     expect(first.querySelector(mark!.fields[0]!)?.textContent?.trim()).toBe(t.last().reading!.title);
     expect(first.querySelector(mark!.fields[1]!)?.textContent?.replace(/\s+/g, ' ').trim()).toBe(t.last().reading!.priceText);
-    expect(mark!.fields).toHaveLength(2);
+    // The third is the "brak" badge, which the first product may not have.
+    expect(mark!.fields).toHaveLength(3);
 
     await c.send({ type: 'yes' });
     await c.send({ type: 'vat', mode: 'brutto' });
@@ -736,6 +738,47 @@ describe('createTeachController — a pick the wizard has moved on from', { time
     await picking;
     expect(t.last().step).toBe('done');
     expect(t.upsert).not.toHaveBeenCalled();
+  });
+});
+
+/** A shop that writes nothing on products it has and puts a badge on those it does not (2 and 4). */
+const badgeShop = (stock: string): Shown => ({
+  url: SHOP_RESULTS.url,
+  html: `<!doctype html><html><head><title>Sklep</title></head><body><main><div class="list">${[1, 2, 3, 4, 5]
+    .map(
+      (i) => `<article class="product"><h2 class="name"><a href="/p/${i}">Bateria iPhone ${10 + i}</a></h2>
+        ${i % 2 === 0 ? '<span class="off">Chwilowo niedostępny</span>' : ''}<span class="gross">${120 + i},00 zł brutto</span>${stock}</article>`,
+    )
+    .join('')}</div></main></body></html>`,
+});
+
+describe('createTeachController — a badge only unavailable products carry', { timeout: SLOW }, () => {
+  it('reads it on its own, says how many products it marks, and saves it', async () => {
+    const shop = badgeShop('');
+    const t = setup(shopOptions({ route: (start) => ({ shown: { html: shop.html, url: startUrl(start) }, outcome: 'results' }) }));
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await toShopConfirm(t, c.send, shop);
+    expect(t.last().reading).toMatchObject({ count: 5, stock: true, hasAvailability: true, markedOut: 2 });
+    await toSummary(c.send);
+    await c.send({ type: 'save' });
+    expect(t.upsert.mock.calls[0]![0].fields.availability).toEqual({ selector: '.off', whenAbsent: 'in-stock' });
+  });
+
+  it('takes the badge when the user clicks it on a product that is not the first', async () => {
+    // The guess reads the delivery note as availability; the user corrects it by clicking a badge.
+    const shop = badgeShop('<span class="ship">Dostępny w 24h</span>');
+    const t = setup(
+      shopOptions({
+        route: (start) => ({ shown: { html: shop.html, url: startUrl(start) }, outcome: 'results' }),
+        onPick: (doc) => doc.querySelectorAll('article.product')[1]!.querySelector('.off')!.setAttribute('data-wc-pick', '1'),
+      }),
+    );
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await toShopConfirm(t, c.send, shop);
+    expect(t.last().reading?.markedOut).toBeUndefined();
+    await c.send({ type: 'no' });
+    await c.send({ type: 'fix', target: 'availability' });
+    expect(t.last()).toMatchObject({ step: 'confirm', reading: { stock: true, markedOut: 2 } });
   });
 });
 

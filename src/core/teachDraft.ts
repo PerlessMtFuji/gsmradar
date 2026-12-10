@@ -51,6 +51,8 @@ export function readingOf(run: CardRun, d: Draft): Reading | null {
     priceText: first.price.text,
     stock: first.inStock,
     hasAvailability: d.fields.availability !== undefined,
+    // The first product alone cannot show a badge is read right; the count can be compared with the page.
+    ...(d.fields.availability?.whenAbsent ? { markedOut: run.products.filter((p) => p.inStock === false).length } : {}),
   };
 }
 

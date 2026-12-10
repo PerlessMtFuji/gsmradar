@@ -183,6 +183,26 @@ describe('readCards edge cases', () => {
     expect(products[0]).toMatchObject({ inStock: false, sku: 'S1', availabilityText: '0' });
   });
 
+  it('reads a badge only unavailable products carry: no badge means in stock', () => {
+    const badge = { ...recipe, fields: { ...recipe.fields, availability: { selector: '.off', whenAbsent: 'in-stock' as const } } };
+    const { products } = run(
+      '<div class="card"><a href="/a"><span class="t">A</span></a><b class="p">5,00 zł</b></div>' +
+        '<div class="card"><a href="/b"><span class="t">B</span></a><b class="p">5,00 zł</b><i class="off">Chwilowo niedostępny</i></div>' +
+        '<div class="card"><a href="/c"><span class="t">C</span></a><b class="p">5,00 zł</b><i class="off">Nowość</i></div>',
+      badge,
+    );
+    expect(products.map((p) => p.inStock)).toEqual([true, false, null]);
+    expect(products.map((p) => p.availabilityText)).toEqual(['', 'Chwilowo niedostępny', 'Nowość']);
+  });
+
+  it('without the badge note a missing availability element stays unknown', () => {
+    const { products } = run('<div class="card"><a href="/a"><span class="t">A</span></a><b class="p">5,00 zł</b></div>', {
+      ...recipe,
+      fields: { ...recipe.fields, availability: { selector: '.off' } },
+    });
+    expect(products[0]!.inStock).toBeNull();
+  });
+
   it('reads a background picture and an img', () => {
     const html =
       '<div class="card"><a href="/a"><span class="t">Part</span></a><b class="p">5,00 zł</b>' +

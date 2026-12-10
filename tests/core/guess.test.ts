@@ -1,6 +1,6 @@
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
-import { type CardGuess, cardFromPicks, fieldFromPick, guessCards } from '../../src/core/guess';
+import { type CardGuess, badgeFromPick, cardFromPicks, fieldFromPick, guessCards } from '../../src/core/guess';
 import { type CardReader, readCards } from '../../src/core/recipeAdapter';
 import type { FieldRead } from '../../src/shared/recipe';
 
@@ -203,6 +203,39 @@ describe('guessCards', () => {
       expect(readCards(doc, PAGE, reader(g!)).products.map((p) => p.inStock)).toEqual([true, false, true, false, true]);
     });
 
+    // IdoSell: nothing on products in stock, a label on the picture of those that are not.
+    const badged = (out: number[], other = ''): Document =>
+      page(
+        `<main>${repeat(8, (i) =>
+          card(
+            i,
+            `<strong class="labels">${i === 2 ? other : ''}${out.includes(i) ? '<span class="label off">Chwilowo niedostępny</span>' : ''}</strong><span class="price">${100 + i},00 zł</span>`,
+          ),
+        )}</main>`,
+      );
+
+    it('reads a badge that only unavailable products carry', () => {
+      const doc = badged([2, 5, 6]);
+      const [g] = guessCards(doc, PAGE, QUERY, brutto);
+      expect(g!.fields.availability).toMatchObject({ whenAbsent: 'in-stock' });
+      expect(readCards(doc, PAGE, reader(g!)).products.map((p) => p.inStock)).toEqual([true, false, true, true, false, false, true, true]);
+    });
+
+    it('reads the badge even when a single product carries it', () => {
+      const doc = badged([4]);
+      const [g] = guessCards(doc, PAGE, QUERY, brutto);
+      expect(readCards(doc, PAGE, reader(g!)).products.map((p) => p.inStock)).toEqual([true, true, true, false, true, true, true, true]);
+    });
+
+    it('never reads another label in the same place as unavailable', () => {
+      const doc = badged([2, 5], '<span class="label new">Nowość</span>');
+      const [g] = guessCards(doc, PAGE, QUERY, brutto);
+      const stock = readCards(doc, PAGE, reader(g!)).products.map((p) => p.inStock);
+      expect(stock[1]).toBe(false);
+      expect(stock[4]).toBe(false);
+      expect(stock.filter((s) => s === false)).toHaveLength(2);
+    });
+
     it('leaves availability out when no card says anything about stock', () => {
       const [g] = guessCards(shop, PAGE, QUERY, brutto);
       expect(g!.fields.availability).toBeUndefined();
@@ -238,6 +271,25 @@ describe('fieldFromPick', () => {
 
   it('refuses an element outside the cards', () => {
     expect(fieldFromPick(doc, 'article.product', doc.querySelector('footer .price')!)).toBeNull();
+  });
+});
+
+describe('badgeFromPick', () => {
+  const doc = page(
+    `<main>${repeat(6, (i) =>
+      card(i, `${i % 3 === 0 ? '<span class="off">Wyprzedane</span>' : ''}${i === 1 ? '<span class="promo">promocja</span>' : ''}<span class="price">${100 + i},00 zł</span>`),
+    )}</main>`,
+  );
+  const cardOf = (n: number) => doc.querySelectorAll('article.product')[n - 1]!;
+
+  it('takes a badge clicked on any unavailable product', () => {
+    const read = badgeFromPick(doc, 'article.product', cardOf(3).querySelector('.off')!);
+    expect(read).toEqual({ selector: '.off', whenAbsent: 'in-stock' });
+  });
+
+  it('refuses an element that does not say the product is unavailable', () => {
+    expect(badgeFromPick(doc, 'article.product', cardOf(1).querySelector('.promo')!)).toBeNull();
+    expect(badgeFromPick(doc, 'article.product', cardOf(1).querySelector('.price')!)).toBeNull();
   });
 });
 

@@ -98,7 +98,14 @@ function sanitizeRecipe(raw: unknown, isSelector: (s: string) => boolean): Store
   need(isObj(r.fields));
   const f = r.fields as Obj;
   const fields: RecipeFields = { title: field(f.title), url: field(f.url), price: field(f.price) };
-  if (f.availability !== undefined) fields.availability = field(f.availability);
+  if (f.availability !== undefined) {
+    fields.availability = field(f.availability);
+    const whenAbsent = (f.availability as Obj).whenAbsent;
+    if (whenAbsent !== undefined) {
+      need(whenAbsent === 'in-stock');
+      fields.availability.whenAbsent = 'in-stock';
+    }
+  }
   if (f.sku !== undefined) fields.sku = field(f.sku);
   if (f.image !== undefined) {
     need(isObj(f.image));

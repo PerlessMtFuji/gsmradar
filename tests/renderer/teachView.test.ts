@@ -85,6 +85,13 @@ describe('renderTeach: steps', () => {
     expect(eventOf(el, 'Nie')).toEqual({ type: 'no' });
   });
 
+  it('says how many products a badge marks as unavailable', () => {
+    const el = panel(state('confirm', { reading: { ...reading, markedOut: 7 } }));
+    expect(text(el)).toContain('Dostępny: tak');
+    expect(text(el)).toContain('Niedostępne oznaczone plakietką: 7 z 24');
+    expect(text(panel(state('confirm', { reading })))).not.toContain('plakietką');
+  });
+
   it('counts products in Polish and leaves availability out when it is not read', () => {
     expect(text(panel(state('confirm', { reading: { ...reading, count: 1 } })))).toContain('Znalazłem 1 produkt.');
     expect(text(panel(state('confirm', { reading: { ...reading, count: 5 } })))).toContain('Znalazłem 5 produktów.');

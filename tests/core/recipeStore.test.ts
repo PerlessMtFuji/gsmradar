@@ -55,6 +55,13 @@ describe('sanitizeRecipes', () => {
     expect(sanitizeRecipes('x', usable)).toEqual([]);
     expect(sanitizeRecipes([null, 5, 'x'], usable)).toEqual([]);
   });
+  it('keeps the note that availability is a badge of unavailable products, and skips any other note', () => {
+    const fields = recipe().fields;
+    const badge = recipe({ fields: { ...fields, availability: { selector: '.off', whenAbsent: 'in-stock' } } });
+    expect(sanitizeRecipes([badge], usable)).toEqual([badge]);
+    const odd = { ...badge, fields: { ...fields, availability: { selector: '.off', whenAbsent: 'gone' } } };
+    expect(sanitizeRecipes([odd], usable)).toEqual([]);
+  });
   it('keeps a good entry and skips a bad one beside it', () => {
     const bad = recipe({ id: 'u-other-pl', homeUrl: 'http://other.pl/' });
     expect(sanitizeRecipes([bad, recipe()], usable)).toEqual([recipe()]);
