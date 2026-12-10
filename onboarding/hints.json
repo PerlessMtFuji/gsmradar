@@ -3,9 +3,29 @@
     "search": "https://a-parts.shop/szukaj?q={query}",
     "note": "Strona główna https://a-parts.shop/ deklaruje w JSON-LD (schema.org SearchAction) urlTemplate https://a-parts.shop/szukaj?q={search_term_string}. Jej pole wyszukiwania to formularz bez action i bez przycisku submit (obsługiwany skryptem): wzór z niego (/kategoria?q=) dał te same 36 kart dla wszystkich czterech fraz (przebieg 2026-12-10)."
   },
+  "elgar.pl": {
+    "vat": "brutto",
+    "note": "2026-12-10: regulamin https://elgar.pl/content/9-regulamin-sklepu-internetowego: „Ceny podane w Sklepie są cenami brutto (zawierają podatek VAT)”; przypis pod tabelą wysyłki w FAQ https://elgar.pl/content/7-najczesciej-zadawane-pytania: „Podane kwoty są cenami brutto”."
+  },
+  "fixshop.eu": {
+    "vat": "brutto",
+    "note": "2026-12-10: sklep w EUR. Karta produktu https://www.fixshop.eu/spare-parts-apple-iphone-apple-iphone-13/battery-for-iphone-13-3227mah-a2655-fixpremium/ pokazuje cenę główną „9.82 €”, a zaraz po niej „8.11 € without VAT” (9,82 / 8,11 = 1,21): cena główna, ta sama, którą lista wyników pokazuje bez etykiety, zawiera VAT; wysuwany koszyk na każdej stronie (np. https://www.fixshop.eu/): „Subtotal with VAT”. FAQ, regulamin i strona wysyłki nie mówią tego wprost. Kraj gościa w nagłówku: Belgia (stawka VAT zależy od kraju)."
+  },
   "fonparts.pl": {
     "search": "https://fonparts.pl/pl/searchquery/{query}/1/desc/5",
     "note": "Shoper, bez formularza GET na stronie głównej. Sklep sam linkuje wyszukiwanie jako https://fonparts.pl/pl/searchquery/MUSTTBY/1/desc/5?url=MUSTTBY, a JSON-LD SearchAction jako /pl_PL/searchquery/{search_term_string}/1/desc/5?url={search_term_string}; obie postacie niosą frazę dwa razy, wzór może mieć jedno {query}, więc zostaje fraza w ścieżce bez ?url= — czy sklep tak szuka, rozstrzyga przebieg automatu (zgodność kart z frazami)."
+  },
+  "ishoptor.pl": {
+    "vat": "brutto",
+    "note": "2026-12-10: regulamin https://ishoptor.pl/regulamin,p2.html: „Ceny podane w Sklepie Internetowym są cenami brutto wyrażonymi w złotych polskich (zawierają podatek VAT)”; także „Wszystkie ceny Towarów oraz koszty dostawy są cenami brutto”. Lista wyników (https://ishoptor.pl/?f=&a=sklep&k=0&q=wyswietlacz%20iphone%2013) pokazuje jedną cenę bez etykiety. Osobne ceny hurtowe B2B tylko po zalogowaniu (nie oglądane)."
+  },
+  "lcdpartner.com": {
+    "vat": "brutto",
+    "note": "2026-12-10: sklep w EUR (słowacki, strona główna przekierowuje na https://lcdpartner.com/sk/). Warunki https://lcdpartner.com/sk/content/3-obchodne-podmienky: „Ponuka tovaru na stránke internetového obchodu predávajúceho je uvádzaná spolu s jeho kúpnou cenou vrátane DPH” (cena z VAT). Karty na liście wyników bez etykiety."
+  },
+  "parts4phones.eu": {
+    "vat": "brutto",
+    "note": "2026-12-10: regulamin https://parts4phones.eu/index.php?id_cms=3&controller=cms: „§5 Ceny i płatności Wszystkie ceny podane w Sklepie są cenami brutto (zawierają podatek VAT)”."
   },
   "sklep.kolegainformatyk.pl": {
     "search": "https://sklep.kolegainformatyk.pl/produkty?q={query}",
