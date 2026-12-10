@@ -323,6 +323,19 @@ describe('createStoreRegistry with supported stores', () => {
     expect(registry.source('nope')).toBeUndefined();
     expect(make([mine]).registry.source('u-sklep-gsm-pl')).toBe('user-over-supported');
   });
+  it('keeps the supported shipping terms and search language under a user recipe that has none (re-taught layout)', () => {
+    const shipping = {
+      currency: 'PLN' as const, vat: 'brutto' as const, freeFrom: 300, methods: [{ label: 'Kurier', cost: 15 }],
+      checkedAt: '2026-12-10', sourceUrl: 'https://sklep-gsm.pl/dostawa',
+    };
+    const { registry } = make([mine], [{ ...supported, shipping, queryLang: 'en' }]);
+    expect(registry.source('u-sklep-gsm-pl')).toBe('user-over-supported');
+    expect(registry.find('u-sklep-gsm-pl')).toMatchObject({ name: 'Moja wersja', shipping, queryLang: 'en' });
+    expect(registry.recipe('u-sklep-gsm-pl')).toEqual({ ...mine, shipping, queryLang: 'en' });
+    // The user's own values win.
+    const own = { ...mine, queryLang: 'pl' as const };
+    expect(make([own], [{ ...supported, shipping, queryLang: 'en' }]).registry.find('u-sklep-gsm-pl')?.queryLang).toBe('pl');
+  });
   it('lets a built-in store win over a supported one with the same id', () => {
     const registry = createStoreRegistry({ builtIn: [fakeAdapter('u-sklep-gsm-pl', 'https://www.sklep-gsm.pl/')], supported: [supported], load: () => [], save: vi.fn() });
     expect(registry.all().map((a) => a.id)).toEqual(['u-sklep-gsm-pl']);

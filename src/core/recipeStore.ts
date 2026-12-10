@@ -213,11 +213,23 @@ export function createStoreRegistry(deps: {
   const builtInIds = new Set(deps.builtIn.map((a) => a.id));
   const supported = (deps.supported ?? []).filter((r, i, list) => !builtInIds.has(r.id) && list.findIndex((o) => o.id === r.id) === i);
   const supportedRecipe = (id: string): StoreRecipe | undefined => supported.find((r) => r.id === id);
-  const userRecipe = (id: string): StoreRecipe | undefined => (builtInIds.has(id) ? undefined : recipes.find((r) => r.id === id));
+  // Shipping terms and search language are facts about the shop, not about the page layout the user re-taught:
+  // a user recipe over a supported one keeps them unless it has its own.
+  const withShopFacts = (r: StoreRecipe): StoreRecipe => {
+    const s = supportedRecipe(r.id);
+    if (!s) return r;
+    const shipping = r.shipping ?? s.shipping;
+    const queryLang = r.queryLang ?? s.queryLang;
+    return { ...r, ...(shipping ? { shipping } : {}), ...(queryLang ? { queryLang } : {}) };
+  };
+  const userRecipe = (id: string): StoreRecipe | undefined => {
+    const r = builtInIds.has(id) ? undefined : recipes.find((o) => o.id === id);
+    return r && withShopFacts(r);
+  };
   const all = (): StoreAdapter[] => [
     ...deps.builtIn,
     ...supported.filter((r) => !recipes.some((o) => o.id === r.id)).map((r) => adapterFromRecipe(r, { userAdded: false })),
-    ...recipes.map((r) => adapterFromRecipe(r)),
+    ...recipes.map((r) => adapterFromRecipe(withShopFacts(r))),
   ];
   const host = (url: string): string | null => {
     try {
