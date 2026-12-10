@@ -81,11 +81,14 @@ describe('effectiveShipping', () => {
       currency: 'PLN', vat: 'brutto', freeFrom: 200, methods: [{ label: 'wysyłka', cost: 15 }], checkedAt: '2026-11-01', sourceUrl: '',
     });
   });
-  it('replaces threshold and methods but keeps freeNote and sourceUrl', () => {
+  it('replaces threshold and methods, keeps sourceUrl, and drops the store\'s note about a threshold the user replaced', () => {
     expect(effectiveShipping(info({ freeNote: 'min. 2 produkty' }), o, 'PLN')).toEqual({
-      currency: 'PLN', vat: 'brutto', freeFrom: 200, freeNote: 'min. 2 produkty', methods: [{ label: 'wysyłka', cost: 15 }],
+      currency: 'PLN', vat: 'brutto', freeFrom: 200, methods: [{ label: 'wysyłka', cost: 15 }],
       checkedAt: '2026-11-01', sourceUrl: 'https://www.sklep.pl/dostawa',
     });
+    const badge = shippingBadge(price(250), effectiveShipping(info({ freeNote: 'od 59 zł: InPost' }), { ...o, freeFrom: 200 }, 'PLN'), 'brutto');
+    expect(badge?.text).toBe('wysyłka gratis');
+    expect(badge?.tooltip.split('\n')[0]).toBe('Darmowa dostawa od 200 zł brutto');
   });
   it('null freeFrom in the override means no threshold', () => {
     expect(effectiveShipping(info(), { ...o, freeFrom: null }, 'PLN')?.freeFrom).toBeUndefined();

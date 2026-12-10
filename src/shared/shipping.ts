@@ -72,8 +72,8 @@ export function effectiveShipping(info: ShippingInfo | undefined, o: ShippingOve
     checkedAt: o.setAt,
     sourceUrl: info?.sourceUrl ?? '',
   };
+  // The store's freeNote explains the store's threshold, which the user's entry replaces: it is not carried over.
   if (o.freeFrom !== null) out.freeFrom = o.freeFrom;
-  if (info?.freeNote !== undefined) out.freeNote = info.freeNote;
   return out;
 }
 
