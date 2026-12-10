@@ -113,6 +113,20 @@ describe('searchTemplateFromForm', () => {
     const doc = page('<form role="search"><input name="q"></form>', PAGE);
     expect(searchTemplateFromForm(doc, PAGE)).toBe('https://sklep.pl/kategoria/lcd?q={query}');
   });
+
+  it('prefers the form whose address searches to an earlier one only named so (4gsm.pl: a product-ID box)', () => {
+    const home = 'https://www.4gsm.pl/';
+    const doc = parse(readFileSync(`${FX}/onboard/search-form-4gsm.html`, 'utf8'), home);
+    expect(searchTemplateFromForm(doc, home)).toBe('https://www.4gsm.pl/pl/search?text={query}');
+  });
+
+  it.each([
+    ['mgpoint.pl', 'https://mgpoint.pl/', 'https://mgpoint.pl/index.php?d=szukaj&szukajOpis=1&szukaj={query}'],
+    ['fixshop', 'https://www.fixshop.eu/', 'https://www.fixshop.eu/catalog/?search={query}'],
+  ])('takes a form whose query field is named as a search (%s)', (name, home, template) => {
+    const doc = parse(readFileSync(`${FX}/onboard/search-form-${name.replace('.pl', '')}.html`, 'utf8'), home);
+    expect(searchTemplateFromForm(doc, home)).toBe(template);
+  });
 });
 
 // ---------------------------------------------------------------------------------------------------------------

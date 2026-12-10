@@ -65,19 +65,32 @@ function queryField(form: HTMLFormElement): HTMLInputElement | null {
   return named('input[type="search" i]') ?? named('input[type="text" i], input:not([type])');
 }
 
-/** Forms that say they search (a search field, a search role, or "search"/"szukaj" in their names) come first. */
 const SEARCH_HINT = /search|szukaj|wyszuk/i;
-const looksLikeSearch = (form: HTMLFormElement): boolean =>
-  form.querySelector('input[type="search" i]') !== null ||
-  form.getAttribute('role') === 'search' ||
-  SEARCH_HINT.test(`${form.getAttribute('action') ?? ''} ${form.id} ${form.className}`);
+
+/**
+ * How surely a form says it searches: its address does (3), a search field or role (2), "search"/"szukaj" in
+ * its own or its query field's name (1); 0 when nothing does. A name alone is the weakest sign: 4gsm.pl's
+ * `search-id__form` looks up a product by its number, its real search form comes after it.
+ */
+function searchStrength(form: HTMLFormElement): number {
+  if (SEARCH_HINT.test(form.getAttribute('action') ?? '')) return 3;
+  if (form.querySelector('input[type="search" i]') !== null || form.getAttribute('role') === 'search') return 2;
+  const field = queryField(form);
+  return SEARCH_HINT.test(`${form.id} ${form.className} ${field?.name ?? ''} ${field?.id ?? ''}`) ? 1 : 0;
+}
 
 /**
  * Wzór z formularza GET na stronie; null gdy go nie ma albo jest w formularzu z polem hasła. Only forms that
- * look like a search count: any other GET form (a newsletter's) would make a template that sends the query there.
+ * look like a search count, the surest first: any other GET form (a newsletter's) would make a template that
+ * sends the query there.
  */
 export function searchTemplateFromForm(doc: Document, pageUrl: string): string | null {
-  for (const form of Array.from(doc.querySelectorAll('form')).filter(looksLikeSearch)) {
+  const forms = Array.from(doc.querySelectorAll('form'))
+    .map((form) => ({ form, strength: searchStrength(form) }))
+    .filter((f) => f.strength > 0)
+    .sort((a, b) => b.strength - a.strength)
+    .map((f) => f.form);
+  for (const form of forms) {
     if (((form.getAttribute('method') ?? '').trim().toLowerCase() || 'get') !== 'get') continue;
     if (form.querySelector('input[type="password" i]')) continue;
     const field = queryField(form);
