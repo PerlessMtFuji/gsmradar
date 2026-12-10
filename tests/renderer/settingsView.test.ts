@@ -160,6 +160,15 @@ describe('shipping fields', () => {
     const none = fields(shipPanel(), 'marcell');
     expect([none.free.placeholder, none.cost.placeholder]).toEqual(['', '']);
   });
+  it('shows the placeholders as brutto and from the cheapest method', () => {
+    const net: ShippingInfo = { ...info, vat: 'netto', freeFrom: 100, methods: [{ label: 'a', cost: 20 }, { label: 'b', cost: 10 }] };
+    const el = document.createElement('section');
+    renderSettings(el, [{ ...stores[0]!, shipping: net }, { ...stores[1]!, currency: 'EUR', shipping: { ...net, currency: 'EUR' } }], settings);
+    const pln = fields(el, 'gsmok');
+    expect([pln.free.placeholder, pln.cost.placeholder]).toEqual(['123', '12,3']);
+    const eur = fields(el, 'marcell');
+    expect([eur.free.placeholder, eur.cost.placeholder]).toEqual(['100', '10']);
+  });
   it('fills the fields from the user entry', () => {
     const f = fields(shipPanel({ gsmok: { freeFrom: 250.5, cost: 12, setAt: '2026-11-02' } }), 'gsmok');
     expect([f.free.value, f.cost.value]).toEqual(['250,5', '12']);

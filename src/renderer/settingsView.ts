@@ -1,6 +1,7 @@
 import type { StoreInfo } from '../shared/api';
 import { sanitizeSettings } from '../shared/settings';
-import type { ShippingOverride } from '../shared/shipping';
+import { convertVat } from '../shared/price';
+import type { ShippingInfo, ShippingOverride } from '../shared/shipping';
 import type { Settings } from '../shared/types';
 
 function fieldset(legend: string): HTMLFieldSetElement {
@@ -70,6 +71,9 @@ function shipField(name: string, storeId: string, label: string, value: string, 
   return labelled(field, label, true);
 }
 
+/** A known amount as the user enters it: brutto. EUR is never converted, as in the badge. */
+const gross = (n: number, known: ShippingInfo): number => (known.currency === 'EUR' ? n : convertVat(n, known.vat, 'brutto'));
+
 /** The user's shipping entry for every store; the placeholders show what the program itself knows. */
 function shippingFieldset(stores: StoreInfo[], settings: Settings): HTMLFieldSetElement {
   const set = fieldset('Wysyłka (brutto, w walucie hurtowni)');
@@ -80,9 +84,9 @@ function shippingFieldset(stores: StoreInfo[], settings: Settings): HTMLFieldSet
     row.className = 'ship-entry';
     row.append(
       `${store.name}: `,
-      shipField('shipFreeFrom', store.id, 'Darmowa wysyłka od', own?.freeFrom != null ? decimal(own.freeFrom) : '', known?.freeFrom !== undefined ? decimal(known.freeFrom) : ''),
+      shipField('shipFreeFrom', store.id, 'Darmowa wysyłka od', own?.freeFrom != null ? decimal(own.freeFrom) : '', known?.freeFrom !== undefined ? decimal(gross(known.freeFrom, known)) : ''),
       ' ',
-      shipField('shipCost', store.id, 'Koszt wysyłki', own ? decimal(own.cost) : '', known?.methods[0] ? decimal(known.methods[0].cost) : ''),
+      shipField('shipCost', store.id, 'Koszt wysyłki', own ? decimal(own.cost) : '', known ? decimal(gross(Math.min(...known.methods.map((m) => m.cost)), known)) : ''),
     );
     set.append(row);
   }

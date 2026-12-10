@@ -194,7 +194,9 @@ describe('renderResults shipping badge', () => {
     const el = withShipping([row()], new Map([['gsmok', info]]));
     const badge = el.querySelector('td.price span.ship.ship-cost');
     expect(badge?.textContent).toBe('+9,99 zł wysyłka');
-    expect(badge?.getAttribute('title')).toContain('kurier: 9,99 zł netto');
+    expect(badge?.getAttribute('title')).toBe(
+      'Darmowa dostawa od 300 zł netto\nkurier: 9,99 zł netto\nSprawdzono: 2026-12-01',
+    );
     expect(el.querySelector('td.price')?.firstChild?.textContent).toContain('129,00 zł netto');
   });
   it('marks a price at or above the free threshold', () => {
