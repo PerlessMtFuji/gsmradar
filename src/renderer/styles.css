@@ -791,7 +791,7 @@ button.show-hidden,
 }
 
 .no-stores {
-  margin: 24px 0;
+  margin: 2px 0 24px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1080,19 +1080,27 @@ button.store[data-state='action'] .store-status {
   #results { order: 4; }
   #settings { order: 5; }
 
+  /* A compact band: the title and what needs the user on one line, the list as a wrapping row under it. */
   #stores {
     /* Content-sized: the page scrolls here, not the column. */
     min-height: auto;
     overflow: visible;
-    margin-top: 14px;
     padding: 0;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 12px;
+    gap: 4px 10px;
   }
 
-  .stores-title,
+  #toolbar:not([hidden]) ~ #stores {
+    margin-top: 10px;
+  }
+
+  .stores-title {
+    flex: none;
+    margin: 0 4px 0 0;
+  }
+
   .store-list {
     flex: 1 0 100%;
     margin: 0;
@@ -1102,6 +1110,17 @@ button.store[data-state='action'] .store-status {
     flex: 0 1 auto;
     max-width: 100%;
     margin: 0;
+    gap: 8px;
+    padding: 2px 3px 2px 10px;
+    font-size: 13px;
+  }
+
+  .notice button.store {
+    padding: 3px 12px;
+  }
+
+  .stores-empty {
+    flex: 1 0 100%;
   }
 
   .store-list {
@@ -1119,7 +1138,7 @@ button.store[data-state='action'] .store-status {
     width: auto;
     max-width: 100%;
     gap: 7px;
-    padding: 4px;
+    padding: 2px 4px;
   }
 
   .store-status {
@@ -1129,7 +1148,7 @@ button.store[data-state='action'] .store-status {
   }
 
   #ruler {
-    margin-top: 18px;
+    margin-top: 12px;
   }
 
   #settings {

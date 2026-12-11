@@ -10,11 +10,13 @@ export function resetThumbCache(): void {
 }
 
 /**
- * Loads thumbnails only when their row comes near the visible part of `root`
- * (the scrolling results pane), so a long list does not fetch every picture at once.
+ * Loads the thumbnails inside `container` only when their row comes near the visible part of the window,
+ * so a long list does not fetch every picture at once. The observer is rooted at the viewport, not at an
+ * element: which element scrolls the results depends on the layout (the main column, or the whole page
+ * in a narrow window), and the viewport accounts for either.
  * Each call replaces the previous observer: the results are re-rendered as a whole.
  */
-export function observeThumbs(root: HTMLElement): void {
+export function observeThumbs(container: HTMLElement): void {
   current?.disconnect();
   current = null;
   // Not available outside a browser (jsdom tests); thumbnails then simply stay unloaded.
@@ -30,11 +32,12 @@ export function observeThumbs(root: HTMLElement): void {
         if (src) img.src = src;
       }
     },
-    { root, rootMargin: '200px' },
+    // scrollMargin widens the scrolling ancestors' edges as rootMargin widens the viewport's.
+    { root: null, rootMargin: '200px', scrollMargin: '200px' },
   );
   current = observer;
 
-  for (const img of root.querySelectorAll<HTMLImageElement>('img[data-thumb]:not([src])')) {
+  for (const img of container.querySelectorAll<HTMLImageElement>('img[data-thumb]:not([src])')) {
     const src = img.dataset['thumb'];
     if (!src) continue;
     if (loaded.has(src)) {

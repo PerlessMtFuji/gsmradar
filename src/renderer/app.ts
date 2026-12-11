@@ -74,6 +74,9 @@ function render(): void {
   observeThumbs(results);
   summary.textContent =
     currentQuery === '' || selected.length === 0 ? '' : `${offersText(sections.reduce((sum, s) => sum + s.count, 0))} · ceny ${settings.compareVat}`;
+  // The toolbar narrows and sorts results: without a search or without stores it has nothing to act on.
+  // The open settings panel keeps it hidden too.
+  toolbar.hidden = !settingsPanel.hidden || currentQuery === '' || selected.length === 0;
   if (selected.length === 0) results.replaceChildren(noStoresNote());
   else if (sections.length === 0 && arranged.hidden.notMatching === 0 && arranged.hidden.filtered === 0) {
     const note = emptyNote(selected);
@@ -141,9 +144,8 @@ function syncSettingsToggles(): void {
 function closeSettings(): void {
   settingsPanel.hidden = true;
   syncSettingsToggles();
-  toolbar.hidden = false;
   results.hidden = false;
-  // Draws the ruler again as the current results want it.
+  // Draws the toolbar and the ruler again as the current results want them.
   render();
   queryInput.focus();
 }

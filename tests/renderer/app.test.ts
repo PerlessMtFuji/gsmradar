@@ -253,6 +253,28 @@ describe('main window layout', () => {
     expect($('#ruler').hidden).toBe(true);
   });
 
+  it('shows the toolbar only when there are results to narrow', async () => {
+    expect($('#toolbar').hidden).toBe(true);
+    await searchFor('lcd', [product()]);
+    expect($('#toolbar').hidden).toBe(false);
+  });
+
+  it('keeps the toolbar hidden while settings are open after a search, and brings it back with the results', async () => {
+    await searchFor('lcd', [product()]);
+    $('#settings-link').click();
+    expect($('#toolbar').hidden).toBe(true);
+    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 2, guest: false }, products: [product(), product({ title: 'LCD iPhone 13 biały' })] });
+    expect($('#toolbar').hidden).toBe(true);
+    $('#settings .close-settings').click();
+    expect($('#toolbar').hidden).toBe(false);
+  });
+
+  it('keeps the toolbar hidden when settings are closed before any search', () => {
+    $('#settings-link').click();
+    $('#settings .close-settings').click();
+    expect($('#toolbar').hidden).toBe(true);
+  });
+
   it('shows no summary while no store is selected', async () => {
     const before = settings;
     settings = { ...settings, enabledStores: [] };
@@ -462,6 +484,7 @@ describe('main window and the selection of stores', () => {
     await flush();
     expect(api.search).not.toHaveBeenCalled();
     expect($('#results .no-stores')).not.toBeNull();
+    expect($('#toolbar').hidden).toBe(true);
   });
 
   it('opens the settings from the request to choose stores', async () => {
@@ -523,6 +546,9 @@ describe('main window and the selection of stores', () => {
     await flush();
     expect($('#results .no-stores')).not.toBeNull();
     expect(rowStores()).toEqual([]);
+    // The query is still there, but with no store left the toolbar has nothing to act on.
+    $('#settings .close-settings').click();
+    expect($('#toolbar').hidden).toBe(true);
   });
 
   it('does not redraw the panel for other fields, so typing is not interrupted', async () => {

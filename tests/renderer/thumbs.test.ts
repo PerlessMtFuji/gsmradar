@@ -3,11 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { observeThumbs, resetThumbCache } from '../../src/renderer/thumbs';
 
 let observed: Element[];
+let options: IntersectionObserverInit | undefined;
 beforeEach(() => {
   observed = [];
+  options = undefined;
   vi.stubGlobal(
     'IntersectionObserver',
     class {
+      constructor(_cb: unknown, init?: IntersectionObserverInit) { options = init; }
       observe(el: Element) { observed.push(el); }
       unobserve() {}
       disconnect() {}
@@ -29,6 +32,12 @@ describe('observeThumbs', () => {
     observeThumbs(root);
     expect(observed).toEqual([img]);
     expect(img.getAttribute('src')).toBeNull();
+  });
+  it('watches against the viewport, whichever element scrolls the results', () => {
+    const { root } = render('thumb://t/a');
+    observeThumbs(root);
+    expect(options?.root).toBeNull();
+    expect(options).toMatchObject({ rootMargin: '200px', scrollMargin: '200px' });
   });
   it('sets src at once for a thumbnail that already loaded', () => {
     const first = render('thumb://t/a');
