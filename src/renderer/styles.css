@@ -1,19 +1,55 @@
+/* The service mat: a pale blue mat, debossed trays one tone darker, white sheets of offers lying in them. */
+
+@font-face {
+  font-family: 'Nunito Sans';
+  src: url('./fonts/NunitoSans-Variable.ttf') format('truetype');
+  font-weight: 200 1000;
+  font-display: swap;
+}
+
 :root {
-  --bg: #f6f7f9;
+  --bg: #e6f2f9;
+  --tray: #cfe5f2;
+  --silicone: #62bde4;
+  --navy: #0b2d42;
   --panel: #ffffff;
-  --text: #1c2430;
-  --muted: #667085;
-  --line: #dde1e7;
-  --accent: #1f6feb;
-  --ok: #1a7f37;
+  --text: var(--navy);
+  /* Secondary text: 7.3:1 on white, 6.4:1 on the mat, 5.6:1 on a tray. */
+  --muted: #3d5a6c;
+  /* Hairline between rows of a sheet. */
+  --line: #dbe9f2;
+  /* Outline of a control: 3.8:1 on the mat, 3.3:1 on a tray. */
+  --edge: #527f9b;
+  --accent: var(--navy);
+  --ok: #1d7a46;
   --warn: #b35900;
   --bad: #c62828;
-  font-family: 'Segoe UI', system-ui, sans-serif;
+  --hover: #f1f8fc;
+  /* Deboss: shade from the top left, light from the bottom right. */
+  --lo: rgba(30, 100, 140, 0.42);
+  --hi: #fff;
+  --emboss: inset 2px 2px 3px var(--lo), inset -2px -2px 2px var(--hi);
+  font-family: 'Nunito Sans', 'Segoe UI', system-ui, sans-serif;
   font-size: 15px;
+  line-height: 1.35;
+  color-scheme: light;
+  scrollbar-color: #8db7cf transparent;
+  accent-color: var(--navy);
+  caret-color: var(--navy);
 }
 
 * {
   box-sizing: border-box;
+}
+
+/* The hidden attribute wins over every display rule below. */
+[hidden] {
+  display: none !important;
+}
+
+::selection {
+  background: var(--silicone);
+  color: var(--navy);
 }
 
 body {
@@ -25,325 +61,659 @@ body {
   height: 100vh;
 }
 
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--navy);
+  outline-offset: 2px;
+}
+
+/* Present for screen readers only. */
+.vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---- Header strip: the only place of the full silicone blue ---- */
+
 header {
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
-  padding: 12px 16px 8px;
+  flex: none;
+  background: var(--silicone);
+  padding: 14px 24px;
+  --lo: rgba(14, 84, 124, 0.5);
+  --hi: rgba(255, 255, 255, 0.45);
 }
 
 #search-form {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 14px;
+}
+
+/* A round well pressed into the strip, with the settings knob standing in it. */
+.well {
+  flex: none;
+  width: 58px;
+  height: 58px;
+  margin-right: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #58b3db;
+  box-shadow: var(--emboss);
+  display: grid;
+  place-items: center;
+}
+
+.well svg {
+  width: 38px;
+  height: 38px;
+  padding: 8px;
+  border-radius: 50%;
+  fill: none;
+  stroke: var(--navy);
+  box-shadow:
+    2px 2px 3px var(--lo),
+    -2px -2px 2px var(--hi);
+  transition: background-color 0.12s;
+}
+
+.well:hover svg {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* Settings open: the knob is pushed in. */
+.well[aria-expanded='true'] svg {
+  background: var(--navy);
+  stroke: #fff;
+  box-shadow: none;
 }
 
 #query {
-  flex: 1;
-  font-size: 18px;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-
-#query:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
-}
-
-button {
-  font: inherit;
-  cursor: pointer;
-}
-
-#search-form button {
-  padding: 8px 16px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  flex: 0 1 760px;
+  min-width: 0;
+  padding: 11px 18px;
+  border: 0;
+  border-radius: 8px;
   background: var(--panel);
+  font-size: 24px;
+  font-weight: 600;
+  box-shadow: inset 2px 2px 3px rgba(14, 84, 124, 0.35);
+}
+
+#query::placeholder {
+  color: #51707f;
+  font-weight: 400;
 }
 
 #search-form button[type='submit'] {
-  background: var(--accent);
-  border-color: var(--accent);
+  flex: none;
+  padding: 12px 30px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--navy);
   color: #fff;
-  font-weight: 600;
+  font-size: 20px;
+  font-weight: 800;
+  transition: background-color 0.12s;
+}
+
+#search-form button[type='submit']:hover {
+  background: #134461;
+}
+
+#settings-link {
+  flex: none;
+  margin-left: auto;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+#settings-link:hover,
+#settings-link[aria-expanded='true'] {
+  text-decoration-thickness: 2px;
+}
+
+/* ---- Two columns: the list scrolls, the stores stand beside it ---- */
+
+#layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  column-gap: 14px;
+  padding-left: 18px;
+}
+
+#main-col {
+  min-height: 0;
+  overflow-y: auto;
+  /* The side padding leaves room for focus rings inside the scroller. */
+  padding: 14px 8px 28px 6px;
+}
+
+#stores {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 24px 28px 6px;
+}
+
+/* ---- Toolbar: one wrapping row of plain controls ---- */
+
+#toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+#filters {
+  display: contents;
+}
+
+.filter-row,
+.filter-prices,
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.filter-toggles {
+  margin-right: 8px;
+}
+
+.filter-prices {
+  gap: 6px;
+  flex-wrap: nowrap;
+  margin-right: 4px;
+}
+
+.filter-caption {
+  color: var(--muted);
 }
 
 .options {
-  display: flex;
-  gap: 20px;
-  align-items: center;
-  margin-top: 8px;
-  color: var(--muted);
+  gap: 8px 16px;
 }
 
 .options label {
-  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   cursor: pointer;
 }
 
-#status-bar {
+#summary {
+  margin: 0 0 0 auto;
+  color: var(--muted);
+}
+
+#toolbar button,
+#settings button {
+  padding: 5px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--panel);
+  transition:
+    background-color 0.12s,
+    border-color 0.12s,
+    color 0.12s;
+}
+
+#toolbar button:hover,
+#settings button:hover {
+  border-color: var(--navy);
+  background: var(--hover);
+}
+
+#toolbar button .count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pressed: filled, bolder and ticked, so it reads without colour. */
+#toolbar button[aria-pressed='true'] {
+  background: var(--navy);
+  border-color: var(--navy);
+  color: #fff;
+  font-weight: 700;
+}
+
+#toolbar button[aria-pressed='true']::before {
+  content: '✓ ';
+}
+
+#toolbar button[aria-pressed='true'] .count {
+  color: inherit;
+}
+
+#toolbar button[aria-pressed='true']:hover {
+  background: #134461;
+}
+
+#toolbar input:not([type='checkbox']),
+#toolbar select,
+#settings input:not([type='checkbox'], [type='radio']) {
+  padding: 5px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+#toolbar input:not([type='checkbox']):hover,
+#toolbar select:hover,
+#settings input:not([type='checkbox'], [type='radio']):hover {
+  border-color: var(--navy);
+}
+
+#toolbar input::placeholder,
+#settings input::placeholder {
+  color: #51707f;
+}
+
+#toolbar input[name='priceMin'],
+#toolbar input[name='priceMax'] {
+  width: 72px;
+  font-variant-numeric: tabular-nums;
+}
+
+#toolbar input[name='text'] {
+  width: 190px;
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  cursor: pointer;
+}
+
+/* ---- The price ruler: the mat's own scale, one mark per offer ---- */
+
+#ruler {
+  margin: 20px 8px 12px;
+}
+
+.ruler {
+  position: relative;
+  height: 44px;
+  --n: 5;
+  /* Ten minor ticks to every numbered one. */
+  background: linear-gradient(90deg, rgba(11, 45, 66, 0.4) 1px, transparent 1px) left 16px / calc(100% / (var(--n) * 10)) 6px repeat-x;
+}
+
+/* The number of numbered intervals, counted from the ticks. */
+.ruler:has(.tick:nth-of-type(2):last-of-type) { --n: 1; }
+.ruler:has(.tick:nth-of-type(3):last-of-type) { --n: 2; }
+.ruler:has(.tick:nth-of-type(4):last-of-type) { --n: 3; }
+.ruler:has(.tick:nth-of-type(5):last-of-type) { --n: 4; }
+.ruler:has(.tick:nth-of-type(6):last-of-type) { --n: 5; }
+.ruler:has(.tick:nth-of-type(7):last-of-type) { --n: 6; }
+.ruler:has(.tick:nth-of-type(8):last-of-type) { --n: 7; }
+.ruler:has(.tick:nth-of-type(9):last-of-type) { --n: 8; }
+
+.ruler .tick {
+  position: absolute;
+  top: 16px;
+  padding-top: 12px;
+  transform: translateX(-50%);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.ruler .tick::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: calc(50% - 1px);
+  width: 2px;
+  height: 11px;
+  background: rgba(11, 45, 66, 0.6);
+}
+
+.ruler .tick:first-of-type {
+  transform: none;
+}
+
+.ruler .tick:first-of-type::before {
+  left: 0;
+}
+
+.ruler .tick:last-of-type {
+  transform: translateX(-100%);
+}
+
+.ruler .tick:last-of-type::before {
+  left: auto;
+  right: 0;
+}
+
+.ruler .mark {
+  position: absolute;
+  top: 0;
+}
+
+/* Original: a solid triangle. */
+.ruler .mark-oryginal {
+  margin-left: -7px;
+  border: 7px solid transparent;
+  border-top: 12px solid var(--navy);
+  border-bottom: 0;
+}
+
+/* Replacement: the same triangle in outline. */
+.ruler .mark-zamiennik {
+  width: 14px;
+  height: 12px;
+  margin-left: -7px;
+  background: var(--navy);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+.ruler .mark-zamiennik::before {
+  content: '';
+  position: absolute;
+  left: 3.5px;
+  top: 2px;
+  width: 7px;
+  height: 6px;
+  background: var(--bg);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+/* Used: an upright broken line. */
+.ruler .mark-uzywany {
+  height: 14px;
+  margin-left: -1px;
+  border-left: 2px dashed var(--navy);
+}
+
+/* Quality not recognised: a dot. */
+.ruler .mark-nieznana {
+  top: 5px;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  border-radius: 50%;
+  background: var(--navy);
+}
+
+/* ---- Sections: a debossed tray with a white sheet of rows ---- */
+
+.sec {
+  margin-bottom: 10px;
+  padding: 0 5px 5px;
+  border-radius: 10px;
+  background: var(--tray);
+  box-shadow: var(--emboss);
+}
+
+.sec[data-open='false'] {
+  padding-bottom: 0;
+}
+
+.sec-head {
+  width: 100%;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 10px;
-}
-
-button.store {
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--bg);
-  padding: 3px 12px;
-  font-size: 13px;
-}
-
-button.store .store-name {
-  font-weight: 600;
-}
-
-button.store[data-status='ok'] .store-status {
-  color: var(--ok);
-}
-
-button.store[data-status='searching'] .store-status,
-button.store[data-status='queued'] .store-status,
-button.store[data-status='empty'] .store-status {
-  color: var(--muted);
-}
-
-button.store[data-status='login'],
-button.store[data-status='challenge'] {
-  border-color: var(--warn);
-}
-
-button.store[data-status='login'] .store-status,
-button.store[data-status='challenge'] .store-status {
-  color: var(--warn);
-}
-
-button.store[data-status='error'],
-button.store[data-status='timeout'] {
-  border-color: var(--bad);
-}
-
-button.store[data-status='error'] .store-status,
-button.store[data-status='timeout'] .store-status {
-  color: var(--bad);
-}
-
-main {
-  flex: 1;
-  overflow: auto;
-  padding: 0 16px 16px;
-}
-
-table.results {
-  width: 100%;
-  border-collapse: collapse;
-  background: var(--panel);
-}
-
-table.results th {
-  position: sticky;
-  top: 0;
-  background: var(--panel);
+  align-items: center;
+  gap: 4px 14px;
+  padding: 9px 11px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
   text-align: left;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--line);
+  transition: background-color 0.12s;
 }
 
-table.results td {
-  padding: 7px 10px;
-  border-bottom: 1px solid var(--line);
-  vertical-align: top;
+.sec-head:hover {
+  background: rgba(255, 255, 255, 0.35);
 }
+
+/* Open or closed, drawn: the count beside the name says it in words too. */
+.sec-head::after {
+  content: '';
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin: 4px 4px 0 2px;
+  border: solid var(--navy);
+  border-width: 2px 0 0 2px;
+  transform: rotate(45deg);
+  transition: opacity 0.12s;
+  opacity: 0.55;
+}
+
+.sec-head[aria-expanded='false']::after {
+  margin-top: -5px;
+  transform: rotate(225deg);
+}
+
+.sec-head:hover::after {
+  opacity: 1;
+}
+
+.sec-name {
+  padding: 4px 12px;
+  border-radius: 5px;
+  font-size: 16px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+/* Quality by shape, not colour: filled, outlined, dashed, plain. */
+.sec[data-quality='oryginal'] .sec-name {
+  background: var(--navy);
+  color: #fff;
+}
+
+.sec[data-quality='zamiennik'] .sec-name {
+  padding: 2px 10px;
+  border: 2px solid var(--navy);
+}
+
+.sec[data-quality='uzywany'] .sec-name {
+  padding: 2px 10px;
+  border: 2px dashed var(--navy);
+}
+
+.sec[data-quality='nieznana'] .sec-name {
+  padding-left: 0;
+  font-size: 13px;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.sec-count,
+.sec-from {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.sec-from {
+  margin-left: auto;
+}
+
+.sec-from strong {
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--navy);
+}
+
+table.sheet {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: 6px;
+  background: var(--panel);
+  box-shadow: 0 1px 2px rgba(30, 100, 140, 0.25);
+}
+
+table.sheet td {
+  padding: 8px 7px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+table.sheet tr:last-child td {
+  border-bottom: 0;
+}
+
+table.sheet td:first-child {
+  padding-left: 14px;
+}
+
+table.sheet td:last-child {
+  padding-right: 14px;
+}
+
+/* The sheet is not clipped (the thumbnail preview leaves it), so the corner cells are rounded themselves. */
+table.sheet tbody tr:first-child td:first-child { border-top-left-radius: 6px; }
+table.sheet tbody tr:first-child td:last-child { border-top-right-radius: 6px; }
+table.sheet tbody tr:last-child td:first-child { border-bottom-left-radius: 6px; }
+table.sheet tbody tr:last-child td:last-child { border-bottom-right-radius: 6px; }
 
 tr.result {
   cursor: pointer;
 }
 
-tr.result:hover {
-  background: #eef4ff;
+tr.result td {
+  transition: background-color 0.12s;
 }
 
-tr.result.out-of-stock {
+tr.result:hover td {
+  background: var(--hover);
+}
+
+td.title {
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+td.store,
+td.availability {
+  font-size: 14px;
   color: var(--muted);
 }
 
 td.store {
-  white-space: nowrap;
-  color: var(--muted);
-}
-
-td.price {
-  white-space: nowrap;
-  text-align: right;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-table.results th:nth-child(4) {
-  text-align: right;
+  width: 170px;
+  overflow-wrap: anywhere;
 }
 
 td.availability {
+  width: 96px;
+}
+
+td.price {
+  width: 196px;
+  text-align: right;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
+td.price .amount {
+  font-size: 20px;
+  font-weight: 800;
+}
+
+td.price .vat {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* The shop's own words where no amount could be read. */
+td.price .amount.unread {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+span.ship {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* Free shipping: green and bold, and it says so. */
+span.ship-free {
+  color: var(--ok);
+  font-weight: 800;
+}
+
+/* Out of stock: the whole row steps back; the availability column says why. */
+tr.out-of-stock td,
+tr.out-of-stock td.price .vat,
+tr.out-of-stock span.ship {
+  color: var(--muted);
+}
+
+tr.out-of-stock td.title,
+tr.out-of-stock td.price .amount {
+  font-weight: 400;
+}
+
+tr.out-of-stock td.thumb img {
+  opacity: 0.55;
 }
 
 tr.group-heading td {
-  background: var(--bg);
-  font-weight: 600;
-  font-size: 13px;
-  color: var(--muted);
   padding-top: 14px;
-}
-
-.hidden-note,
-.empty-note {
+  padding-bottom: 6px;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
   color: var(--muted);
-  padding: 10px;
-}
-
-button.show-hidden {
-  border: 0;
-  background: none;
-  color: var(--accent);
-  padding: 0;
-  text-decoration: underline;
-}
-
-#settings {
-  margin-top: 10px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--bg);
-}
-
-#settings fieldset {
-  border: 0;
-  padding: 0;
-  margin: 0 0 10px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 18px;
-  align-items: center;
-}
-
-#settings .store-entry {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-}
-
-#settings legend {
-  font-weight: 600;
-  padding: 0;
-  margin-bottom: 4px;
-}
-
-#settings input[type='number'] {
-  width: 64px;
-  font: inherit;
-  padding: 2px 6px;
-}
-
-#settings button {
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--panel);
-  padding: 4px 12px;
-}
-
-.options select {
-  font: inherit;
-  margin-left: 4px;
-}
-
-#filters {
-  margin-top: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
-}
-
-#filters .filter-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-}
-
-#filters .filter-prices {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-#filters .filter-caption {
-  color: var(--muted);
-  min-width: 52px;
-}
-
-#filters button {
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--bg);
-  padding: 2px 10px;
-}
-
-#filters button .count {
-  color: var(--muted);
-}
-
-#filters button[aria-pressed='true'] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-}
-
-#filters button[aria-pressed='true'] .count {
-  color: inherit;
-}
-
-#filters input {
-  font: inherit;
-  padding: 2px 6px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-}
-
-#filters input[name='priceMin'],
-#filters input[name='priceMax'] {
-  width: 80px;
-}
-
-#filters input[name='text'] {
-  width: 200px;
-}
-
-#filters button.clear-filters {
-  border-radius: 6px;
-  background: var(--panel);
 }
 
 td.thumb {
   position: relative;
-  width: 56px;
-  padding: 4px 6px;
+  width: 62px;
+  padding-top: 6px;
+  padding-bottom: 6px;
 }
 
 td.thumb img,
 td.thumb.thumb-missing::before {
   display: block;
-  width: 56px;
-  height: 56px;
-  border-radius: 4px;
-  background: #e4e7ec;
+  width: 48px;
+  height: 48px;
+  border-radius: 5px;
+  background: #e3eef5;
 }
 
 td.thumb img {
@@ -366,65 +736,423 @@ td.thumb:not(.thumb-missing):hover img {
   width: 240px;
   height: 240px;
   z-index: 10;
+  opacity: 1;
   background: var(--panel);
-  border: 1px solid var(--line);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  border: 1px solid var(--edge);
+  box-shadow: 0 6px 18px rgba(11, 45, 66, 0.28);
 }
 
 /* Keeps the row height while the picture is lifted out as a preview. */
 td.thumb:not(.thumb-missing):hover::after {
   content: '';
   display: block;
-  width: 56px;
-  height: 56px;
-}
-
-.badge {
-  display: inline-block;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  padding: 1px 5px;
-  border-radius: 3px;
-  color: #fff;
-  vertical-align: 1px;
-}
-
-.badge-oryginal {
-  background: var(--ok);
-}
-
-.badge-uzywany {
-  background: var(--warn);
-}
-
-.badge-zamiennik {
-  background: #8a94a6;
+  width: 48px;
+  height: 48px;
 }
 
 /* A store the user added: a quiet outline, not a coloured badge. */
 .own-store {
   display: inline-block;
-  font-size: 11px;
-  font-weight: 400;
-  padding: 0 4px;
-  border: 1px solid var(--line);
+  padding: 0 5px;
+  border: 1px solid var(--edge);
   border-radius: 3px;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--muted);
   vertical-align: 1px;
+  white-space: nowrap;
 }
 
-.filtered-note {
+/* Notes under the list. */
+.hidden-note,
+.filtered-note,
+.empty-note {
+  margin: 10px 11px;
+  font-size: 14px;
   color: var(--muted);
-  padding: 10px;
 }
 
+.empty-note {
+  margin-top: 24px;
+  font-size: 16px;
+  color: var(--text);
+}
+
+button.show-hidden,
 #results button.clear-filters {
-  border: 0;
-  background: none;
-  color: var(--accent);
   padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--navy);
+  font-weight: 700;
   text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.no-stores {
+  margin: 24px 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  font-size: 16px;
+}
+
+.choose-stores,
+.notice button.store {
+  flex: none;
+  padding: 6px 16px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--navy);
+  color: #fff;
+  font-weight: 700;
+  transition: background-color 0.12s;
+}
+
+.choose-stores:hover,
+.notice button.store:hover {
+  background: #134461;
+}
+
+/* ---- Stores column ---- */
+
+.stores-title {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.stores-empty {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* What needs the user: a white slip with a red edge all round. */
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+  padding: 8px 10px 8px 12px;
+  border: 2px solid var(--bad);
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 14px;
+}
+
+.notice strong {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  color: var(--bad);
+  overflow-wrap: anywhere;
+}
+
+.store-list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.store-list li {
+  border-bottom: 1px solid rgba(30, 100, 140, 0.24);
+}
+
+.store-list button.store {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font-size: 14px;
+  text-align: left;
+  transition: background-color 0.12s;
+}
+
+.store-list button.store:hover {
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.store-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.store-list .own-store {
+  flex: none;
+  margin-top: 1px;
+}
+
+.store-status {
+  flex: 1 1 0;
+  min-width: 5.5em;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* State square: filled = answered, empty well = waiting, red with a mark = needs you. */
+.sq {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  border-radius: 3px;
+  background: var(--tray);
+  box-shadow: inset 1px 1px 2px var(--lo);
+}
+
+button.store[data-state='done'] .sq {
+  background: var(--navy);
+  box-shadow: none;
+}
+
+button.store[data-state='action'] .sq {
+  background: var(--bad);
+  box-shadow: none;
+  color: #fff;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 14px;
+  text-align: center;
+}
+
+button.store[data-state='action'] .sq::before {
+  content: '!';
+}
+
+button.store[data-state='action'] .store-status {
+  color: var(--bad);
+  font-weight: 700;
+}
+
+/* ---- Settings: the same trays and sheets ---- */
+
+#settings {
+  max-width: 760px;
+}
+
+#settings .close-settings {
+  margin-bottom: 14px;
+  font-weight: 700;
+}
+
+#settings fieldset {
+  min-width: 0;
+  margin: 0 0 10px;
+  padding: 0 5px 5px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--tray);
+  box-shadow: var(--emboss);
+  display: flow-root;
+}
+
+#settings legend {
+  float: left;
+  width: 100%;
+  padding: 10px 11px 8px;
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.store-count {
+  clear: both;
+  margin: -4px 11px 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* Each entry is a row of the white sheet. */
+#settings fieldset > label,
+#settings .store-entry,
+#settings .ship-entry {
+  clear: both;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+#settings legend + :is(label, .store-entry, .ship-entry),
+#settings .store-count + :is(label, .store-entry, .ship-entry) {
+  border-radius: 6px 6px 0 0;
+}
+
+#settings fieldset > :is(label, .store-entry, .ship-entry):is(:last-child, :has(+ button)) {
+  border-bottom: 0;
+  border-radius: 0 0 6px 6px;
+  box-shadow: 0 1px 2px rgba(30, 100, 140, 0.25);
+}
+
+#settings legend + :is(label, .store-entry, .ship-entry):is(:last-child, :has(+ button)) {
+  border-radius: 6px;
+}
+
+#settings label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+#settings fieldset > label:hover,
+#settings .store-entry:hover {
+  background: var(--hover);
+}
+
+#settings .store-entry label {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  overflow-wrap: anywhere;
+}
+
+#settings .store-entry button {
+  flex: none;
+  padding: 3px 10px;
+  font-size: 13px;
+}
+
+#settings .ship-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 6px 18px;
+  overflow-wrap: anywhere;
+}
+
+#settings .ship-entry label {
+  justify-content: flex-end;
+  font-size: 14px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+#settings .ship-entry input,
+#settings input[type='number'] {
+  width: 84px;
+  color: var(--text);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#settings fieldset > button {
+  clear: both;
+  display: block;
+  margin: 8px 6px 4px;
+}
+
+/* ---- Narrow window: one column, the stores between the toolbar and the list ---- */
+
+@media (max-width: 1099px) {
+  #layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    padding: 14px 24px 28px;
+    overflow-y: auto;
+  }
+
+  #main-col {
+    display: contents;
+  }
+
+  #toolbar { order: 1; }
+  #stores { order: 2; }
+  #ruler { order: 3; }
+  #results { order: 4; }
+  #settings { order: 5; }
+
+  #stores {
+    /* Content-sized: the page scrolls here, not the column. */
+    min-height: auto;
+    overflow: visible;
+    margin-top: 14px;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+  }
+
+  .stores-title,
+  .store-list {
+    flex: 1 0 100%;
+    margin: 0;
+  }
+
+  .notice {
+    flex: 0 1 auto;
+    max-width: 100%;
+    margin: 0;
+  }
+
+  .store-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 22px;
+  }
+
+  .store-list li {
+    border: 0;
+    max-width: 100%;
+  }
+
+  .store-list button.store {
+    width: auto;
+    max-width: 100%;
+    gap: 7px;
+    padding: 4px;
+  }
+
+  .store-status {
+    flex: 0 1 auto;
+    min-width: 0;
+    text-align: left;
+  }
+
+  #ruler {
+    margin-top: 18px;
+  }
+
+  #settings {
+    margin-top: 16px;
+  }
+
+  #results:empty {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  td.store {
+    width: 120px;
+  }
+
+  td.availability {
+    width: 72px;
+  }
+
+  td.price {
+    width: 150px;
+  }
 }
 
 /* The store wizard's panel (teach.html): one question at a time beside the store page. */
@@ -522,7 +1250,7 @@ body.teach-panel {
 #teach input[type='text'] {
   font: inherit;
   padding: 7px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge);
   border-radius: 6px;
 }
 
@@ -539,7 +1267,7 @@ body.teach-panel {
 
 #teach .answers button {
   padding: 7px 14px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge);
   border-radius: 6px;
   background: var(--panel);
 }
@@ -564,30 +1292,4 @@ body.teach-panel {
   padding: 0;
   color: var(--muted);
   text-decoration: underline;
-}
-
-span.ship {
-  font-size: 11px;
-  font-weight: 400;
-  white-space: nowrap;
-}
-
-span.ship-free {
-  color: var(--ok);
-}
-
-span.ship-cost,
-span.ship-info {
-  color: var(--muted);
-}
-
-/* Working look until the first-run store choice is designed. */
-.no-stores {
-  margin: 2rem 1rem;
-  color: var(--muted);
-}
-
-.store-count {
-  margin: 0 0 0.25rem;
-  color: var(--muted);
 }

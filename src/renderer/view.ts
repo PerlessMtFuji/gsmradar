@@ -14,12 +14,13 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: st
 export const money = (amount: number, currency: string): string =>
   new Intl.NumberFormat('pl-PL', { style: 'currency', currency }).format(amount).replace(/\u00a0/g, ' ');
 
-function priceText(row: Row, groupKey: string, compareVat: 'netto' | 'brutto'): string {
-  if (row.displayAmount === null) return row.price.text || '—';
+/** The amount and, apart from it, the note saying what kind of amount it is (netto, brutto, unknown). */
+function priceParts(row: Row, groupKey: string, compareVat: 'netto' | 'brutto'): { amount: string; note: string } {
+  if (row.displayAmount === null) return { amount: row.price.text || '—', note: '' };
   const amount = money(row.displayAmount, row.price.currency);
-  if (groupKey === 'pln') return `${row.converted ? '≈ ' : ''}${amount} ${compareVat}`;
-  if (groupKey === 'vat-unknown') return `${amount} netto/brutto?`;
-  return row.price.vatMode === 'nieznane' ? amount : `${amount} ${row.price.vatMode}`;
+  if (groupKey === 'pln') return { amount: `${row.converted ? '≈ ' : ''}${amount}`, note: compareVat };
+  if (groupKey === 'vat-unknown') return { amount, note: 'netto/brutto?' };
+  return { amount, note: row.price.vatMode === 'nieznane' ? '' : row.price.vatMode };
 }
 
 /** The quiet marker of a store the user added themselves. */
@@ -80,7 +81,12 @@ function renderTable(
       tr.dataset['url'] = row.url;
       if (row.inStock === false) tr.classList.add('out-of-stock');
 
-      const price = el('td', 'price', priceText(row, group.key, compareVat));
+      // <span class="amount">489,00 zł <span class="vat">brutto</span></span>; shop text shown in place of an amount is "unread".
+      const parts = priceParts(row, group.key, compareVat);
+      const amount = el('span', row.displayAmount === null ? 'amount unread' : 'amount', parts.amount);
+      if (parts.note) amount.append(' ', el('span', 'vat', parts.note));
+      const price = el('td', 'price');
+      price.append(amount);
       if (row.converted) price.title = row.price.text;
       const ship = shippingBadge(row.price, shippingByStore.get(row.storeId) ?? null, compareVat);
       if (ship) {
@@ -139,7 +145,11 @@ export function renderResults(
       el('span', 'sec-name', SECTION_TITLES[section.quality]),
       el('span', 'sec-count', offersText(section.count) + (open ? '' : ' · zwinięte')),
     );
-    if (section.from !== null) head.append(el('span', 'sec-from', `od ${money(section.from, 'PLN')}`));
+    if (section.from !== null) {
+      const from = el('span', 'sec-from', 'od ');
+      from.append(el('strong', undefined, money(section.from, 'PLN')));
+      head.append(from);
+    }
     sec.append(head);
 
     if (open) sec.append(renderTable(section, storeNames, compareVat, ownStores, shippingByStore));

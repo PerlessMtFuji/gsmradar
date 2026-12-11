@@ -1,0 +1,46 @@
+<!doctype html>
+<!-- Preview of index.html with a stubbed window.api (see podglad.ts); never shipped. Keep the body in step with index.html. -->
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' thumb:" />
+    <title>Wycena Części — podgląd</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header>
+      <form id="search-form">
+        <button type="button" id="settings-toggle" class="well" title="Ustawienia" aria-label="Ustawienia" aria-controls="settings" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5" stroke-width="3" stroke-dasharray="3.34 3.34" stroke-dashoffset="1.67" /><circle cx="12" cy="12" r="6.5" stroke-width="2" /><circle cx="12" cy="12" r="2.4" stroke-width="2" /></svg></button>
+        <input id="query" type="text" placeholder="np. lcd iphone 13" autocomplete="off" spellcheck="false" autofocus />
+        <button type="submit">Szukaj</button>
+        <button type="button" id="settings-link" aria-controls="settings" aria-expanded="false">Hurtownie i ustawienia</button>
+      </form>
+    </header>
+    <div id="layout">
+      <div id="main-col">
+        <div id="toolbar">
+          <section id="filters" aria-label="Filtry"></section>
+          <div class="options">
+            <label>
+              Sortuj:
+              <select id="sort">
+                <option value="price-asc">Cena rosnąco</option>
+                <option value="price-desc">Cena malejąco</option>
+                <option value="store">Hurtownia</option>
+                <option value="title">Nazwa</option>
+              </select>
+            </label>
+            <label><input type="checkbox" id="only-matching" checked /> tylko pasujące</label>
+            <label><input type="checkbox" id="available-first" checked /> dostępne najpierw</label>
+          </div>
+          <p id="summary"></p>
+        </div>
+        <div id="ruler" hidden></div>
+        <main id="results"></main>
+        <section id="settings" aria-label="Ustawienia" hidden></section>
+      </div>
+      <aside id="stores" aria-label="Twoje hurtownie"></aside>
+    </div>
+    <script type="module" src="./podglad.ts"></script>
+  </body>
+</html>

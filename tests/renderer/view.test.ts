@@ -76,6 +76,10 @@ describe('renderResults', () => {
     ]);
     const cell = el.querySelector<HTMLElement>('td.price');
     expect(text(cell)).toBe('≈ 121,95 zł netto');
+    // The amount stands apart from the note saying what kind of amount it is.
+    expect(text(cell?.querySelector('span.amount'))).toBe('≈ 121,95 zł netto');
+    expect(text(cell?.querySelector('span.amount > span.vat'))).toBe('netto');
+    expect(cell?.querySelector('span.amount')?.classList.contains('unread')).toBe(false);
     expect(cell?.title).toBe('150,00 zł brutto');
   });
 
@@ -98,6 +102,8 @@ describe('renderResults', () => {
       group('no-price', 'Bez odczytanej ceny', [row({ price: { amount: null, currency: 'PLN', vatMode: 'nieznane', text: 'od 129,00 zł' }, displayAmount: null })]),
     ]);
     expect(text(el.querySelector('td.price'))).toBe('od 129,00 zł');
+    expect(text(el.querySelector('td.price span.amount.unread'))).toBe('od 129,00 zł');
+    expect(el.querySelector('td.price span.vat')).toBeNull();
   });
 
   it('falls back to a stock word when the shop gives no availability text', () => {
@@ -237,6 +243,7 @@ describe('renderResults sections', () => {
     expect(secs.map((s) => text(s.querySelector('.sec-name')))).toEqual(['Oryginały', 'Zamienniki']);
     expect(secs.map((s) => text(s.querySelector('.sec-count')))).toEqual(['2 oferty', '1 oferta']);
     expect(secs.map((s) => text(s.querySelector('.sec-from')))).toEqual(['od 489,00 zł', 'od 89,50 zł']);
+    expect(secs.map((s) => text(s.querySelector('.sec-from > strong')))).toEqual(['489,00 zł', '89,50 zł']);
     expect(secs.every((s) => s.querySelector('button.sec-head') !== null)).toBe(true);
     expect(secs.every((s) => s.dataset['open'] === 'true' && s.querySelector('button.sec-head')?.getAttribute('aria-expanded') === 'true')).toBe(true);
   });
