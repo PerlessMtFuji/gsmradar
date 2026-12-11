@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { renderResults, renderStatusBar, sectionOpen } from '../../src/renderer/view';
+import { renderResults, sectionOpen } from '../../src/renderer/view';
 import type { Arranged, ResultGroup, ResultSection, Row } from '../../src/shared/arrange';
 import type { ShippingInfo } from '../../src/shared/shipping';
-import type { Quality, StoreStatus } from '../../src/shared/types';
+import type { Quality } from '../../src/shared/types';
 
 function row(over: Partial<Row> = {}): Row {
   return {
@@ -296,57 +296,5 @@ describe('renderResults sections', () => {
     const el = document.createElement('div');
     renderResults(el, arranged([section('oryginal', [pln([row()])])], 2, 1), names, 'netto');
     expect([...el.children].map((c) => c.tagName + '.' + c.className)).toEqual(['SECTION.sec', 'P.hidden-note', 'P.filtered-note']);
-  });
-});
-
-describe('renderStatusBar', () => {
-  it('shows each store with its status label', () => {
-    const el = document.createElement('div');
-    const statuses = new Map<string, StoreStatus>([
-      ['gsmok', { kind: 'ok', count: 12, guest: false }],
-      ['ccs', { kind: 'login' }],
-    ]);
-    renderStatusBar(el, [{ id: 'gsmok', name: 'GSMOK' }, { id: 'ccs', name: 'CCS' }, { id: 'new', name: 'Nowa' }], statuses);
-    const chips = [...el.querySelectorAll<HTMLElement>('button.store')];
-    expect(chips.map(text)).toEqual(['GSMOK ✓ 12', 'CCS zaloguj', 'Nowa']);
-    expect(chips.map((c) => c.dataset['storeId'])).toEqual(['gsmok', 'ccs', 'new']);
-    expect(chips.map((c) => c.dataset['status'])).toEqual(['ok', 'login', 'idle']);
-  });
-
-  it('marks a store added by the user as its own, and only that one', () => {
-    const el = document.createElement('div');
-    const statuses = new Map<string, StoreStatus>([['u-nowa-pl', { kind: 'ok', count: 3, guest: true }]]);
-    renderStatusBar(
-      el,
-      [
-        { id: 'gsmok', name: 'GSMOK', userAdded: false },
-        { id: 'u-nowa-pl', name: 'Nowa', userAdded: true },
-      ],
-      statuses,
-    );
-    const [builtIn, own] = [...el.querySelectorAll<HTMLElement>('button.store')];
-    expect(builtIn?.querySelector('.own-store')).toBeNull();
-    expect(own?.querySelector('.own-store')?.textContent).toBe('własna');
-    expect(own?.querySelector('.store-name')?.textContent).toBe('Nowa');
-    expect(own?.querySelector('.store-status')).not.toBeNull();
-  });
-
-  it('words a doubtful reading of a supported store as a change of its page', () => {
-    const el = document.createElement('div');
-    const statuses = new Map<string, StoreStatus>([
-      ['u-hurt-pl', { kind: 'ok', count: 3, guest: false, priceDoubt: true }],
-      ['u-nowa-pl', { kind: 'ok', count: 3, guest: false, priceDoubt: true }],
-    ]);
-    renderStatusBar(
-      el,
-      [
-        { id: 'u-hurt-pl', name: 'Hurt', userAdded: false, supported: true },
-        { id: 'u-nowa-pl', name: 'Nowa', userAdded: true },
-      ],
-      statuses,
-    );
-    const [sup, own] = [...el.querySelectorAll<HTMLElement>('.store-status')];
-    expect(sup?.textContent).toBe('✓ 3 · odczyt niepewny — hurtownia zmieniła stronę');
-    expect(own?.textContent).toBe('✓ 3 · odczyt cen niepewny — naucz od nowa');
   });
 });

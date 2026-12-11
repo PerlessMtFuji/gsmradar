@@ -1,11 +1,10 @@
-import { statusLabel } from '../core/runner';
 import type { Arranged, ResultSection, Row } from '../shared/arrange';
 import { shippingBadge, type ShippingInfo } from '../shared/shipping';
-import type { Quality, StoreStatus } from '../shared/types';
+import type { Quality } from '../shared/types';
 
 // Shop data is only ever written through textContent / dataset — never as markup.
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
+export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
@@ -24,7 +23,7 @@ function priceText(row: Row, groupKey: string, compareVat: 'netto' | 'brutto'): 
 }
 
 /** The quiet marker of a store the user added themselves. */
-const ownStoreMarker = (): HTMLSpanElement => el('span', 'own-store', 'własna');
+export const ownStoreMarker = (): HTMLSpanElement => el('span', 'own-store', 'własna');
 
 function availabilityText(row: Row): string {
   if (row.availabilityText) return row.availabilityText;
@@ -158,24 +157,4 @@ export function renderResults(
     note.append(el('button', 'clear-filters', 'wyczyść filtry'));
     container.append(note);
   }
-}
-
-export function renderStatusBar(
-  container: HTMLElement,
-  stores: { id: string; name: string; userAdded?: boolean; supported?: boolean }[],
-  statuses: Map<string, StoreStatus>,
-): void {
-  container.replaceChildren(
-    ...stores.map((store) => {
-      const status = statuses.get(store.id);
-      const chip = el('button', 'store');
-      chip.type = 'button';
-      chip.dataset['storeId'] = store.id;
-      chip.dataset['status'] = status?.kind ?? 'idle';
-      chip.append(el('span', 'store-name', store.name));
-      if (store.userAdded) chip.append(' ', ownStoreMarker());
-      if (status) chip.append(' ', el('span', 'store-status', statusLabel(status, { supported: store.supported === true })));
-      return chip;
-    }),
-  );
 }
