@@ -119,6 +119,16 @@ describe('main window', () => {
     expect(document.querySelectorAll('tr.result').length).toBe(1);
   });
 
+  it('opens the offer once from its title button, the keyboard handle of the row', async () => {
+    await searchFor('lcd', [product()]);
+    const offer = $<HTMLButtonElement>('tr.result td.title button.offer');
+    expect(offer.type).toBe('button');
+    // Enter and Space on a focused button arrive as a click.
+    offer.click();
+    expect(api.openStore).toHaveBeenCalledTimes(1);
+    expect(api.openStore).toHaveBeenCalledWith('gsmok', 'https://gsmok.pl/p/1');
+  });
+
   it('opens the store once when the thumbnail cell is clicked', async () => {
     await searchFor('lcd', [product({ imageUrl: 'thumb://t/abc' })]);
     $('td.thumb').click();
@@ -174,7 +184,18 @@ describe('main window layout', () => {
     expect($('#ruler').hidden).toBe(true);
     push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 2, guest: false }, products: twoOffers });
     expect($('#ruler').hidden).toBe(false);
-    expect(document.querySelectorAll('#ruler .mark').length).toBe(2);
+    expect(document.querySelectorAll('#ruler .ruler .mark').length).toBe(2);
+  });
+
+  it('explains "≈" under the ruler only while a shown price is converted', async () => {
+    // The stores give netto and the comparison is brutto: every price is converted.
+    await searchFor('lcd', twoOffers);
+    expect($('#ruler .ruler-key').textContent).toContain('≈ przeliczone z netto');
+    $<HTMLInputElement>('#settings-link').click();
+    $<HTMLInputElement>('#settings input[name=compareVat][value=netto]').click();
+    await flush();
+    $('#settings .close-settings').click();
+    expect($('#ruler .ruler-key').textContent).not.toContain('≈');
   });
 
   it('summarises the offer count and VAT mode', async () => {

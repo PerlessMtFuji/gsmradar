@@ -45,7 +45,8 @@ export function renderStores(
   }).length;
   const title = el('h2', 'stores-title', 'Twoje hurtownie' + (statuses.size > 0 ? ` · ${answered} z ${stores.length} odpowiedziało` : ''));
 
-  const notices: HTMLElement[] = [];
+  // One slip for everything that needs the user: a row per store, however many there are.
+  const rows: HTMLElement[] = [];
   for (const store of stores) {
     const status = statuses.get(store.id);
     const notice = storeNotice(status);
@@ -56,8 +57,10 @@ export function renderStores(
     open.dataset['storeId'] = store.id;
     open.setAttribute('aria-label', `${notice === 'zaloguj' ? 'Zaloguj' : 'Otwórz'}: ${store.name}`);
     box.append(el('strong', undefined, `${store.name}: ${notice}`), open);
-    notices.push(box);
+    rows.push(box);
   }
+  const notices = el('div', 'notices');
+  notices.append(...rows);
 
   const list = el('ul', 'store-list');
   for (const store of stores) {
@@ -72,10 +75,11 @@ export function renderStores(
     button.append(square, el('span', 'store-name', store.name));
     if (store.userAdded) button.append(' ', ownStoreMarker());
     if (status) button.append(' ', el('span', 'store-status', statusLabel(status, { supported: store.supported === true })));
-    const item = el('li');
+    // A store the slip above already speaks for; the narrow layout does not list it twice.
+    const item = el('li', storeNotice(status) === null ? undefined : 'noticed');
     item.append(button);
     list.append(item);
   }
 
-  container.replaceChildren(title, ...(stores.length === 0 ? [el('p', 'stores-empty', 'Nie wybrano żadnej hurtowni')] : []), ...notices, list);
+  container.replaceChildren(title, ...(stores.length === 0 ? [el('p', 'stores-empty', 'Nie wybrano żadnej hurtowni')] : []), ...(rows.length > 0 ? [notices] : []), list);
 }

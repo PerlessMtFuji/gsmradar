@@ -82,8 +82,21 @@ function fieldsRow(filters: Filters): HTMLElement {
   return row('', 'fields', prices, text, clear);
 }
 
+/**
+ * "Wyczyść filtry" has something to clear only while a toggle is pressed or a field holds text
+ * (text that is not a valid price included: it still sits in the field).
+ */
+function syncClear(container: HTMLElement): void {
+  const clear = container.querySelector<HTMLButtonElement>('button.clear-filters');
+  if (!clear) return;
+  const pressed = container.querySelector('button[aria-pressed="true"]') !== null;
+  const typed = [...container.querySelectorAll<HTMLInputElement>('.filter-fields input')].some((i) => i.value.trim() !== '');
+  clear.disabled = !pressed && !typed;
+}
+
 export function renderFilters(container: HTMLElement, facets: Arranged['facets'], filters: Filters): void {
   container.replaceChildren(...toggleRows(facets, filters), fieldsRow(filters));
+  syncClear(container);
 }
 
 export interface FilterBar {
@@ -102,12 +115,16 @@ const EMPTY_FACETS: Arranged['facets'] = { colors: {} };
 export function createFilterBar(container: HTMLElement, onChange: (filters: Filters) => void): FilterBar {
   let facets = EMPTY_FACETS;
 
-  container.addEventListener('input', () => onChange(readFilters(container)));
+  container.addEventListener('input', () => {
+    syncClear(container);
+    onChange(readFilters(container));
+  });
   container.addEventListener('click', (event) => {
     const target = event.target as HTMLElement;
     const toggleButton = target.closest<HTMLButtonElement>('button[aria-pressed]');
     if (toggleButton) {
       toggleButton.setAttribute('aria-pressed', String(toggleButton.getAttribute('aria-pressed') !== 'true'));
+      syncClear(container);
       onChange(readFilters(container));
     } else if (target.closest('.clear-filters')) {
       renderFilters(container, facets, NO_FILTERS);
@@ -130,6 +147,7 @@ export function createFilterBar(container: HTMLElement, onChange: (filters: Filt
       const selector = active?.dataset['color'] ? `button[data-color="${active.dataset['color']}"]` : null;
       container.querySelectorAll('.filter-toggles').forEach((r) => r.remove());
       fields.before(...toggleRows(facets, filters));
+      syncClear(container);
       if (selector) container.querySelector<HTMLButtonElement>(selector)?.focus();
     },
     reset() {

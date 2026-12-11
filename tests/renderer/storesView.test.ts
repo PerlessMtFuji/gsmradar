@@ -61,6 +61,7 @@ describe('renderStores', () => {
     expect(text(el.querySelector('h2.stores-title'))).toBe('Twoje hurtownie');
     expect(el.querySelector('.store-status')).toBeNull();
     expect(el.querySelector('.notice')).toBeNull();
+    expect(el.querySelector('.notices')).toBeNull();
     const buttons = [...el.querySelectorAll<HTMLElement>('ul.store-list button.store')];
     expect(buttons.map((b) => text(b.querySelector('.store-name')))).toEqual(['GSMOK', 'CCS', 'Nowa']);
     expect(buttons.map((b) => b.dataset['state'])).toEqual(['idle', 'idle', 'idle']);
@@ -80,12 +81,16 @@ describe('renderStores', () => {
       ['new', { kind: 'challenge' }],
     ]);
     renderStores(el, stores, statuses);
-    const notices = [...el.querySelectorAll<HTMLElement>('div.notice')];
+    // One slip holds every store that needs the user, a row each.
+    expect(el.querySelectorAll('div.notices').length).toBe(1);
+    const notices = [...el.querySelectorAll<HTMLElement>('div.notices > div.notice')];
     expect(notices.map((n) => text(n.querySelector('strong')))).toEqual(['CCS: zaloguj', 'Nowa: wymaga weryfikacji']);
     const buttons = notices.map((n) => n.querySelector<HTMLElement>('button.store'));
     expect(buttons.map(text)).toEqual(['Zaloguj', 'Otwórz']);
     expect(buttons.map((b) => b?.dataset['storeId'])).toEqual(['ccs', 'new']);
     expect(buttons.map((b) => b?.getAttribute('aria-label'))).toEqual(['Zaloguj: CCS', 'Otwórz: Nowa']);
+    // The list marks the stores the slip speaks for.
+    expect([...el.querySelectorAll('ul.store-list li')].map((li) => li.classList.contains('noticed'))).toEqual([false, true, true]);
   });
 
   it('reads the name, the own marker and the status apart in the accessible name', () => {

@@ -162,6 +162,27 @@ describe('createFilterBar', () => {
     expect(changes.at(-1)).toEqual(NO_FILTERS);
   });
 
+  it('offers "Wyczyść filtry" only while a filter is set', () => {
+    const { el } = mount();
+    const clear = () => el.querySelector<HTMLButtonElement>('button.clear-filters')!;
+    expect(clear().disabled).toBe(true);
+
+    click(el.querySelector('button[data-color=czarny]'));
+    expect(clear().disabled).toBe(false);
+    click(el.querySelector('button[data-color=czarny]'));
+    expect(clear().disabled).toBe(true);
+
+    type(input(el, 'priceMax'), '200');
+    expect(clear().disabled).toBe(false);
+    type(input(el, 'priceMax'), '');
+    expect(clear().disabled).toBe(true);
+
+    type(input(el, 'text'), 'oled');
+    expect(clear().disabled).toBe(false);
+    click(clear());
+    expect(clear().disabled).toBe(true);
+  });
+
   it('resets to no filters on request', () => {
     const { el, filterBar } = mount();
     click(el.querySelector('button[data-color=czarny]'));

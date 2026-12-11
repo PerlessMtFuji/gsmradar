@@ -48,6 +48,10 @@ describe('renderResults', () => {
     const el = render([group('pln', '', [row({ title })])]);
     expect(el.querySelector('td.title img')).toBeNull();
     expect(el.textContent).toContain(title);
+    // The title is a real button, so the row can be reached and opened from the keyboard.
+    const offer = el.querySelector<HTMLButtonElement>('td.title > button.offer');
+    expect(offer?.type).toBe('button');
+    expect(offer?.textContent).toBe(title);
   });
 
   it('shows store name, title, price with VAT mode and availability', () => {

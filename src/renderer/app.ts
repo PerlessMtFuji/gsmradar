@@ -69,7 +69,8 @@ function render(): void {
   filtersBar.update(arranged.facets, filters);
   const shippingByStore = new Map(stores.map((s) => [s.id, effectiveShipping(s.shipping, settings.shippingOverrides[s.id], s.currency)]));
   sections = arranged.sections;
-  renderRuler(ruler, priceScale(scaleMarks(sections)), storeNames, settings.compareVat);
+  const anyConverted = sections.some((s) => s.groups.some((g) => g.rows.some((r) => r.converted)));
+  renderRuler(ruler, priceScale(scaleMarks(sections)), storeNames, settings.compareVat, anyConverted);
   renderResults(results, arranged, storeNames, settings.compareVat, ownStores, shippingByStore, toggled);
   observeThumbs(results);
   summary.textContent =

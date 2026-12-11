@@ -7,6 +7,7 @@
 //   podglad.html?szukaj&ustawienia   settings opened over the results
 //   podglad.html?szukaj&kolor        a colour toggle pressed
 //   podglad.html?szukaj&fokus=<css>  keyboard focus put on the first match
+//   podglad.html?szukaj&logowanie    six stores ask for a login
 //   podglad.html?puste        no store selected
 //
 // Without ?szukaj a search typed by hand answers over about two seconds, as the stores would.
@@ -148,6 +149,12 @@ const ANSWERS: { storeId: string; after: number; status: StoreStatus; products: 
   // lcdpartner never answers: it stays "szuka…".
 ];
 
+// ?logowanie: only three stores answer; the other six want the user to log in.
+const LOGGED_IN = ['magboss', 'marcell', 'lcdpartner'];
+const answers = params.has('logowanie')
+  ? ANSWERS.map((a) => (LOGGED_IN.includes(a.storeId) ? a : { ...a, status: { kind: 'login' } as StoreStatus, products: [] }))
+  : ANSWERS;
+
 const listeners: ((u: StoreUpdate) => void)[] = [];
 let searchId = 0;
 
@@ -162,7 +169,7 @@ const api: Api = {
   search() {
     const id = ++searchId;
     for (const s of STORES) push({ searchId: id, storeId: s.id, status: { kind: 'searching' }, products: [] });
-    for (const a of ANSWERS) {
+    for (const a of answers) {
       const update: StoreUpdate = { searchId: id, storeId: a.storeId, status: a.status, products: a.products };
       if (instant) push(update);
       else setTimeout(() => push(update), a.after);

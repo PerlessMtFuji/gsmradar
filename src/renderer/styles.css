@@ -295,16 +295,37 @@ header {
   font-variant-numeric: tabular-nums;
 }
 
-/* Pressed: filled, bolder and ticked, so it reads without colour. */
+/* A colour toggle keeps its width: the tick's place is always there, and the weight does not change. */
+#toolbar button[aria-pressed] {
+  padding-left: 6px;
+  font-weight: 600;
+}
+
+#toolbar button[aria-pressed]::before {
+  content: '✓';
+  display: inline-block;
+  width: 12px;
+  margin-right: 3px;
+  visibility: hidden;
+}
+
+/* Pressed: filled and ticked, so it reads without colour. */
 #toolbar button[aria-pressed='true'] {
   background: var(--navy);
   border-color: var(--navy);
   color: #fff;
-  font-weight: 700;
 }
 
 #toolbar button[aria-pressed='true']::before {
-  content: '✓ ';
+  visibility: visible;
+}
+
+/* Nothing to clear. */
+#toolbar button:disabled {
+  border-color: var(--edge);
+  background: var(--panel);
+  opacity: 0.5;
+  cursor: default;
 }
 
 #toolbar button[aria-pressed='true'] .count {
@@ -356,7 +377,7 @@ input[type='radio'] {
 /* ---- The price ruler: the mat's own scale, one mark per offer ---- */
 
 #ruler {
-  margin: 20px 8px 12px;
+  margin: 20px 8px 10px;
 }
 
 .ruler {
@@ -421,54 +442,76 @@ input[type='radio'] {
   top: 0;
 }
 
-/* Original: a solid triangle. */
-.ruler .mark-oryginal {
+/* Centred on the price. */
+.ruler .mark-oryginal,
+.ruler .mark-zamiennik {
   margin-left: -7px;
+}
+
+.ruler .mark-uzywany {
+  margin-left: -1px;
+}
+
+.ruler .mark-nieznana {
+  top: 5px;
+  margin-left: -3.5px;
+}
+
+/* The shapes, shared by the ruler and its key. Original: a solid triangle. */
+.mark-oryginal {
   border: 7px solid transparent;
   border-top: 12px solid var(--navy);
   border-bottom: 0;
 }
 
-/* Replacement: the same triangle in outline. */
-.ruler .mark-zamiennik {
+/* Replacement: the same triangle as an outline with nothing painted inside, so marks that overlap stay legible. */
+.mark-zamiennik {
   width: 14px;
   height: 12px;
-  margin-left: -7px;
   background: var(--navy);
-  clip-path: polygon(0 0, 100% 0, 50% 100%);
-}
-
-.ruler .mark-zamiennik::before {
-  content: '';
-  position: absolute;
-  left: 3.5px;
-  top: 2px;
-  width: 7px;
-  height: 6px;
-  background: var(--bg);
-  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  clip-path: polygon(evenodd, 0 0, 14px 0, 7px 12px, 0 0, 3.5px 2px, 10.5px 2px, 7px 8px, 3.5px 2px);
 }
 
 /* Used: an upright broken line. */
-.ruler .mark-uzywany {
+.mark-uzywany {
   height: 14px;
-  margin-left: -1px;
   border-left: 2px dashed var(--navy);
 }
 
 /* Quality not recognised: a dot. */
-.ruler .mark-nieznana {
-  top: 5px;
+.mark-nieznana {
   width: 7px;
   height: 7px;
-  margin-left: -3.5px;
   border-radius: 50%;
   background: var(--navy);
+}
+
+/* The key: what the marks mean, in words. */
+.ruler-key {
+  margin: 4px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.ruler-key .key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.ruler-key .mark {
+  flex: none;
 }
 
 /* ---- Sections: a debossed tray with a white sheet of rows ---- */
 
 .sec {
+  /* Room to the right of every amount for "brutto" / "netto". */
+  --vat-slot: 48px;
   margin-bottom: 10px;
   padding: 0 5px 5px;
   border-radius: 10px;
@@ -486,7 +529,9 @@ input[type='radio'] {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 14px;
-  padding: 9px 11px;
+  position: relative;
+  /* The "from" price ends where the amounts in the sheet below end: cell padding plus the VAT slot. */
+  padding: 9px calc(14px + var(--vat-slot)) 9px 11px;
   border: 0;
   border-radius: 8px;
   background: none;
@@ -501,10 +546,11 @@ input[type='radio'] {
 /* Open or closed, drawn: the count beside the name says it in words too. */
 .sec-head::after {
   content: '';
-  flex: none;
+  position: absolute;
+  right: 17px;
+  top: calc(50% - 2px);
   width: 9px;
   height: 9px;
-  margin: 4px 4px 0 2px;
   border: solid var(--navy);
   border-width: 2px 0 0 2px;
   transform: rotate(45deg);
@@ -513,7 +559,7 @@ input[type='radio'] {
 }
 
 .sec-head[aria-expanded='false']::after {
-  margin-top: -5px;
+  top: calc(50% - 7px);
   transform: rotate(225deg);
 }
 
@@ -621,6 +667,19 @@ td.title {
   overflow-wrap: anywhere;
 }
 
+/* The title is the row's keyboard handle; it looks like the plain text it is. */
+button.offer {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  font-weight: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
 td.store,
 td.availability {
   font-size: 14px;
@@ -633,39 +692,77 @@ td.store {
 }
 
 td.availability {
-  width: 96px;
+  width: 140px;
 }
 
 td.price {
-  width: 196px;
+  width: 216px;
   text-align: right;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   line-height: 1.25;
 }
 
+/* One right edge for every amount: the VAT note sits in a slot of fixed width after it. */
 td.price .amount {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  max-width: 100%;
   font-size: 20px;
   font-weight: 800;
+  line-height: 25px;
+}
+
+td.price .vat,
+td.price .amount:not(:has(.vat))::after {
+  flex: none;
+  width: var(--vat-slot);
+}
+
+td.price .amount:not(:has(.vat))::after {
+  content: '';
 }
 
 td.price .vat {
+  padding-left: 5px;
+  text-align: left;
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.05;
   color: var(--muted);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* The shop's own words where no amount could be read. */
 td.price .amount.unread {
   font-size: 14px;
   font-weight: 600;
+  line-height: 1.25;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
+/* The shipping line ends on the amount edge too. */
 span.ship {
+  display: block;
+  padding-right: var(--vat-slot);
   font-size: 13px;
+  line-height: 16px;
   color: var(--muted);
+}
+
+/* The shipping line is a block of its own; the markup's line break would add an empty line. */
+td.price br {
+  display: none;
+}
+
+/* A row without a shipping line keeps the line's place, so every amount sits at the same height in its row. */
+td.price:not(:has(.ship))::after {
+  content: '';
+  display: block;
+  height: 16px;
 }
 
 /* Free shipping: green and bold, and it says so. */
@@ -779,7 +876,8 @@ td.thumb:not(.thumb-missing):hover::after {
 }
 
 button.show-hidden,
-#results button.clear-filters {
+#results button.clear-filters,
+.notice button.store {
   padding: 0;
   border: 0;
   border-radius: 3px;
@@ -799,8 +897,7 @@ button.show-hidden,
   font-size: 16px;
 }
 
-.choose-stores,
-.notice button.store {
+.choose-stores {
   flex: none;
   padding: 6px 16px;
   border: 0;
@@ -811,8 +908,7 @@ button.show-hidden,
   transition: background-color 0.12s;
 }
 
-.choose-stores:hover,
-.notice button.store:hover {
+.choose-stores:hover {
   background: #134461;
 }
 
@@ -832,25 +928,36 @@ button.show-hidden,
   color: var(--muted);
 }
 
-/* What needs the user: a white slip with a red edge all round. */
-.notice {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+/* What needs the user: one white slip with a red edge all round, a row per store. */
+.notices {
   margin-bottom: 8px;
-  padding: 8px 10px 8px 12px;
   border: 2px solid var(--bad);
   border-radius: 6px;
   background: var(--panel);
   font-size: 14px;
 }
 
+.notice {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.notice:last-child {
+  border-bottom: 0;
+}
+
 .notice strong {
   flex: 1;
   min-width: 0;
-  font-weight: 700;
-  color: var(--bad);
+  font-weight: 600;
   overflow-wrap: anywhere;
+}
+
+.notice button.store {
+  flex: none;
 }
 
 .store-list {
@@ -940,10 +1047,6 @@ button.store[data-state='action'] .store-status {
 
 /* ---- Settings: the same trays and sheets ---- */
 
-#settings {
-  max-width: 760px;
-}
-
 #settings .close-settings {
   margin-bottom: 14px;
   font-weight: 700;
@@ -1018,8 +1121,9 @@ button.store[data-state='action'] .store-status {
   background: var(--hover);
 }
 
+/* Names keep to a column of their own, so the buttons and fields stay near them in a wide window. */
 #settings .store-entry label {
-  flex: 1;
+  flex: 0 1 400px;
   min-width: 0;
   align-self: stretch;
   overflow-wrap: anywhere;
@@ -1033,7 +1137,8 @@ button.store[data-state='action'] .store-status {
 
 #settings .ship-entry {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 400px) auto auto;
+  justify-content: start;
   gap: 6px 18px;
   overflow-wrap: anywhere;
 }
@@ -1106,17 +1211,25 @@ button.store[data-state='action'] .store-status {
     margin: 0;
   }
 
-  .notice {
+  .notices {
     flex: 0 1 auto;
     max-width: 100%;
     margin: 0;
-    gap: 8px;
-    padding: 2px 3px 2px 10px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 22px;
+    padding: 2px 10px;
     font-size: 13px;
   }
 
-  .notice button.store {
-    padding: 3px 12px;
+  .notice {
+    gap: 8px;
+    padding: 3px 0;
+    border: 0;
+  }
+
+  .notice strong {
+    flex: none;
   }
 
   .stores-empty {
@@ -1132,6 +1245,14 @@ button.store[data-state='action'] .store-status {
   .store-list li {
     border: 0;
     max-width: 100%;
+  }
+
+  /* Only the stores still working or failing; the title counts the rest and the slip above lists those it speaks for. */
+  .store-list li.noticed,
+  .store-list li:has(button[data-state='done']),
+  .store-list li:has(button[data-state='idle']),
+  .store-list:not(:has(li:not(.noticed) > button:is([data-state='action'], [data-state='busy']))) {
+    display: none;
   }
 
   .store-list button.store {

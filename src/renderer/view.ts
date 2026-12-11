@@ -110,7 +110,13 @@ function renderTable(
       const store = el('td', 'store', storeNames.get(row.storeId) ?? row.storeId);
       if (ownStores.has(row.storeId)) store.append(' ', ownStoreMarker());
 
-      tr.append(thumb, el('td', 'title', row.title), store, el('td', 'availability', availabilityText(row)), price);
+      // The title is the row's keyboard handle: a real button, so Enter and Space open the offer like a click on the row.
+      const offer = el('button', 'offer', row.title);
+      offer.type = 'button';
+      const title = el('td', 'title');
+      title.append(offer);
+
+      tr.append(thumb, title, store, el('td', 'availability', availabilityText(row)), price);
       tbody.append(tr);
     }
   }
