@@ -7,15 +7,13 @@ import type { ColorFamily, Lexicon, Product, Quality, SortKey } from './types';
 
 export interface Filters {
   /** Empty = no filter. */
-  quality: Quality[];
-  /** Empty = no filter. */
   colors: ColorFamily[];
   priceMin: number | null;
   priceMax: number | null;
   text: string;
 }
 
-export const NO_FILTERS: Filters = { quality: [], colors: [], priceMin: null, priceMax: null, text: '' };
+export const NO_FILTERS: Filters = { colors: [], priceMin: null, priceMax: null, text: '' };
 
 export interface Row extends Product {
   /** Amount to show and sort by; PLN prices are converted to the compared VAT mode. */
@@ -32,6 +30,16 @@ export interface ResultGroup {
   rows: Row[];
 }
 
+export interface ResultSection {
+  quality: Quality;
+  /** Offers in the section after filters. */
+  count: number;
+  /** Lowest displayAmount of the 'pln' group among rows with inStock !== false; null when there is none. */
+  from: number | null;
+  /** Order: 'pln', 'cur:*', 'vat-unknown', 'no-price'. */
+  groups: ResultGroup[];
+}
+
 export interface ArrangeOptions {
   query: string;
   lexicon: Lexicon;
@@ -44,10 +52,13 @@ export interface ArrangeOptions {
 }
 
 export interface Arranged {
-  groups: ResultGroup[];
+  /** Order: oryginal, zamiennik, uzywany, nieznana; empty ones omitted. */
+  sections: ResultSection[];
   hidden: { notMatching: number; filtered: number };
-  facets: { quality: Record<Quality, number>; colors: Partial<Record<ColorFamily, number>> };
+  facets: { colors: Partial<Record<ColorFamily, number>> };
 }
+
+const SECTION_ORDER: Quality[] = ['oryginal', 'zamiennik', 'uzywany', 'nieznana'];
 
 const stockRank = (inStock: boolean | null): number => (inStock === true ? 0 : inStock === null ? 1 : 2);
 
@@ -72,7 +83,7 @@ export function arrangeResults(products: Product[], o: ArrangeOptions): Arranged
 
   const textDropped = kept.length - textKept.length;
 
-  const facets: Arranged['facets'] = { quality: { oryginal: 0, uzywany: 0, zamiennik: 0, nieznana: 0 }, colors: {} };
+  const facets: Arranged['facets'] = { colors: {} };
   const rowsBy: { key: string; label: string; row: Row }[] = [];
   for (const p of textKept) {
     const { amount, currency, vatMode } = p.price;
@@ -80,7 +91,6 @@ export function arrangeResults(products: Product[], o: ArrangeOptions): Arranged
     const quality = fromTitle === 'uzywany' ? 'uzywany' : (p.qualityHint ?? fromTitle);
     const colors = detectColors(p.title);
     const extra = { quality, colors };
-    facets.quality[quality]++;
     for (const c of colors) facets.colors[c] = (facets.colors[c] ?? 0) + 1;
 
     if (amount === null) {
@@ -100,10 +110,9 @@ export function arrangeResults(products: Product[], o: ArrangeOptions): Arranged
   // Keep the facet keys in the canonical colour order, without empty families.
   facets.colors = Object.fromEntries(COLOR_FAMILIES.filter((c) => facets.colors[c]).map((c) => [c, facets.colors[c]]));
 
-  const { quality: qf, colors: cf, priceMin, priceMax } = o.filters;
+  const { colors: cf, priceMin, priceMax } = o.filters;
   const priceFiltered = priceMin !== null || priceMax !== null;
   const passes = ({ key, row }: { key: string; row: Row }): boolean => {
-    if (qf.length > 0 && !qf.includes(row.quality)) return false;
     if (cf.length > 0 && !row.colors.some((c) => cf.includes(c))) return false;
     if (priceFiltered) {
       if (key !== 'pln' || row.displayAmount === null) return false;
@@ -113,21 +122,22 @@ export function arrangeResults(products: Product[], o: ArrangeOptions): Arranged
     return true;
   };
 
-  const buckets = new Map<string, ResultGroup>();
+  const buckets = new Map<Quality, Map<string, ResultGroup>>();
   let filtered = textDropped;
   for (const entry of rowsBy) {
     if (!passes(entry)) {
       filtered++;
       continue;
     }
-    let group = buckets.get(entry.key);
-    if (!group) buckets.set(entry.key, (group = { key: entry.key, label: entry.label, rows: [] }));
+    let groupsOfQuality = buckets.get(entry.row.quality);
+    if (!groupsOfQuality) buckets.set(entry.row.quality, (groupsOfQuality = new Map()));
+    let group = groupsOfQuality.get(entry.key);
+    if (!group) groupsOfQuality.set(entry.key, (group = { key: entry.key, label: entry.label, rows: [] }));
     group.rows.push(entry.row);
   }
 
   const order = (key: string): string =>
     key === 'pln' ? '0' : key.startsWith('cur:') ? `1${key}` : key === 'vat-unknown' ? '2' : '3';
-  const groups = [...buckets.values()].sort((a, b) => order(a.key).localeCompare(order(b.key)));
 
   const storeName = (r: Row): string => o.storeNames.get(r.storeId) ?? r.storeId;
   const priceAsc = (a: Row, b: Row): number => (a.displayAmount ?? 0) - (b.displayAmount ?? 0);
@@ -143,13 +153,25 @@ export function arrangeResults(products: Product[], o: ArrangeOptions): Arranged
         return priceAsc(a, b);
     }
   };
-  for (const g of groups) {
-    g.rows.sort((a, b) => {
-      if (o.availableFirst && stockRank(a.inStock) !== stockRank(b.inStock)) {
-        return stockRank(a.inStock) - stockRank(b.inStock);
-      }
-      return byKey(a, b);
-    });
+  const sections: ResultSection[] = [];
+  for (const quality of SECTION_ORDER) {
+    const found = buckets.get(quality);
+    if (!found) continue;
+    const groups = [...found.values()].sort((a, b) => order(a.key).localeCompare(order(b.key)));
+    for (const g of groups) {
+      g.rows.sort((a, b) => {
+        if (o.availableFirst && stockRank(a.inStock) !== stockRank(b.inStock)) {
+          return stockRank(a.inStock) - stockRank(b.inStock);
+        }
+        return byKey(a, b);
+      });
+    }
+    const comparable = groups
+      .find((g) => g.key === 'pln')
+      ?.rows.filter((r) => r.inStock !== false)
+      .map((r) => r.displayAmount ?? Infinity);
+    const from = comparable && comparable.length > 0 ? Math.min(...comparable) : null;
+    sections.push({ quality, count: groups.reduce((n, g) => n + g.rows.length, 0), from, groups });
   }
-  return { groups, hidden: { notMatching, filtered }, facets };
+  return { sections, hidden: { notMatching, filtered }, facets };
 }

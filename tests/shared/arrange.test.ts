@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import lexicon from '../../resources/lexicon.default.json';
-import { arrangeResults, NO_FILTERS, type ArrangeOptions, type Filters } from '../../src/shared/arrange';
+import { arrangeResults, NO_FILTERS, type Arranged, type ArrangeOptions, type Filters } from '../../src/shared/arrange';
 import type { Currency, Product, VatMode } from '../../src/shared/types';
 
 function p(
@@ -43,6 +43,7 @@ const base: ArrangeOptions = {
 };
 const withFilters = (f: Partial<Filters>): Filters => ({ ...NO_FILTERS, ...f });
 const loose: ArrangeOptions = { ...base, onlyMatching: false, availableFirst: false };
+const groupsOf = (r: Arranged) => r.sections.flatMap((s) => s.groups);
 
 describe('arrangeResults', () => {
   const r = arrangeResults(items, base);
@@ -51,10 +52,10 @@ describe('arrangeResults', () => {
     expect(r.hidden.notMatching).toBe(1);
   });
   it('orders groups: PLN, other currencies, unknown VAT, no price', () => {
-    expect(r.groups.map((g) => g.key)).toEqual(['pln', 'cur:EUR', 'vat-unknown', 'no-price']);
+    expect(groupsOf(r).map((g) => g.key)).toEqual(['pln', 'cur:EUR', 'vat-unknown', 'no-price']);
   });
   it('labels the groups', () => {
-    expect(r.groups.map((g) => g.label)).toEqual([
+    expect(groupsOf(r).map((g) => g.label)).toEqual([
       '',
       'Ceny w EUR',
       'Netto/brutto? — nie wiadomo',
@@ -62,32 +63,32 @@ describe('arrangeResults', () => {
     ]);
   });
   it('puts available items first, then sorts by converted price', () => {
-    expect(r.groups[0]?.rows.map((x) => x.title.slice(-1))).toEqual(['A', 'B', 'C']);
+    expect(groupsOf(r)[0]?.rows.map((x) => x.title.slice(-1))).toEqual(['A', 'B', 'C']);
   });
   it('converts brutto to the compared mode and marks it', () => {
-    expect(r.groups[0]?.rows[0]).toMatchObject({ displayAmount: 121.95, converted: true });
+    expect(groupsOf(r)[0]?.rows[0]).toMatchObject({ displayAmount: 121.95, converted: true });
   });
   it('leaves prices already in the compared mode unmarked', () => {
-    expect(r.groups[0]?.rows[1]).toMatchObject({ displayAmount: 129, converted: false });
+    expect(groupsOf(r)[0]?.rows[1]).toMatchObject({ displayAmount: 129, converted: false });
   });
   it('does not convert foreign currency', () => {
-    expect(r.groups[1]?.rows[0]).toMatchObject({ displayAmount: 41.5, converted: false });
+    expect(groupsOf(r)[1]?.rows[0]).toMatchObject({ displayAmount: 41.5, converted: false });
   });
   it('sorts purely by price and hides nothing when both switches are off', () => {
     const r2 = arrangeResults(items, loose);
     expect(r2.hidden).toEqual({ notMatching: 0, filtered: 0 });
-    expect(r2.groups[0]?.rows.map((x) => x.displayAmount)).toEqual([10, 100, 121.95, 129]);
+    expect(groupsOf(r2)[0]?.rows.map((x) => x.displayAmount)).toEqual([10, 100, 121.95, 129]);
   });
   it('orders availability true, unknown, false', () => {
     const r3 = arrangeResults(
       [p('X 1', 1, 'PLN', 'netto', false), p('X 2', 2, 'PLN', 'netto', null), p('X 3', 3, 'PLN', 'netto', true)],
       { ...base, query: 'x', onlyMatching: false },
     );
-    expect(r3.groups[0]?.rows.map((x) => x.displayAmount)).toEqual([3, 2, 1]);
+    expect(groupsOf(r3)[0]?.rows.map((x) => x.displayAmount)).toEqual([3, 2, 1]);
   });
   it('returns nothing for no products', () => {
     const empty = arrangeResults([], base);
-    expect(empty.groups).toEqual([]);
+    expect(groupsOf(empty)).toEqual([]);
     expect(empty.hidden).toEqual({ notMatching: 0, filtered: 0 });
   });
 });
@@ -99,7 +100,7 @@ describe('arrangeResults part words', () => {
       query: 'wyświetlacz iphone 13',
       lexicon: { synonyms: [], variants: [] },
     });
-    expect(r.groups[0]?.rows).toHaveLength(1);
+    expect(groupsOf(r)[0]?.rows).toHaveLength(1);
     expect(r.hidden.notMatching).toBe(0);
   });
 });
@@ -107,9 +108,9 @@ describe('arrangeResults part words', () => {
 describe('arrangeResults sorting', () => {
   it('sorts descending by price, keeping available first', () => {
     const r = arrangeResults(items, { ...base, sort: 'price-desc' });
-    expect(r.groups[0]?.rows.map((x) => x.title.slice(-1))).toEqual(['B', 'A', 'C']);
+    expect(groupsOf(r)[0]?.rows.map((x) => x.title.slice(-1))).toEqual(['B', 'A', 'C']);
     const r2 = arrangeResults(items, { ...loose, sort: 'price-desc' });
-    expect(r2.groups[0]?.rows.map((x) => x.displayAmount)).toEqual([129, 121.95, 100, 10]);
+    expect(groupsOf(r2)[0]?.rows.map((x) => x.displayAmount)).toEqual([129, 121.95, 100, 10]);
   });
   it('sorts by store name, then by price ascending', () => {
     const r = arrangeResults(
@@ -121,14 +122,14 @@ describe('arrangeResults sorting', () => {
       ],
       { ...loose, query: 'x', sort: 'store', storeNames: new Map([['a', 'Zeta'], ['b', 'Alfa']]) },
     );
-    expect(r.groups[0]?.rows.map((x) => x.title)).toEqual(['X 3', 'X 2', 'X 4', 'X 1']);
+    expect(groupsOf(r)[0]?.rows.map((x) => x.title)).toEqual(['X 3', 'X 2', 'X 4', 'X 1']);
   });
   it('sorts by title with Polish collation', () => {
     const r = arrangeResults(
       [p('Ćma', 1, 'PLN', 'netto', true), p('Cytryna', 2, 'PLN', 'netto', true), p('Aaa', 3, 'PLN', 'netto', true)],
       { ...loose, query: 'x', sort: 'title' },
     );
-    expect(r.groups[0]?.rows.map((x) => x.title)).toEqual(['Aaa', 'Cytryna', 'Ćma']);
+    expect(groupsOf(r)[0]?.rows.map((x) => x.title)).toEqual(['Aaa', 'Cytryna', 'Ćma']);
   });
 });
 
@@ -142,7 +143,7 @@ describe('arrangeResults filters', () => {
     p('LCD iPhone 13 Oryginał', 95, 'PLN', 'netto', true),
   ];
   const titles = (o: Partial<ArrangeOptions>) =>
-    arrangeResults(colourItems, { ...loose, ...o }).groups.flatMap((g) => g.rows.map((x) => x.title));
+    groupsOf(arrangeResults(colourItems, { ...loose, ...o })).flatMap((g) => g.rows.map((x) => x.title));
 
   it('filters by a text prefix', () => {
     const t = titles({ filters: withFilters({ text: 'czar' }) });
@@ -152,22 +153,14 @@ describe('arrangeResults filters', () => {
   it('matches every phrase token as a title token prefix, ignoring diacritics', () => {
     expect(titles({ filters: withFilters({ text: 'ram blac' }) })).toEqual(['LCD iPhone 13 + RAMKA BLACK']);
   });
-  it('filters by quality and counts what was hidden', () => {
-    const r = arrangeResults(colourItems, { ...loose, filters: withFilters({ quality: ['oryginal'] }) });
-    const t = r.groups.flatMap((g) => g.rows.map((x) => x.title));
-    expect(t).not.toContain('LCD iPhone 13 (Demontaż) Grade A');
-    expect(t).toContain('LCD iPhone 13 Oryginał');
-    expect(r.hidden.filtered).toBe(colourItems.length - t.length);
-    expect(r.hidden.filtered).toBeGreaterThan(0);
-  });
   it('prefers qualityHint over the title classification', () => {
     const r = arrangeResults(colourItems, loose);
-    const row = r.groups[0]?.rows.find((x) => x.title.endsWith('Genuine'));
+    const row = groupsOf(r).flatMap((g) => g.rows).find((x) => x.title.endsWith('Genuine'));
     expect(row?.quality).toBe('zamiennik');
   });
   it('lets a used title win over an original hint', () => {
     const items = [p('LCD iPhone 13 (Refurbished)', 90, 'PLN', 'netto', true, { qualityHint: 'oryginal' })];
-    expect(arrangeResults(items, loose).groups[0]?.rows[0]?.quality).toBe('uzywany');
+    expect(groupsOf(arrangeResults(items, loose))[0]?.rows[0]?.quality).toBe('uzywany');
   });
   it('filters by colour, hiding rows with no recognised colour', () => {
     expect(titles({ filters: withFilters({ colors: ['czarny'] }) }).sort()).toEqual([
@@ -186,8 +179,8 @@ describe('arrangeResults filters', () => {
       p('M 7', null, 'PLN', 'nieznane', null),
     ];
     const r = arrangeResults(mixed, { ...loose, query: 'm', filters: withFilters({ priceMin: 100, priceMax: 140 }) });
-    expect(r.groups.map((g) => g.key)).toEqual(['pln']);
-    expect(r.groups[0]?.rows.map((x) => x.displayAmount)).toEqual([100, 140]);
+    expect(groupsOf(r).map((g) => g.key)).toEqual(['pln']);
+    expect(groupsOf(r)[0]?.rows.map((x) => x.displayAmount)).toEqual([100, 140]);
     expect(r.hidden.filtered).toBe(5);
   });
   it('compares the price range against the brutto displayAmount', () => {
@@ -195,27 +188,75 @@ describe('arrangeResults filters', () => {
       [p('N 1', 100, 'PLN', 'netto', true), p('N 2', 129, 'PLN', 'netto', true)],
       { ...loose, query: 'n', compareVat: 'brutto', filters: withFilters({ priceMin: 100, priceMax: 140 }) },
     );
-    expect(r.groups[0]?.rows.map((x) => x.displayAmount)).toEqual([123]);
+    expect(groupsOf(r)[0]?.rows.map((x) => x.displayAmount)).toEqual([123]);
     expect(r.hidden.filtered).toBe(1);
   });
-  it('counts facets before the quality, colour and price filters', () => {
+  it('counts colour facets before the colour and price filters', () => {
     const r = arrangeResults(colourItems, {
       ...loose,
-      filters: withFilters({ quality: ['oryginal'], colors: ['szary'], priceMin: 1, priceMax: 2 }),
+      filters: withFilters({ colors: ['szary'], priceMin: 1, priceMax: 2 }),
     });
-    expect(r.facets.quality).toEqual({ oryginal: 1, uzywany: 1, zamiennik: 1, nieznana: 3 });
     expect(r.facets.colors.czarny).toBe(2);
     expect(r.facets.colors.szary).toBe(1);
     expect(Object.keys(r.facets.colors)).not.toContain('zloty');
   });
   it('counts rows removed by the text filter as filtered', () => {
     const r = arrangeResults(colourItems, { ...loose, filters: withFilters({ text: 'zzzz' }) });
-    expect(r.groups).toEqual([]);
+    expect(groupsOf(r)).toEqual([]);
     expect(r.hidden.filtered).toBe(colourItems.length);
     expect(r.hidden.notMatching).toBe(0);
   });
   it('counts facets after the text filter', () => {
     const r = arrangeResults(colourItems, { ...loose, filters: withFilters({ text: 'klapka' }) });
     expect(r.facets.colors.czarny).toBe(1);
+  });
+});
+
+describe('arrangeResults quality sections', () => {
+  const oryg = (title: string, amount: number | null, cur: Currency = 'PLN', inStock: boolean | null = true) =>
+    p(`${title} Oryginał`, amount, cur, 'netto', inStock);
+  const sec = (r: Arranged, q: string) => r.sections.find((s) => s.quality === q);
+
+  it('orders sections oryginal, zamiennik, uzywany, nieznana and omits empty ones', () => {
+    const r = arrangeResults(
+      [
+        p('LCD iPhone 13 plain', 1, 'PLN', 'netto', true),
+        p('LCD iPhone 13 (Refurbished)', 2, 'PLN', 'netto', true),
+        p('LCD iPhone 13 Genuine', 3, 'PLN', 'netto', true, { qualityHint: 'zamiennik' }),
+        oryg('LCD iPhone 13', 4),
+      ],
+      loose,
+    );
+    expect(r.sections.map((s) => s.quality)).toEqual(['oryginal', 'zamiennik', 'uzywany', 'nieznana']);
+    const r2 = arrangeResults([p('LCD iPhone 13 plain', 1, 'PLN', 'netto', true), oryg('LCD iPhone 13', 4)], loose);
+    expect(r2.sections.map((s) => s.quality)).toEqual(['oryginal', 'nieznana']);
+  });
+  it('puts a EUR original inside the Oryginały section, after its PLN rows', () => {
+    const r = arrangeResults([oryg('LCD iPhone 13', 41.5, 'EUR'), oryg('LCD iPhone 13', 100)], loose);
+    expect(r.sections).toHaveLength(1);
+    expect(r.sections[0]?.groups.map((g) => g.key)).toEqual(['pln', 'cur:EUR']);
+  });
+  it("takes the section's \"from\" price from comparable offers that are not out of stock", () => {
+    const r = arrangeResults(
+      [oryg('LCD iPhone 13', 90, 'PLN', false), oryg('LCD iPhone 13', 120, 'PLN', true), oryg('LCD iPhone 13', 100, 'PLN', null)],
+      loose,
+    );
+    expect(sec(r, 'oryginal')?.from).toBe(100);
+  });
+  it('has no "from" price when the section holds only EUR or unread prices', () => {
+    const r = arrangeResults([oryg('LCD iPhone 13', 41.5, 'EUR'), oryg('LCD iPhone 13', null)], loose);
+    expect(sec(r, 'oryginal')?.from).toBeNull();
+    expect(sec(r, 'oryginal')?.count).toBe(2);
+  });
+  it('counts the section after filters', () => {
+    const r = arrangeResults(
+      [
+        p('LCD iPhone 13 Oryginał CZARNY', 100, 'PLN', 'netto', true),
+        p('LCD iPhone 13 Oryginał CZARNY', 110, 'PLN', 'netto', true),
+        p('LCD iPhone 13 Oryginał SZARY', 120, 'PLN', 'netto', true),
+      ],
+      { ...loose, filters: withFilters({ colors: ['czarny'] }) },
+    );
+    expect(sec(r, 'oryginal')?.count).toBe(2);
   });
 });
