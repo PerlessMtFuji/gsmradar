@@ -11,7 +11,8 @@ export interface RemoveStoreDeps {
   closeWindows(id: string): Promise<void>;
   forgetStatus(id: string): void;
   remove(id: string): void;
-  dropFromDisabled(id: string): void;
+  /** Takes the store out of the user's selection of stores to search. */
+  dropFromEnabled(id: string): void;
   clearSession(id: string): Promise<void>;
 }
 
@@ -19,7 +20,8 @@ export interface RemoveStoreDeps {
  * Removes the user's recipe of a store, after asking; built-in and supported stores have none to remove.
  * A store the user added goes entirely: its search is stopped and its pages closed before its session is
  * cleared, so no page can write into the session again. A supported store the user re-taught goes back to the
- * supported version ("Przywrócić wersję wspieraną?"), keeping its session and its place in disabledStores.
+ * supported version ("Przywrócić wersję wspieraną?"), keeping its session and
+ * staying selected (or not) as it was.
  */
 export async function removeStore(deps: RemoveStoreDeps, storeId: unknown): Promise<void> {
   if (typeof storeId !== 'string') return;
@@ -41,6 +43,6 @@ export async function removeStore(deps: RemoveStoreDeps, storeId: unknown): Prom
   // The supported version takes over with the login the program already has.
   if (restore) return;
   // Before clearing, which may fail: the settings must not keep a store that no longer exists.
-  deps.dropFromDisabled(storeId);
+  deps.dropFromEnabled(storeId);
   await deps.clearSession(storeId);
 }

@@ -31,8 +31,7 @@ export type StoreStatus =
   | { kind: 'login' }
   | { kind: 'challenge' }
   | { kind: 'error'; message: string }
-  | { kind: 'timeout' }
-  | { kind: 'disabled' };
+  | { kind: 'timeout' };
 
 export interface Lexicon {
   synonyms: string[][];
@@ -43,7 +42,8 @@ export type SortKey = 'price-asc' | 'price-desc' | 'store' | 'title';
 export const SORT_KEYS: readonly SortKey[] = ['price-asc', 'price-desc', 'store', 'title'];
 
 export interface Settings {
-  disabledStores: string[];
+  /** The stores the user chose to search. A store is never searched unless it is here: nothing is selected for the user. */
+  enabledStores: string[];
   timeoutMs: number;
   compareVat: 'netto' | 'brutto';
   sort: SortKey;
@@ -53,7 +53,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  disabledStores: [],
+  enabledStores: [],
   timeoutMs: 15000,
   compareVat: 'brutto',
   sort: 'price-asc',

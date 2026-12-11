@@ -6,6 +6,12 @@ import { createSearchSession } from '../../src/main/searchSession';
 import { parsePrice } from '../../src/shared/price';
 import { DEFAULT_SETTINGS, type Settings, type StoreUpdate } from '../../src/shared/types';
 
+/** Every store id these tests use, selected: a store is searched only when the user picked it. */
+const ON: Settings = {
+  ...DEFAULT_SETTINGS,
+  enabledStores: ['a', 'b', 'u-nowa-pl', ...Array.from({ length: 30 }, (_, i) => `s${i + 1}`)],
+};
+
 function adapter(id: string): StoreAdapter {
   return {
     id,
@@ -53,7 +59,7 @@ function driver(readyAfterPolls: number): PageDriver {
 const parse = (html: string, url: string) => new JSDOM(html, { url }).window.document;
 
 function setup(
-  settings: Settings = DEFAULT_SETTINGS,
+  settings: Settings = ON,
   readyAfterPolls: () => number = () => 0,
   stores: StoreAdapter[] = [adapter('a'), adapter('b')],
 ) {
@@ -76,6 +82,21 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe('createSearchSession', () => {
+  it('hands a timed-out store to the timeout log', async () => {
+    const reports: string[] = [];
+    const session = createSearchSession({
+      getAdapters: () => [adapter('a')],
+      makeDriver: () => driver(Infinity),
+      parse,
+      getSettings: () => ON,
+      emit: () => undefined,
+      onTimeout: (r) => reports.push(`${r.storeId} ${r.stage} ${r.sent}`),
+    });
+    session.search('lcd');
+    await vi.advanceTimersByTimeAsync(ON.timeoutMs + 2000);
+    expect(reports).toEqual(['a waiting lcd']);
+  });
+
   it('announces each enabled store as searching, then delivers its results', async () => {
     const { session, updates } = setup();
     const id = session.search('lcd');
@@ -87,18 +108,73 @@ describe('createSearchSession', () => {
     expect(updates.filter((u) => u.storeId === 'b').map((u) => u.status.kind)).toEqual(['searching', 'ok']);
   });
 
-  it('reports a disabled store as disabled without opening a page for it', async () => {
-    const { session, updates, made } = setup({ ...DEFAULT_SETTINGS, disabledStores: ['b'] });
+  it('searches only the stores the user selected and says nothing about the others', async () => {
+    const { session, updates, made } = setup({ ...ON, enabledStores: ['c', 'a'] }, () => 0, [adapter('a'), adapter('b'), adapter('c')]);
     session.search('lcd');
     await vi.advanceTimersByTimeAsync(1000);
-    expect(updates.filter((u) => u.storeId === 'b').map((u) => u.status)).toEqual([{ kind: 'disabled' }]);
-    expect(made).toEqual(['a']);
+    expect(made).toEqual(['a', 'c']);
+    expect(updates.filter((u) => u.storeId === 'b')).toEqual([]);
+  });
+
+  it.each([
+    ['nothing is selected', []],
+    ['only a store the program no longer knows is selected', ['zzz']],
+  ])('opens no page and reports nothing when %s', async (_name, enabledStores) => {
+    const { session, updates, made } = setup({ ...ON, enabledStores });
+    session.search('lcd');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(made).toEqual([]);
+    expect(updates).toEqual([]);
+  });
+
+  it('searches again when the same phrase is repeated after the selection changed mid-search', async () => {
+    let settings: Settings = { ...ON, enabledStores: ['a'] };
+    const updates: StoreUpdate[] = [];
+    const made: string[] = [];
+    const session = createSearchSession({
+      getAdapters: () => [adapter('a'), adapter('b')],
+      makeDriver: (id) => {
+        made.push(id);
+        return driver(id === 'a' && made.length === 1 ? Infinity : 0);
+      },
+      parse,
+      getSettings: () => settings,
+      emit: (u) => updates.push(u),
+    });
+    const first = session.search('lcd');
+    await vi.advanceTimersByTimeAsync(500);
+    // The same selection: an impatient repeat is still not sent again.
+    expect(session.search('lcd')).toBe(first);
+
+    settings = { ...ON, enabledStores: ['a', 'b'] };
+    const second = session.search('lcd');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(second).not.toBe(first);
+    expect(made).toEqual(['a', 'a', 'b']);
+    expect(updates.filter((u) => u.searchId === second && u.status.kind === 'ok').map((u) => u.storeId).sort()).toEqual(['a', 'b']);
+  });
+
+  it('counts the queue among the selected stores only', async () => {
+    const stores = Array.from({ length: 9 }, (_, i) => adapter(`s${i + 1}`));
+    const updates: StoreUpdate[] = [];
+    const session = createSearchSession({
+      getAdapters: () => stores,
+      makeDriver: () => driver(Infinity),
+      parse,
+      getSettings: () => ({ ...ON, enabledStores: ['s1', 's3', 's5', 's7', 's9'] }),
+      emit: (u) => updates.push(u),
+      maxParallel: 4,
+    });
+    session.search('lcd');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(updates.filter((u) => u.status.kind === 'queued').map((u) => u.storeId)).toEqual(['s9']);
+    expect(updates.filter((u) => u.status.kind === 'searching').map((u) => u.storeId)).toEqual(['s1', 's3', 's5', 's7']);
   });
 
   it('drops late results of a search that was replaced by a newer one', async () => {
     let call = 0;
     // The first search's two pages need 8 polls (2 s); the second search's pages are ready at once.
-    const { session, updates } = setup(DEFAULT_SETTINGS, () => (call++ < 2 ? 8 : 0));
+    const { session, updates } = setup(ON, () => (call++ < 2 ? 8 : 0));
     const first = session.search('iphone');
     await vi.advanceTimersByTimeAsync(500);
     const second = session.search('samsung');
@@ -111,7 +187,7 @@ describe('createSearchSession', () => {
   });
 
   it('does not query the stores again when the same search is repeated while it is still running', async () => {
-    const { session, updates, made } = setup(DEFAULT_SETTINGS, () => 8);
+    const { session, updates, made } = setup(ON, () => 8);
     const first = session.search('lcd');
     await vi.advanceTimersByTimeAsync(300);
     expect(session.search('lcd')).toBe(first);
@@ -130,7 +206,7 @@ describe('createSearchSession', () => {
 
   it('includes a store added to the list between two searches in the second one', async () => {
     const stores = [adapter('a')];
-    const { session, updates, made } = setup(DEFAULT_SETTINGS, () => 0, stores);
+    const { session, updates, made } = setup(ON, () => 0, stores);
     session.search('lcd');
     await vi.advanceTimersByTimeAsync(1000);
     expect(made).toEqual(['a']);
@@ -146,7 +222,7 @@ describe('createSearchSession', () => {
   });
 
   it('stops one store on request and emits nothing more for it, while the others finish', async () => {
-    const { session, updates } = setup(DEFAULT_SETTINGS, () => 8);
+    const { session, updates } = setup(ON, () => 8);
     const id = session.search('lcd');
     await vi.advanceTimersByTimeAsync(300);
     session.cancel('a');
@@ -159,7 +235,7 @@ describe('createSearchSession', () => {
   });
 
   it('lets the same search run again after its only running store was stopped', async () => {
-    const { session, made } = setup(DEFAULT_SETTINGS, () => 8, [adapter('a')]);
+    const { session, made } = setup(ON, () => 8, [adapter('a')]);
     const first = session.search('lcd');
     await vi.advanceTimersByTimeAsync(300);
     session.cancel('a');
@@ -204,7 +280,7 @@ describe('createSearchSession', () => {
             return { ...d, probe: async () => (ready.has(id) ? '.p' : null) };
           }),
         parse,
-        getSettings: () => DEFAULT_SETTINGS,
+        getSettings: () => ON,
         emit: (u) => (overrides.emit ? overrides.emit(u, () => updates.push(u)) : updates.push(u)),
         maxParallel,
       });
@@ -239,7 +315,7 @@ describe('createSearchSession', () => {
         getAdapters: () => stores,
         makeDriver: (id) => (made.push(id), driver(Infinity)),
         parse,
-        getSettings: () => DEFAULT_SETTINGS,
+        getSettings: () => ON,
         emit: () => {},
       });
       session.search('lcd');
@@ -352,7 +428,7 @@ describe('createSearchSession', () => {
         getAdapters: () => stores,
         makeDriver: (id) => ({ ...driver(0), probe: async () => (ready.has(id) ? '.p' : null) }),
         parse,
-        getSettings: () => ({ ...DEFAULT_SETTINGS, timeoutMs: 5000 }),
+        getSettings: () => ({ ...ON, timeoutMs: 5000 }),
         emit: (u) => updates.push(u),
         maxParallel: 1,
       });
@@ -379,7 +455,7 @@ describe('createSearchSession', () => {
   });
 
   it('uses the timeout from settings', async () => {
-    const { session, updates } = setup({ ...DEFAULT_SETTINGS, timeoutMs: 5000 }, () => Infinity);
+    const { session, updates } = setup({ ...ON, timeoutMs: 5000 }, () => Infinity);
     session.search('lcd');
     await vi.advanceTimersByTimeAsync(4000);
     expect(updates.some((u) => u.status.kind === 'timeout')).toBe(false);

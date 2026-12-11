@@ -33,7 +33,7 @@ function setup(over: Partial<RemoveStoreDeps> = {}) {
       own.delete(id);
       calls.push(`remove ${id}`);
     },
-    dropFromDisabled: (id) => void calls.push(`drop ${id}`),
+    dropFromEnabled: (id) => void calls.push(`drop ${id}`),
     clearSession: async (id) => void calls.push(`clear ${id}`),
     ...over,
   };

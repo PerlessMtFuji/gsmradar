@@ -1,8 +1,9 @@
 import { app, BrowserWindow, dialog, Menu, shell } from 'electron';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { StoreAdapter } from '../core/adapter';
-import { diagnosticsPath } from '../core/diagnostics';
+import { diagnosticsPath, timeoutLogLine } from '../core/diagnostics';
+import type { TimeoutReport } from '../core/runner';
 import { prepareStoreSession, storePartition } from './electronDriver';
 
 const windows = new Map<string, BrowserWindow>();
@@ -18,6 +19,13 @@ export async function saveForDiagnostics(storeId: string, wc: Electron.WebConten
   const file = diagnosticsPath(dir, storeId, new Date());
   writeFileSync(file, html, 'utf8');
   shell.showItemInFolder(file);
+}
+
+/** Adds a search that ran out of time to `przekroczenia-czasu.log` in the diagnostics folder. */
+export function logTimeout(r: TimeoutReport): void {
+  const dir = diagnosticsDir();
+  mkdirSync(dir, { recursive: true });
+  appendFileSync(join(dir, 'przekroczenia-czasu.log'), timeoutLogLine(r, new Date()), 'utf8');
 }
 
 export async function clearStoreSession(storeId: string): Promise<void> {

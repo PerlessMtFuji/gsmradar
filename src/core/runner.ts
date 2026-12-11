@@ -18,6 +18,24 @@ export interface StoreOutcome {
   products: Product[];
 }
 
+/** Why a search ran out of time: what the user's "przekroczono czas" does not say. */
+export interface TimeoutReport {
+  storeId: string;
+  /** The query as the store got it. */
+  sent: string;
+  /** The address the search opened. */
+  requested: string;
+  /** 'start': the page never opened. 'waiting': it opened, kept loading and showed neither results nor "no results". */
+  stage: 'start' | 'waiting';
+  timeoutMs: number;
+  /** Where the page stood and how much of it there was; absent when it could not be read. */
+  pageUrl?: string;
+  htmlLength?: number;
+}
+
+/** How long a timed-out page gets to say what it holds; a hung page must not hold back the status. */
+const REPORT_READ_MS = 1000;
+
 export interface RunOptions {
   timeoutMs: number;
   signal: AbortSignal;
@@ -25,6 +43,8 @@ export interface RunOptions {
   /** Pause between the first card appearing and reading the page, for shops that fill cards in late. */
   settleMs?: number;
   parse: (html: string, url: string) => Document;
+  /** Told about every search that ends as a timeout (for the diagnostics log). */
+  onTimeout?: (r: TimeoutReport) => void;
 }
 
 const UNRECOGNIZED_MESSAGE = 'nie rozpoznano strony';
@@ -75,14 +95,36 @@ export async function runStoreSearch(
     return { status, products };
   };
 
+  const search = a.startSearch(sent);
+  const timedOut = async (stage: TimeoutReport['stage']): Promise<StoreOutcome | null> => {
+    if (o.onTimeout) {
+      const report: TimeoutReport = { storeId: a.id, sent, requested: search.url, stage, timeoutMs: o.timeoutMs };
+      if (stage === 'waiting') {
+        const reading = d.snapshot().catch(() => null);
+        const page = await Promise.race([reading, sleep(REPORT_READ_MS, o.signal).then(() => null)]);
+        if (o.signal.aborted) return null;
+        if (page) {
+          report.pageUrl = page.url;
+          report.htmlLength = page.html.length;
+        }
+      }
+      try {
+        o.onTimeout(report);
+      } catch {
+        // A log that cannot be written must not change what the user sees.
+      }
+    }
+    return end({ kind: 'timeout' });
+  };
+
   try {
     // The time limit covers everything the user waits for, page load included.
     const deadline = Date.now() + o.timeoutMs;
-    const starting = d.start(a.startSearch(sent)).then(() => true);
+    const starting = d.start(search).then(() => true);
     starting.catch(() => undefined); // reported below unless the deadline wins the race
     const started = await Promise.race([starting, sleep(o.timeoutMs, o.signal).then(() => false)]);
     if (o.signal.aborted) return null;
-    if (!started) return end({ kind: 'timeout' });
+    if (!started) return await timedOut('start');
 
     while (true) {
       if (o.signal.aborted) return null;
@@ -148,7 +190,7 @@ export async function runStoreSearch(
       }
 
       if (Date.now() >= deadline) {
-        return end((await d.loaded()) ? UNRECOGNIZED : { kind: 'timeout' });
+        return (await d.loaded()) ? end(UNRECOGNIZED) : await timedOut('waiting');
       }
       await sleep(pollMs, o.signal);
     }
@@ -186,7 +228,5 @@ export function statusLabel(s: StoreStatus, o: { supported?: boolean } = {}): st
       return `błąd: ${s.message}`;
     case 'timeout':
       return 'przekroczono czas';
-    case 'disabled':
-      return 'wyłączona';
   }
 }

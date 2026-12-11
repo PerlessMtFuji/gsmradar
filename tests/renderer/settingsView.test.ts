@@ -10,7 +10,7 @@ const stores: StoreInfo[] = [
   { id: 'marcell', name: 'Mar-Cell', userAdded: false, currency: 'PLN', supported: false, overridesSupported: false },
 ];
 const withOwn: StoreInfo[] = [...stores, { id: 'u-nowa-pl', name: '<b>Nowa</b>', userAdded: true, currency: 'PLN', supported: false, overridesSupported: false }];
-const settings: Settings = { ...DEFAULT_SETTINGS, disabledStores: ['marcell'], timeoutMs: 20000, compareVat: 'brutto' };
+const settings: Settings = { ...DEFAULT_SETTINGS, enabledStores: ['gsmok'], timeoutMs: 20000, compareVat: 'brutto' };
 
 function panel(): HTMLElement {
   const el = document.createElement('section');
@@ -20,7 +20,19 @@ function panel(): HTMLElement {
 const box = (el: HTMLElement, id: string) => el.querySelector<HTMLInputElement>(`input[type=checkbox][value="${id}"]`);
 
 describe('renderSettings', () => {
-  it('shows a checkbox per store, ticked when the store is enabled', () => {
+  it('names the store list and counts the selected stores, without ids it does not know', () => {
+    const el = document.createElement('section');
+    renderSettings(el, stores, { ...settings, enabledStores: ['zzz', 'gsmok'] });
+    expect(el.querySelector('fieldset legend')?.textContent).toBe('Hurtownie do przeszukiwania');
+    expect(el.querySelector('.store-count')?.textContent).toBe('wybrano 1 z 2');
+  });
+  it('ticks no store when the user has selected none', () => {
+    const el = document.createElement('section');
+    renderSettings(el, stores, DEFAULT_SETTINGS);
+    expect([...el.querySelectorAll<HTMLInputElement>('input[name=store]')].map((b) => b.checked)).toEqual([false, false]);
+    expect(el.querySelector('.store-count')?.textContent).toBe('wybrano 0 z 2');
+  });
+  it('shows a checkbox per store, ticked when the user selected the store', () => {
     const el = panel();
     expect(box(el, 'gsmok')?.checked).toBe(true);
     expect(box(el, 'marcell')?.checked).toBe(false);
@@ -42,7 +54,7 @@ describe('renderSettings with supported stores', () => {
   const replaced: StoreInfo = { ...sup, id: 'u-inna-pl', name: 'Inna', userAdded: true, supported: false, overridesSupported: true };
   function supPanel(): HTMLElement {
     const el = document.createElement('section');
-    renderSettings(el, [...stores, sup, replaced], settings);
+    renderSettings(el, [...stores, sup, replaced], { ...settings, enabledStores: ['gsmok', 'u-hurt-pl'] });
     return el;
   }
   it('a supported store has re-teach but no remove button and no marker', () => {
@@ -64,7 +76,7 @@ describe('renderSettings with supported stores', () => {
 describe('renderSettings with a store added by the user', () => {
   function ownPanel(): HTMLElement {
     const el = document.createElement('section');
-    renderSettings(el, withOwn, { ...settings, disabledStores: ['marcell', 'u-nowa-pl'] });
+    renderSettings(el, withOwn, settings);
     return el;
   }
   const storeSet = (el: HTMLElement) => el.querySelector('fieldset')!;
@@ -108,9 +120,9 @@ describe('renderSettings with a store added by the user', () => {
 
   it('reads the settings back as before', () => {
     const el = ownPanel();
-    expect(readSettings(el, settings).disabledStores).toEqual(['marcell', 'u-nowa-pl']);
+    expect(readSettings(el, settings).enabledStores).toEqual(['gsmok']);
     box(el, 'u-nowa-pl')!.checked = true;
-    expect(readSettings(el, settings).disabledStores).toEqual(['marcell']);
+    expect(readSettings(el, settings).enabledStores).toEqual(['gsmok', 'u-nowa-pl']);
   });
 });
 
@@ -124,7 +136,13 @@ describe('readSettings', () => {
     box(el, 'marcell')!.checked = true;
     el.querySelector<HTMLInputElement>('input[name=timeout]')!.value = '30';
     el.querySelector<HTMLInputElement>('input[name=compareVat][value=netto]')!.checked = true;
-    expect(readSettings(el, settings)).toEqual({ ...settings, disabledStores: ['gsmok'], timeoutMs: 30000, compareVat: 'netto' });
+    expect(readSettings(el, settings)).toEqual({ ...settings, enabledStores: ['marcell'], timeoutMs: 30000, compareVat: 'netto' });
+  });
+  it('lists the selected stores in the order of the panel and forgets ids the program no longer knows', () => {
+    const el = document.createElement('section');
+    const base = { ...settings, enabledStores: ['zzz', 'marcell', 'gsmok'] };
+    renderSettings(el, stores, base);
+    expect(readSettings(el, base).enabledStores).toEqual(['gsmok', 'marcell']);
   });
   it('keeps a typed timeout within 5–60 s and survives rubbish', () => {
     const el = panel();
@@ -160,9 +178,10 @@ describe('shipping fields', () => {
     free: el.querySelector<HTMLInputElement>(`input[name=shipFreeFrom][data-ship-store="${id}"]`)!,
     cost: el.querySelector<HTMLInputElement>(`input[name=shipCost][data-ship-store="${id}"]`)!,
   });
+  const both: Settings = { ...settings, enabledStores: ['gsmok', 'marcell'] };
   const shipPanel = (overrides: Settings['shippingOverrides'] = {}) => {
     const el = document.createElement('section');
-    renderSettings(el, shipStores, { ...settings, shippingOverrides: overrides });
+    renderSettings(el, shipStores, { ...both, shippingOverrides: overrides });
     return el;
   };
   afterEach(() => vi.useRealTimers());
@@ -187,7 +206,7 @@ describe('shipping fields', () => {
   it('shows the placeholders as brutto and from the cheapest method', () => {
     const net: ShippingInfo = { ...info, vat: 'netto', freeFrom: 100, methods: [{ label: 'a', cost: 20 }, { label: 'b', cost: 10 }] };
     const el = document.createElement('section');
-    renderSettings(el, [{ ...stores[0]!, shipping: net }, { ...stores[1]!, currency: 'EUR', shipping: { ...net, currency: 'EUR' } }], settings);
+    renderSettings(el, [{ ...stores[0]!, shipping: net }, { ...stores[1]!, currency: 'EUR', shipping: { ...net, currency: 'EUR' } }], both);
     const pln = fields(el, 'gsmok');
     expect([pln.free.placeholder, pln.cost.placeholder]).toEqual(['123', '12,3']);
     const eur = fields(el, 'marcell');
@@ -247,6 +266,14 @@ describe('shipping fields', () => {
     const old = { freeFrom: 250, cost: 12, setAt: '2026-11-02' };
     const el = shipPanel({ gsmok: old });
     expect(readSettings(el, { ...settings, shippingOverrides: { gsmok: old } }).shippingOverrides).toEqual({ gsmok: old });
+  });
+  it('asks for shipping only of the selected stores, and keeps what was typed for the others', () => {
+    const old = { freeFrom: null, cost: 5, setAt: '2026-11-02' };
+    const base: Settings = { ...settings, enabledStores: ['gsmok'], shippingOverrides: { marcell: old } };
+    const el = document.createElement('section');
+    renderSettings(el, shipStores, base);
+    expect([...el.querySelectorAll<HTMLInputElement>('input[name=shipCost]')].map((f) => f.dataset['shipStore'])).toEqual(['gsmok']);
+    expect(readSettings(el, base).shippingOverrides).toEqual({ marcell: old });
   });
   it('keeps entries of stores the panel does not list', () => {
     const old = { freeFrom: null, cost: 5, setAt: '2026-11-02' };

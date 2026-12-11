@@ -7,7 +7,7 @@ Obsługiwane hurtownie: mar-cell.pl, gsmok.pl, magboss.pl, mobilesentrix.eu, mob
 ## Używanie
 
 1. Wpisz frazę (np. `lcd iphone 13`) i naciśnij Enter.
-2. Wyniki ze wszystkich hurtowni pojawiają się na jednej liście, od najtańszych. Pasek pod polem pokazuje stan każdej hurtowni.
+2. Wyniki ze wszystkich wybranych hurtowni pojawiają się na jednej liście, od najtańszych. Pasek pod polem pokazuje stan każdej hurtowni.
 3. Kliknięcie wiersza otwiera stronę produktu w oknie tej hurtowni.
 
 **Tylko pasujące** ukrywa wyniki, które nie zawierają wszystkich słów frazy (z synonimami: `lcd` = `wyświetlacz` = `ekran`…)
@@ -29,7 +29,7 @@ Stany na pasku: `zaloguj` (sesja wygasła), `wymaga weryfikacji` (sklep pokazał
 
 ## Jak dodać własną hurtownię
 
-1. Otwórz Ustawienia ⚙, w sekcji **Przeszukiwane hurtownie** kliknij **Dodaj hurtownię**.
+1. Otwórz Ustawienia ⚙, w sekcji **Hurtownie do przeszukiwania** kliknij **Dodaj hurtownię**.
 2. Wklej adres hurtowni (musi zaczynać się od `https`). Po lewej pojawi się jej prawdziwa strona, po prawej wąski panel programu z pytaniami.
 3. Zaloguj się po lewej, tak jak zwykle. Jeśli hurtownia nie wymaga logowania, kliknij to w panelu.
 4. Wyszukaj po lewej popularną część, np. baterię. Gdy zobaczysz listę wyników, kliknij **Widzę wyniki**.

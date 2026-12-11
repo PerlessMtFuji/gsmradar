@@ -18,7 +18,7 @@ export interface StoreInfo {
 
 /** What the main window may ask the main process to do (exposed as `window.api`). */
 export interface Api {
-  /** Starts a search across all enabled stores, cancelling the previous one. Resolves to the search id. */
+  /** Starts a search across the stores the user selected, cancelling the previous one. Resolves to the search id. */
   search(query: string): Promise<number>;
   onStoreUpdate(cb: (u: StoreUpdate) => void): void;
   getStores(): Promise<StoreInfo[]>;

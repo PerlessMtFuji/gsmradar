@@ -1,7 +1,7 @@
 import { JSDOM } from 'jsdom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SearchStart, StoreAdapter } from '../../src/core/adapter';
-import { type PageDriver, readingInDoubt, runStoreSearch, statusLabel } from '../../src/core/runner';
+import { type PageDriver, readingInDoubt, runStoreSearch, statusLabel, type TimeoutReport } from '../../src/core/runner';
 import { parsePrice } from '../../src/shared/price';
 
 const adapter: StoreAdapter = {
@@ -287,6 +287,61 @@ describe('runStoreSearch for user-added stores', () => {
     expect(done).toBe(true);
   });
 
+  describe('timeout report', () => {
+    const reported = (d: PageDriver, onTimeout: (r: TimeoutReport) => void) =>
+      runStoreSearch(adapter, 'lcd', d, { timeoutMs: 15000, signal: new AbortController().signal, parse, onTimeout });
+
+    it('says the page never started when loading used up the whole limit', async () => {
+      const reports: TimeoutReport[] = [];
+      const pending = reported(new FakeDriver({ startMs: 60000 }), (r) => reports.push(r));
+      await vi.advanceTimersByTimeAsync(15500);
+      expect((await pending)?.status).toEqual({ kind: 'timeout' });
+      expect(reports).toEqual([
+        { storeId: 'test', sent: 'lcd', requested: 'https://shop.test/s?q=lcd', stage: 'start', timeoutMs: 15000 },
+      ]);
+    });
+
+    it('says what the page held when it arrived but kept loading without results', async () => {
+      const reports: TimeoutReport[] = [];
+      const d = new FakeDriver({ hits: [null], loaded: false, html: '<p>wait</p>' });
+      expect((await settle(reported(d, (r) => reports.push(r))))?.status).toEqual({ kind: 'timeout' });
+      expect(reports).toEqual([
+        {
+          storeId: 'test',
+          sent: 'lcd',
+          requested: 'https://shop.test/s?q=lcd',
+          stage: 'waiting',
+          timeoutMs: 15000,
+          pageUrl: 'https://shop.test/s?q=x',
+          htmlLength: 11,
+        },
+      ]);
+    });
+
+    it('still reports, without page details, when the page cannot be read', async () => {
+      const reports: TimeoutReport[] = [];
+      const d = new FakeDriver({ hits: [null], loaded: false });
+      d.snapshot = () => new Promise(() => undefined);
+      const pending = reported(d, (r) => reports.push(r));
+      await vi.advanceTimersByTimeAsync(20000);
+      expect((await pending)?.status).toEqual({ kind: 'timeout' });
+      expect(reports.map((r) => [r.stage, r.pageUrl])).toEqual([['waiting', undefined]]);
+    });
+
+    it('keeps the timeout status when writing the report fails', async () => {
+      const d = new FakeDriver({ hits: [null], loaded: false });
+      const out = await settle(reported(d, () => { throw new Error('disk full'); }));
+      expect(out?.status).toEqual({ kind: 'timeout' });
+    });
+
+    it('reports nothing for a search that ends any other way', async () => {
+      const reports: TimeoutReport[] = [];
+      await settle(reported(new FakeDriver({ hits: ['.none'] }), (r) => reports.push(r)));
+      await settle(reported(new FakeDriver({ hits: [null], loaded: true }), (r) => reports.push(r)));
+      expect(reports).toEqual([]);
+    });
+  });
+
   it('reports login when a login-only store shows nothing and no logged-in marker', async () => {
     const d = new FakeDriver({ hits: [null], loaded: true });
     const out = await settle(run(d, { ...adapter, requiresLogin: true, emptyUnsureAfterMs: 4000 }));
@@ -383,7 +438,6 @@ describe('statusLabel', () => {
     [{ kind: 'challenge' }, 'wymaga weryfikacji'],
     [{ kind: 'error', message: 'nie rozpoznano strony' }, 'błąd: nie rozpoznano strony'],
     [{ kind: 'timeout' }, 'przekroczono czas'],
-    [{ kind: 'disabled' }, 'wyłączona'],
   ] as const)('labels %j as %s', (status, label) => {
     expect(statusLabel(status)).toBe(label);
   });

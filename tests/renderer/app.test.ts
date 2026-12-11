@@ -21,7 +21,7 @@ let push: (u: StoreUpdate) => void;
 let changeStores: (stores: StoreInfo[]) => void;
 let api: { [K in keyof Api]: ReturnType<typeof vi.fn> };
 let initialStores: StoreInfo[] = [{ id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN', supported: false, overridesSupported: false }];
-const settings: Settings = { ...DEFAULT_SETTINGS, sort: 'title', availableFirst: false };
+let settings: Settings = { ...DEFAULT_SETTINGS, enabledStores: ['gsmok', 'u-nowa-pl'], sort: 'title', availableFirst: false };
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -212,22 +212,128 @@ describe('settings panel store management', () => {
     expect(api.setSettings).not.toHaveBeenCalled();
   });
 
-  it('forgets that a removed store was switched off, so later saves do not carry it', async () => {
-    $<HTMLInputElement>('#settings input[name=store][value="u-nowa-pl"]').click();
-    await flush();
-    expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ disabledStores: ['u-nowa-pl'] }));
-
+  it('forgets a removed store in the selection, so later saves do not carry it', async () => {
     changeStores([{ id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN', supported: false, overridesSupported: false }]);
     const sort = $<HTMLSelectElement>('#sort');
     sort.value = 'price-desc';
     sort.dispatchEvent(new Event('change'));
     await flush();
-    expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'price-desc', disabledStores: [] }));
+    expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'price-desc', enabledStores: ['gsmok'] }));
+  });
+
+  it('selects a store the user has just added, as the main process does', async () => {
+    const added: StoreInfo = { id: 'u-inna-pl', name: 'Inna', userAdded: true, currency: 'PLN', supported: false, overridesSupported: false };
+    changeStores([{ id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN', supported: false, overridesSupported: false }, own, added]);
+    expect($<HTMLInputElement>('#settings input[name=store][value="u-inna-pl"]').checked).toBe(true);
+    const sort = $<HTMLSelectElement>('#sort');
+    sort.value = 'price-desc';
+    sort.dispatchEvent(new Event('change'));
+    await flush();
+    expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ enabledStores: ['gsmok', 'u-nowa-pl', 'u-inna-pl'] }));
   });
 
   it('redraws the open panel when the store list changes', () => {
     changeStores([{ id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN', supported: false, overridesSupported: false }, { id: 'u-inna-pl', name: 'Inna', userAdded: true, currency: 'PLN', supported: false, overridesSupported: false }]);
     const ids = [...document.querySelectorAll<HTMLElement>('#settings button.remove-store')].map((b) => b.dataset['storeId']);
     expect(ids).toEqual(['u-inna-pl']);
+  });
+});
+
+describe('main window and the selection of stores', () => {
+  const own: StoreInfo = { id: 'u-nowa-pl', name: 'Nowa', userAdded: true, currency: 'PLN', supported: false, overridesSupported: false };
+  const gsmok: StoreInfo = { id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN', supported: false, overridesSupported: false };
+  const chips = () => [...document.querySelectorAll<HTMLElement>('#status-bar button.store')].map((c) => c.dataset['storeId']);
+  const rowStores = () => [...document.querySelectorAll<HTMLElement>('tr.result')].map((tr) => tr.dataset['storeId']);
+  const all = settings;
+
+  async function startWith(enabledStores: string[]): Promise<void> {
+    initialStores = [gsmok, own];
+    settings = { ...all, enabledStores };
+    await start();
+    initialStores = [gsmok];
+    settings = all;
+  }
+
+  it('asks to choose stores when none is selected, and sends no search', async () => {
+    await startWith([]);
+    expect($('#results .no-stores').textContent).toContain('Wybierz hurtownie, które chcesz przeszukiwać.');
+    expect(chips()).toEqual([]);
+
+    $<HTMLInputElement>('#query').value = 'lcd';
+    $<HTMLFormElement>('#search-form').requestSubmit();
+    await flush();
+    expect(api.search).not.toHaveBeenCalled();
+    expect($('#results .no-stores')).not.toBeNull();
+  });
+
+  it('opens the settings from the request to choose stores', async () => {
+    await startWith([]);
+    expect($('#settings').hidden).toBe(true);
+    $('#results button.choose-stores').click();
+    expect($('#settings').hidden).toBe(false);
+    expect($('#settings input[name=store]')).not.toBeNull();
+    expect($('#results button.choose-stores').textContent).toBe('Wybierz hurtownie');
+  });
+
+  it('counts a selected id the program no longer knows as nothing selected', async () => {
+    await startWith(['zzz']);
+    expect($('#results .no-stores')).not.toBeNull();
+  });
+
+  it('shows only the selected stores in the store bar and ignores answers of the others', async () => {
+    await startWith(['u-nowa-pl']);
+    expect(chips()).toEqual(['u-nowa-pl']);
+    expect(document.querySelector('#results .no-stores')).toBeNull();
+    await searchFor('lcd', [product()]);
+    expect(chips()).toEqual(['u-nowa-pl']);
+    expect(rowStores()).toEqual([]);
+  });
+
+  it('drops a store unticked in the settings at once: rows, chip, shipping fields, and late answers', async () => {
+    await startWith(['gsmok', 'u-nowa-pl']);
+    await searchFor('lcd', [product()]);
+    push({ searchId: 1, storeId: own.id, status: { kind: 'searching' }, products: [] });
+    $('#settings-toggle').click();
+    expect($('#settings .store-count').textContent).toBe('wybrano 2 z 2');
+
+    const tick = $<HTMLInputElement>('#settings input[name=store][value="gsmok"]');
+    tick.focus();
+    tick.click();
+    await flush();
+    expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ enabledStores: ['u-nowa-pl'] }));
+    expect(chips()).toEqual(['u-nowa-pl']);
+    expect(rowStores()).toEqual([]);
+    expect($('#settings .store-count').textContent).toBe('wybrano 1 z 2');
+    expect(document.querySelector('#settings input[name=shipCost][data-ship-store="gsmok"]')).toBeNull();
+    expect(document.activeElement).toBe($('#settings input[name=store][value="gsmok"]'));
+
+    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: false }, products: [product()] });
+    expect(rowStores()).toEqual([]);
+
+    // Ticked again, it waits for the next search without its old status.
+    $<HTMLInputElement>('#settings input[name=store][value="gsmok"]').click();
+    await flush();
+    expect(chips()).toEqual(['gsmok', 'u-nowa-pl']);
+    expect(document.querySelector<HTMLElement>('#status-bar button.store[data-store-id="gsmok"]')?.dataset['status']).toBe('idle');
+  });
+
+  it('asks to choose stores again once the last one is unticked', async () => {
+    await startWith(['gsmok']);
+    await searchFor('lcd', [product()]);
+    $('#settings-toggle').click();
+    $<HTMLInputElement>('#settings input[name=store][value="gsmok"]').click();
+    await flush();
+    expect($('#results .no-stores')).not.toBeNull();
+    expect(rowStores()).toEqual([]);
+  });
+
+  it('does not redraw the panel for other fields, so typing is not interrupted', async () => {
+    await startWith(['gsmok']);
+    $('#settings-toggle').click();
+    const cost = $<HTMLInputElement>('#settings input[name=shipCost][data-ship-store="gsmok"]');
+    cost.value = '12';
+    cost.dispatchEvent(new Event('change', { bubbles: true }));
+    await flush();
+    expect($('#settings input[name=shipCost][data-ship-store="gsmok"]')).toBe(cost);
   });
 });

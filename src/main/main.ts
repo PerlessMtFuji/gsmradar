@@ -9,6 +9,7 @@ import { createStoreRegistry, sanitizeSupported, type StoreRegistry } from '../c
 import { readingInDoubt } from '../core/runner';
 import { createThumbRegistry, withThumbnails } from '../core/thumbnails';
 import { CHANNELS, type StoreInfo } from '../shared/api';
+import { dropStore, enableStore, sanitizeSettings } from '../shared/settings';
 import type { Settings, StoreStatus } from '../shared/types';
 import { supportedRaw } from '../stores/supported';
 import { runCapture } from './capture';
@@ -18,7 +19,7 @@ import { removeStore } from './removeStore';
 import { createSearchSession } from './searchSession';
 import { isSelector, lexiconPath, loadLexicon, loadRecipes, loadSettings, saveRecipes, saveSettings } from './settings';
 import { runSmoke } from './smoke';
-import { clearStoreSession, closeStoreWindow, openStoreWindow, revealSearchWindow } from './storeWindows';
+import { clearStoreSession, closeStoreWindow, logTimeout, openStoreWindow, revealSearchWindow } from './storeWindows';
 import { closeTeachWindowFor, openTeachWindow } from './teachWindow';
 import { registerThumbScheme, serveThumbnails } from './thumbnails';
 
@@ -52,8 +53,10 @@ function createMainWindow(): BrowserWindow {
   return win;
 }
 
-function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry): void {
+function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: { smoke: boolean }): void {
   let settings = loadSettings();
+  // The smoke check searches every store it runs on, whatever the user selected; the selection on disk stays.
+  if (opts.smoke) settings = { ...settings, enabledStores: registry.all().map((a) => a.id) };
   const teachDeps = { registry, getSettings: () => settings };
   const homeUrlOf = (storeId: string): string => registry.find(storeId)?.homeUrl ?? '';
 
@@ -61,7 +64,16 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry): void {
   const searchWindows = new Map<string, BrowserWindow>();
   const lastStatus = new Map<string, StoreStatus>();
 
+  /** Stores the program has shown so far; one that appears later was just added by the user. */
+  const known = new Set(registry.all().map((a) => a.id));
+
   registry.onChange((id) => {
+    if (!registry.find(id)) known.delete(id);
+    else if (!known.has(id)) {
+      known.add(id);
+      // Adding a store is choosing it: it is searched from the next search on.
+      settings = saveSettings(enableStore(settings, id));
+    }
     // A store taught again (or removed): its last search said nothing about the new reading, so a click on
     // its chip must not open the wizard again.
     lastStatus.delete(id);
@@ -84,6 +96,7 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry): void {
     },
     parse: parseHtml,
     getSettings: () => settings,
+    onTimeout: logTimeout,
     emit: (update) => {
       lastStatus.set(update.storeId, update.status);
       if (update.searchId !== thumbsSearchId) {
@@ -101,7 +114,21 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry): void {
   });
   ipcMain.handle(CHANNELS.getStores, (): StoreInfo[] => storeInfos(registry));
   ipcMain.handle(CHANNELS.getSettings, () => settings);
-  ipcMain.handle(CHANNELS.setSettings, (_e, next: Settings) => (settings = saveSettings(next)));
+  ipcMain.handle(CHANNELS.setSettings, (_e, next: unknown) => {
+    const clean = sanitizeSettings(next);
+    // A store taken out of the selection stops searching at once and forgets what its last search said.
+    for (const id of settings.enabledStores) {
+      if (clean.enabledStores.includes(id)) continue;
+      session.cancel(id);
+      lastStatus.delete(id);
+      // A page kept for a bot check has no one left to show it to.
+      const kept = searchWindows.get(id);
+      searchWindows.delete(id);
+      if (kept && !kept.isDestroyed() && !kept.isVisible()) kept.destroy();
+    }
+    // The smoke check's forced selection must never replace the user's own on disk.
+    return (settings = opts.smoke ? clean : saveSettings(clean));
+  });
   ipcMain.handle(CHANNELS.getLexicon, () => loadLexicon());
   ipcMain.handle(CHANNELS.openLexiconFile, async () => void (await shell.openPath(lexiconPath())));
   ipcMain.handle(CHANNELS.clearSession, (_e, storeId: unknown) => {
@@ -163,9 +190,9 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry): void {
         },
         forgetStatus: (id) => lastStatus.delete(id),
         remove: (id) => registry.remove(id),
-        dropFromDisabled: (id) => {
-          if (!settings.disabledStores.includes(id)) return;
-          settings = saveSettings({ ...settings, disabledStores: settings.disabledStores.filter((s) => s !== id) });
+        dropFromEnabled: (id) => {
+          const next = dropStore(settings, id);
+          if (next !== settings) settings = saveSettings(next);
         },
         clearSession: clearStoreSession,
       },
@@ -253,7 +280,7 @@ async function main(): Promise<void> {
   if (process.env['ELECTRON_RENDERER_URL']) await session.defaultSession.clearCache().catch(() => undefined);
 
   const mainWindow = createMainWindow();
-  registerIpc(mainWindow, registry);
+  registerIpc(mainWindow, registry, { smoke: smokeAt !== -1 });
 
   if (smokeAt !== -1) {
     const [query, screenshot] = process.argv.slice(smokeAt + 1);

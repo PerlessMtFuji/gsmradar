@@ -106,8 +106,7 @@ button.store[data-status='ok'] .store-status {
 
 button.store[data-status='searching'] .store-status,
 button.store[data-status='queued'] .store-status,
-button.store[data-status='empty'] .store-status,
-button.store[data-status='disabled'] .store-status {
+button.store[data-status='empty'] .store-status {
   color: var(--muted);
 }
 
@@ -579,5 +578,16 @@ span.ship-free {
 
 span.ship-cost,
 span.ship-info {
+  color: var(--muted);
+}
+
+/* Working look until the first-run store choice is designed. */
+.no-stores {
+  margin: 2rem 1rem;
+  color: var(--muted);
+}
+
+.store-count {
+  margin: 0 0 0.25rem;
   color: var(--muted);
 }

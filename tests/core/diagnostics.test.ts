@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diagnosticsPath, isStoreUrl } from '../../src/core/diagnostics';
+import { diagnosticsPath, isStoreUrl, timeoutLogLine } from '../../src/core/diagnostics';
 
 describe('diagnosticsPath', () => {
   it('names the file after the store and the local time', () => {
@@ -22,5 +22,32 @@ describe('isStoreUrl', () => {
     expect(isStoreUrl('https://gsmok.pl/', 'file:///C:/Windows/win.ini')).toBe(false);
     expect(isStoreUrl('https://gsmok.pl/', 'javascript:alert(1)')).toBe(false);
     expect(isStoreUrl('https://gsmok.pl/', 'not a url')).toBe(false);
+  });
+});
+
+describe('timeoutLogLine', () => {
+  const base = { storeId: 'u-a-parts-shop', sent: 's23 bateria', requested: 'https://a-parts.shop/szukaj?q=s23%20bateria', timeoutMs: 15000 };
+  const at = new Date(2026, 11, 11, 10, 54, 1);
+
+  it('describes a page that never started loading', () => {
+    expect(timeoutLogLine({ ...base, stage: 'start' }, at)).toBe(
+      '2026-12-11 10:54:01 | u-a-parts-shop | „s23 bateria” | strona nie otworzyła się w 15 s | wysłano: https://a-parts.shop/szukaj?q=s23%20bateria\n',
+    );
+  });
+
+  it('describes a page that opened but kept loading without results', () => {
+    const line = timeoutLogLine({ ...base, stage: 'waiting', pageUrl: 'https://a-parts.shop/kategoria', htmlLength: 2048 }, at);
+    expect(line).toBe(
+      '2026-12-11 10:54:01 | u-a-parts-shop | „s23 bateria” | strona otwarta, ale po 15 s wciąż się ładowała, bez wyników i bez znaku „brak wyników” | wysłano: https://a-parts.shop/szukaj?q=s23%20bateria | otwarta: https://a-parts.shop/kategoria | rozmiar: 2048 znaków\n',
+    );
+  });
+
+  it('says so when the open page could not be read', () => {
+    expect(timeoutLogLine({ ...base, stage: 'waiting' }, at)).toContain('| strony nie dało się odczytać\n');
+  });
+
+  it('keeps one report on one line', () => {
+    const line = timeoutLogLine({ ...base, sent: 'a\nb', stage: 'start' }, at);
+    expect(line.trimEnd().split('\n')).toHaveLength(1);
   });
 });

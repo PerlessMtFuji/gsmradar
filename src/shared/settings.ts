@@ -27,13 +27,30 @@ export function sanitizeSettings(raw: unknown): Settings {
   const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const timeout = typeof r['timeoutMs'] === 'number' && Number.isFinite(r['timeoutMs']) ? r['timeoutMs'] : DEFAULT_SETTINGS.timeoutMs;
   return {
-    disabledStores: isStringArray(r['disabledStores']) ? r['disabledStores'] : DEFAULT_SETTINGS.disabledStores,
+    enabledStores: isStringArray(r['enabledStores']) ? [...new Set(r['enabledStores'])] : DEFAULT_SETTINGS.enabledStores,
     timeoutMs: Math.min(MAX_TIMEOUT_MS, Math.max(MIN_TIMEOUT_MS, timeout)),
     compareVat: r['compareVat'] === 'netto' || r['compareVat'] === 'brutto' ? r['compareVat'] : DEFAULT_SETTINGS.compareVat,
     sort: SORT_KEYS.includes(r['sort'] as SortKey) ? (r['sort'] as SortKey) : DEFAULT_SETTINGS.sort,
     availableFirst: typeof r['availableFirst'] === 'boolean' ? r['availableFirst'] : DEFAULT_SETTINGS.availableFirst,
     shippingOverrides: sanitizeOverrides(r['shippingOverrides']),
   };
+}
+
+/** The stores the user selected, in the order of `stores`; a selected id the program no longer knows is skipped. */
+export function selectedStores<T extends { id: string }>(stores: T[], settings: Settings): T[] {
+  return stores.filter((s) => settings.enabledStores.includes(s.id));
+}
+
+/** The settings with the store selected; the same object when it already is. */
+export function enableStore(settings: Settings, id: string): Settings {
+  if (settings.enabledStores.includes(id)) return settings;
+  return { ...settings, enabledStores: [...settings.enabledStores, id] };
+}
+
+/** The settings without the store in the selection; the same object when it was not there. */
+export function dropStore(settings: Settings, id: string): Settings {
+  if (!settings.enabledStores.includes(id)) return settings;
+  return { ...settings, enabledStores: settings.enabledStores.filter((s) => s !== id) };
 }
 
 /** The lexicon file is edited by hand, so a broken one must not take the program down. */

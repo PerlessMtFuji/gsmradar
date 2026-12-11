@@ -1,5 +1,6 @@
 import type { Api, StoreInfo } from '../shared/api';
 import { arrangeResults, NO_FILTERS, type Filters } from '../shared/arrange';
+import { enableStore, selectedStores } from '../shared/settings';
 import { effectiveShipping } from '../shared/shipping';
 import { DEFAULT_SETTINGS, type Lexicon, type Product, type Settings, type SortKey, type StoreStatus } from '../shared/types';
 import { createFilterBar } from './filtersView';
@@ -43,10 +44,10 @@ const statuses = new Map<string, StoreStatus>();
 const productsByStore = new Map<string, Product[]>();
 
 function render(): void {
-  renderStatusBar(statusBar, stores, statuses);
-  // A store switched off in settings disappears from the list at once, not only on the next search.
-  const enabled = [...productsByStore].filter(([storeId]) => !settings.disabledStores.includes(storeId));
-  const arranged = arrangeResults(enabled.flatMap(([, products]) => products), {
+  // Only the stores the user selected exist for the window: the bar, the statuses and the rows.
+  const selected = selectedStores(stores, settings);
+  renderStatusBar(statusBar, selected, statuses);
+  const arranged = arrangeResults([...productsByStore.values()].flat(), {
     query: currentQuery,
     lexicon,
     onlyMatching: onlyMatching.checked,
@@ -60,11 +61,40 @@ function render(): void {
   const shippingByStore = new Map(stores.map((s) => [s.id, effectiveShipping(s.shipping, settings.shippingOverrides[s.id], s.currency)]));
   renderResults(results, arranged, storeNames, settings.compareVat, ownStores, shippingByStore);
   observeThumbs(results);
+  if (selected.length === 0) results.replaceChildren(noStoresNote());
+}
+
+/** Shown instead of results while no store is selected: nothing is searched until the user chooses. */
+function noStoresNote(): HTMLElement {
+  const note = document.createElement('p');
+  note.className = 'no-stores';
+  const choose = document.createElement('button');
+  choose.type = 'button';
+  choose.className = 'choose-stores';
+  choose.textContent = 'Wybierz hurtownie';
+  note.append('Wybierz hurtownie, które chcesz przeszukiwać. ', choose);
+  return note;
+}
+
+/** Forgets what the stores outside the selection last said, so a store ticked again starts clean. */
+function pruneUnselected(): void {
+  for (const storeId of [...statuses.keys(), ...productsByStore.keys()]) {
+    if (settings.enabledStores.includes(storeId)) continue;
+    statuses.delete(storeId);
+    productsByStore.delete(storeId);
+  }
+}
+
+function openSettings(): void {
+  settingsPanel.hidden = false;
+  renderSettings(settingsPanel, stores, settings);
 }
 
 async function search(): Promise<void> {
   const query = queryInput.value.trim();
   if (query === '') return;
+  // With no store selected there is nothing to ask; the request to choose stores stays on screen.
+  if (selectedStores(stores, settings).length === 0) return;
   lexicon = await window.api.getLexicon();
   statuses.clear();
   productsByStore.clear();
@@ -91,6 +121,8 @@ function apply(update: (typeof early)[number]): void {
   if (update.searchId !== currentSearchId) return;
   // A store removed while it was still searching stays gone.
   if (!storeNames.has(update.storeId)) return;
+  // So does a store taken out of the selection meanwhile.
+  if (!settings.enabledStores.includes(update.storeId)) return;
   statuses.set(update.storeId, update.status);
   productsByStore.set(update.storeId, update.products);
   render();
@@ -116,6 +148,10 @@ availableFirst.addEventListener('change', () => void saveSort());
 
 results.addEventListener('click', (event) => {
   const target = event.target as HTMLElement;
+  if (target.closest('.choose-stores')) {
+    openSettings();
+    return;
+  }
   if (target.closest('.show-hidden')) {
     onlyMatching.checked = false;
     render();
@@ -138,13 +174,21 @@ statusBar.addEventListener('click', (event) => {
 });
 
 settingsToggle.addEventListener('click', () => {
-  settingsPanel.hidden = !settingsPanel.hidden;
-  if (!settingsPanel.hidden) renderSettings(settingsPanel, stores, settings);
+  if (settingsPanel.hidden) openSettings();
+  else settingsPanel.hidden = true;
 });
 
 // Every change is saved at once; the VAT mode re-sorts the list that is already on screen.
-settingsPanel.addEventListener('change', async () => {
+settingsPanel.addEventListener('change', async (event) => {
+  const changed = event.target;
+  const storeId = changed instanceof HTMLInputElement && changed.name === 'store' ? changed.value : undefined;
   settings = await window.api.setSettings(readSettings(settingsPanel, settings));
+  pruneUnselected();
+  // A changed selection changes the count and the shipping fields; other fields leave the panel as typed.
+  if (storeId !== undefined && !settingsPanel.hidden) {
+    renderSettings(settingsPanel, stores, settings);
+    [...settingsPanel.querySelectorAll<HTMLInputElement>('input[name=store]')].find((box) => box.value === storeId)?.focus();
+  }
   render();
 });
 
@@ -166,16 +210,19 @@ function setStores(next: StoreInfo[]): void {
   ownStores = new Set(stores.filter((s) => s.userAdded).map((s) => s.id));
 }
 
-/** A removed store takes its status and rows along; a new one waits for the next search. */
+/** A removed store takes its status and rows along; a new one is selected and waits for the next search. */
 function storesChanged(next: StoreInfo[]): void {
+  const added = next.filter((s) => !storeNames.has(s.id));
   setStores(next);
   for (const storeId of [...statuses.keys(), ...productsByStore.keys()]) {
     if (storeNames.has(storeId)) continue;
     statuses.delete(storeId);
     productsByStore.delete(storeId);
   }
-  // The main process drops a removed store from the saved settings; the copy here follows.
-  settings = { ...settings, disabledStores: settings.disabledStores.filter((id) => storeNames.has(id)) };
+  // The main process drops a removed store from the saved selection and selects one the user has just added;
+  // the copy here follows.
+  settings = { ...settings, enabledStores: settings.enabledStores.filter((id) => storeNames.has(id)) };
+  for (const store of added) settings = enableStore(settings, store.id);
   if (!settingsPanel.hidden) renderSettings(settingsPanel, stores, settings);
   render();
 }

@@ -1,5 +1,5 @@
 import type { StoreInfo } from '../shared/api';
-import { sanitizeSettings } from '../shared/settings';
+import { sanitizeSettings, selectedStores } from '../shared/settings';
 import { convertVat } from '../shared/price';
 import type { ShippingInfo, ShippingOverride } from '../shared/shipping';
 import type { Settings } from '../shared/types';
@@ -80,7 +80,7 @@ function shipField(name: string, storeId: string, label: string, value: string, 
 /** A known amount as the user enters it: brutto, in the store's currency (VAT converted as in the badge). */
 const gross = (n: number, known: ShippingInfo): number => convertVat(n, known.vat, 'brutto');
 
-/** The user's shipping entry for every store; the placeholders show what the program itself knows. */
+/** The user's shipping entry for every given store; the placeholders show what the program itself knows. */
 function shippingFieldset(stores: StoreInfo[], settings: Settings): HTMLFieldSetElement {
   const set = fieldset('Wysyłka (brutto, w walucie hurtowni)');
   for (const store of stores) {
@@ -122,8 +122,14 @@ function readShipping(container: HTMLElement, base: Settings['shippingOverrides'
 }
 
 export function renderSettings(container: HTMLElement, stores: StoreInfo[], settings: Settings): void {
-  const storeSet = fieldset('Przeszukiwane hurtownie');
-  for (const store of stores) storeSet.append(storeEntry(store, !settings.disabledStores.includes(store.id)));
+  // Nothing is ticked for the user: a store is searched only once they tick it here.
+  const selected = selectedStores(stores, settings);
+  const storeSet = fieldset('Hurtownie do przeszukiwania');
+  const count = document.createElement('p');
+  count.className = 'store-count';
+  count.textContent = `wybrano ${selected.length} z ${stores.length}`;
+  storeSet.append(count);
+  for (const store of stores) storeSet.append(storeEntry(store, selected.includes(store)));
   storeSet.append(button('add-store', 'Dodaj hurtownię'));
 
   const vatSet = fieldset('Porównuj ceny');
@@ -136,7 +142,8 @@ export function renderSettings(container: HTMLElement, stores: StoreInfo[], sett
   const lexicon = button('edit-lexicon', 'Edytuj synonimy');
   otherSet.append(labelled(timeout, 'Limit czasu na hurtownię (s):', true), lexicon);
 
-  container.replaceChildren(storeSet, shippingFieldset(stores, settings), vatSet, otherSet);
+  // Shipping is asked only for the selected stores; entries typed for the others stay saved.
+  container.replaceChildren(storeSet, ...(selected.length > 0 ? [shippingFieldset(selected, settings)] : []), vatSet, otherSet);
 }
 
 /** Reads the panel back into valid settings (fields the panel does not show come from `base`); out-of-range or empty values fall to the nearest valid one. */
@@ -145,7 +152,7 @@ export function readSettings(container: HTMLElement, base: Settings): Settings {
   const seconds = Number.parseFloat(container.querySelector<HTMLInputElement>('input[name=timeout]')?.value ?? '');
   return sanitizeSettings({
     ...base,
-    disabledStores: stores.filter((s) => !s.checked).map((s) => s.value),
+    enabledStores: stores.filter((s) => s.checked).map((s) => s.value),
     timeoutMs: Number.isFinite(seconds) ? seconds * 1000 : undefined,
     compareVat: container.querySelector<HTMLInputElement>('input[name=compareVat]:checked')?.value,
     shippingOverrides: readShipping(container, base.shippingOverrides),

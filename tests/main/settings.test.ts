@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { loadRecipes, saveRecipes } from '../../src/main/settings';
 import type { StoreRecipe } from '../../src/shared/recipe';
-import { sanitizeLexicon, sanitizeSettings } from '../../src/shared/settings';
+import { dropStore, enableStore, sanitizeLexicon, sanitizeSettings, selectedStores } from '../../src/shared/settings';
 import { DEFAULT_SETTINGS } from '../../src/shared/types';
 
 const userData = vi.hoisted(() => ({ dir: '' }));
@@ -59,19 +59,29 @@ describe('sanitizeSettings', () => {
     expect(sanitizeSettings({ timeoutMs: 999999 }).timeoutMs).toBe(60000);
   });
   it('replaces fields of the wrong type with defaults', () => {
-    expect(sanitizeSettings({ compareVat: 'x', disabledStores: 'gsmok' })).toEqual(DEFAULT_SETTINGS);
+    expect(sanitizeSettings({ compareVat: 'x', enabledStores: 'gsmok' })).toEqual(DEFAULT_SETTINGS);
     // The counter quotes customers brutto, so that is what a fresh install compares.
     expect(DEFAULT_SETTINGS.compareVat).toBe('brutto');
   });
   it('keeps valid settings as they are', () => {
-    expect(sanitizeSettings({ disabledStores: ['gsmok'], timeoutMs: 20000, compareVat: 'brutto' })).toEqual({
-      disabledStores: ['gsmok'],
+    expect(sanitizeSettings({ enabledStores: ['gsmok'], timeoutMs: 20000, compareVat: 'brutto' })).toEqual({
+      enabledStores: ['gsmok'],
       timeoutMs: 20000,
       compareVat: 'brutto',
       sort: 'price-asc',
       availableFirst: true,
       shippingOverrides: {},
     });
+  });
+  it('selects no store on its own, and ignores the old list of switched-off stores', () => {
+    expect(DEFAULT_SETTINGS.enabledStores).toEqual([]);
+    const clean = sanitizeSettings({ disabledStores: ['gsmok'] });
+    expect(clean).toEqual(DEFAULT_SETTINGS);
+    expect('disabledStores' in clean).toBe(false);
+  });
+  it('keeps each selected store once and drops entries that are not ids', () => {
+    expect(sanitizeSettings({ enabledStores: ['a', 'a', 'b'] }).enabledStores).toEqual(['a', 'b']);
+    expect(sanitizeSettings({ enabledStores: ['a', 5] }).enabledStores).toEqual([]);
   });
   it('defaults the sort to cheapest first with available offers on top', () => {
     expect(sanitizeSettings({})).toMatchObject({ sort: 'price-asc', availableFirst: true });
@@ -123,5 +133,23 @@ describe('sanitizeLexicon', () => {
     expect(sanitizeLexicon({ synonyms: 'lcd' }, fallback)).toEqual(fallback);
     expect(sanitizeLexicon(null, fallback)).toEqual(fallback);
     expect(sanitizeLexicon({ synonyms: [['a', 1]], variants: [] }, fallback)).toEqual(fallback);
+  });
+});
+
+describe('store selection', () => {
+  const stores = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  const picked = { ...DEFAULT_SETTINGS, enabledStores: ['c', 'zzz', 'a'] };
+
+  it('lists the selected stores in the order of the store list, without unknown ids', () => {
+    expect(selectedStores(stores, picked)).toEqual([{ id: 'a' }, { id: 'c' }]);
+    expect(selectedStores(stores, DEFAULT_SETTINGS)).toEqual([]);
+  });
+  it('selects a store once', () => {
+    expect(enableStore(picked, 'b').enabledStores).toEqual(['c', 'zzz', 'a', 'b']);
+    expect(enableStore(picked, 'a')).toBe(picked);
+  });
+  it('drops a store from the selection', () => {
+    expect(dropStore(picked, 'c').enabledStores).toEqual(['zzz', 'a']);
+    expect(dropStore(picked, 'b')).toBe(picked);
   });
 });
