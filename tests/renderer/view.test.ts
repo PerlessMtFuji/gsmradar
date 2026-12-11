@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { renderResults, renderStatusBar } from '../../src/renderer/view';
-import type { Arranged, ResultGroup, Row } from '../../src/shared/arrange';
+import { renderResults, renderStatusBar, sectionOpen } from '../../src/renderer/view';
+import type { Arranged, ResultGroup, ResultSection, Row } from '../../src/shared/arrange';
 import type { ShippingInfo } from '../../src/shared/shipping';
-import type { StoreStatus } from '../../src/shared/types';
+import type { Quality, StoreStatus } from '../../src/shared/types';
 
 function row(over: Partial<Row> = {}): Row {
   return {
@@ -23,15 +23,21 @@ function row(over: Partial<Row> = {}): Row {
 
 const names = new Map([['gsmok', 'GSMOK']]);
 const group = (key: string, label: string, rows: Row[]): ResultGroup => ({ key, label, rows });
-const facets: Arranged['facets'] = { quality: { oryginal: 0, uzywany: 0, zamiennik: 0, nieznana: 0 }, colors: {} };
-const arranged = (groups: ResultGroup[], notMatching = 0, filtered = 0): Arranged => ({
+const section = (quality: Quality, groups: ResultGroup[], from: number | null = null): ResultSection => ({
+  quality,
+  count: groups.reduce((n, g) => n + g.rows.length, 0),
+  from,
   groups,
-  hidden: { notMatching, filtered },
-  facets,
 });
+const arranged = (sections: ResultSection[], notMatching = 0, filtered = 0): Arranged => ({
+  sections,
+  hidden: { notMatching, filtered },
+  facets: { colors: {} },
+});
+/** One 'nieznana' section holding the groups; most tests only care about rows. */
 const render = (groups: ResultGroup[], notMatching = 0, filtered = 0) => {
   const el = document.createElement('div');
-  renderResults(el, arranged(groups, notMatching, filtered), names, 'netto');
+  renderResults(el, arranged(groups.length ? [section('nieznana', groups)] : [], notMatching, filtered), names, 'netto');
   return el;
 };
 const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
@@ -46,7 +52,7 @@ describe('renderResults', () => {
 
   it('shows store name, title, price with VAT mode and availability', () => {
     const cells = [...render([group('pln', '', [row()])]).querySelectorAll('tbody tr.result td')].map(text);
-    expect(cells).toEqual(['', 'GSMOK', 'LCD iPhone 13', '129,00 zł netto', 'Dostępny']);
+    expect(cells).toEqual(['', 'LCD iPhone 13', 'GSMOK', 'Dostępny', '129,00 zł netto']);
   });
 
   it('marks each row with where it leads', () => {
@@ -111,14 +117,15 @@ describe('renderResults', () => {
 
   it('replaces what was rendered before', () => {
     const el = document.createElement('div');
-    renderResults(el, arranged([group('pln', '', [row(), row()])]), names, 'netto');
-    renderResults(el, arranged([group('pln', '', [row()])]), names, 'netto');
+    renderResults(el, arranged([section('nieznana', [group('pln', '', [row(), row()])])]), names, 'netto');
+    renderResults(el, arranged([section('nieznana', [group('pln', '', [row()])])]), names, 'netto');
     expect(el.querySelectorAll('tr.result').length).toBe(1);
   });
 
-  it('has a thumbnail column before the store', () => {
+  it('has a visually hidden header row', () => {
     const el = render([group('pln', '', [row()])]);
-    expect([...el.querySelectorAll('thead th')].map(text)).toEqual(['', 'Hurtownia', 'Nazwa', 'Cena', 'Dostępność']);
+    expect(el.querySelector('table.sheet thead')?.classList.contains('vh')).toBe(true);
+    expect([...el.querySelectorAll('thead th')].map(text)).toEqual(['', 'Nazwa', 'Hurtownia', 'Dostępność', 'Cena']);
   });
 
   it('spans group headings over all five columns', () => {
@@ -142,17 +149,6 @@ describe('renderResults', () => {
     expect(el.querySelector('td.thumb img')).toBeNull();
   });
 
-  it('puts a quality badge before the title', () => {
-    const el = render([group('pln', '', [row({ quality: 'oryginal' })])]);
-    const badge = el.querySelector('td.title .badge.badge-oryginal');
-    expect(text(badge)).toBe('ORYG');
-    expect(el.querySelector('td.title')?.firstElementChild).toBe(badge);
-  });
-
-  it('shows no badge when the quality is unknown', () => {
-    expect(render([group('pln', '', [row()])]).querySelector('.badge')).toBeNull();
-  });
-
   it('says how many rows the filters hide even when none are left', () => {
     const el = render([], 0, 3);
     expect(el.querySelector('table')).toBeNull();
@@ -167,7 +163,7 @@ describe('renderResults', () => {
   it('marks a row of a store added by the user as its own', () => {
     const el = document.createElement('div');
     const own = row({ storeId: 'u-nowa-pl', url: 'https://nowa.pl/p/1' });
-    renderResults(el, arranged([group('pln', '', [row(), own])]), new Map([...names, ['u-nowa-pl', 'Nowa']]), 'netto', new Set(['u-nowa-pl']));
+    renderResults(el, arranged([section('nieznana', [group('pln', '', [row(), own])])]), new Map([...names, ['u-nowa-pl', 'Nowa']]), 'netto', new Set(['u-nowa-pl']));
     const [builtIn, user] = [...el.querySelectorAll('tr.result td.store')];
     expect(builtIn?.querySelector('.own-store')).toBeNull();
     expect(user?.querySelector('.own-store')?.textContent).toBe('własna');
@@ -186,7 +182,7 @@ describe('renderResults shipping badge', () => {
   };
   const withShipping = (rows: Row[], shipping: Map<string, ShippingInfo | null>) => {
     const el = document.createElement('div');
-    renderResults(el, arranged([group('pln', '', rows)]), names, 'netto', new Set(), shipping);
+    renderResults(el, arranged([section('nieznana', [group('pln', '', rows)])]), names, 'netto', new Set(), shipping);
     return el;
   };
 
@@ -198,6 +194,8 @@ describe('renderResults shipping badge', () => {
       'Darmowa dostawa od 300 zł netto\nkurier: 9,99 zł netto\nSprawdzono: 2026-12-01',
     );
     expect(el.querySelector('td.price')?.firstChild?.textContent).toContain('129,00 zł netto');
+    const price = el.querySelector('td.price');
+    expect(price?.querySelector('br')?.nextSibling).toBe(badge);
   });
   it('marks a price at or above the free threshold', () => {
     const el = withShipping([row({ price: { amount: 300, currency: 'PLN', vatMode: 'netto', text: '300' }, displayAmount: 300 })], new Map([['gsmok', info]]));
@@ -217,6 +215,87 @@ describe('renderResults shipping badge', () => {
     const el = withShipping([row()], new Map([['gsmok', evil]]));
     expect(el.querySelector('img')).toBeNull();
     expect(el.querySelector('.ship')?.getAttribute('title')).toContain('<img src=x>');
+  });
+});
+
+describe('renderResults sections', () => {
+  const pln = (rows: Row[]) => group('pln', '', rows);
+  const draw = (sections: ResultSection[], toggled?: Map<Quality, boolean>) => {
+    const el = document.createElement('div');
+    renderResults(el, arranged(sections), names, 'netto', new Set(), new Map(), toggled);
+    return el;
+  };
+  const secOf = (el: Element, q: string) => el.querySelector<HTMLElement>(`section.sec[data-quality="${q}"]`);
+
+  it('draws one section per quality with its name, count and "from" price', () => {
+    const el = draw([
+      section('oryginal', [pln([row({ quality: 'oryginal' }), row({ quality: 'oryginal' })])], 489),
+      section('zamiennik', [pln([row({ quality: 'zamiennik' })])], 89.5),
+    ]);
+    const secs = [...el.querySelectorAll<HTMLElement>('section.sec')];
+    expect(secs.map((s) => s.dataset['quality'])).toEqual(['oryginal', 'zamiennik']);
+    expect(secs.map((s) => text(s.querySelector('.sec-name')))).toEqual(['Oryginały', 'Zamienniki']);
+    expect(secs.map((s) => text(s.querySelector('.sec-count')))).toEqual(['2 oferty', '1 oferta']);
+    expect(secs.map((s) => text(s.querySelector('.sec-from')))).toEqual(['od 489,00 zł', 'od 89,50 zł']);
+    expect(secs.every((s) => s.querySelector('button.sec-head') !== null)).toBe(true);
+    expect(secs.every((s) => s.dataset['open'] === 'true' && s.querySelector('button.sec-head')?.getAttribute('aria-expanded') === 'true')).toBe(true);
+  });
+
+  it('shows no "from" price when the section has none', () => {
+    const el = draw([section('oryginal', [pln([row()])], null)]);
+    expect(el.querySelector('.sec-from')).toBeNull();
+  });
+
+  it('words the count in Polish', () => {
+    const count = (n: number) => {
+      const rows = Array.from({ length: n }, () => row());
+      return text(draw([section('oryginal', [pln(rows)])]).querySelector('.sec-count'));
+    };
+    expect([count(1), count(3), count(5), count(22)]).toEqual(['1 oferta', '3 oferty', '5 ofert', '22 oferty']);
+  });
+
+  it('collapses Używane and nierozpoznana by default while better sections have offers', () => {
+    const sections = [
+      section('oryginal', [pln([row()])]),
+      section('uzywany', [pln([row()])]),
+      section('nieznana', [pln([row()])]),
+    ];
+    const el = draw(sections);
+    expect(secOf(el, 'oryginal')?.dataset['open']).toBe('true');
+    expect(secOf(el, 'uzywany')?.dataset['open']).toBe('false');
+    expect(secOf(el, 'nieznana')?.dataset['open']).toBe('false');
+    expect(sectionOpen('uzywany', sections, new Map())).toBe(false);
+    expect(sectionOpen('zamiennik', [section('zamiennik', [pln([row()])]), ...sections], new Map())).toBe(true);
+  });
+
+  it('opens every section when only unknown quality was found', () => {
+    const sections = [section('uzywany', [pln([row()])]), section('nieznana', [pln([row()])])];
+    const el = draw(sections);
+    expect([...el.querySelectorAll<HTMLElement>('section.sec')].map((s) => s.dataset['open'])).toEqual(['true', 'true']);
+    expect(sectionOpen('nieznana', sections, new Map())).toBe(true);
+  });
+
+  it("follows the user's toggle over the default", () => {
+    const sections = [section('oryginal', [pln([row()])]), section('nieznana', [pln([row()])])];
+    const el = draw(sections, new Map<Quality, boolean>([['oryginal', false], ['nieznana', true]]));
+    expect(secOf(el, 'oryginal')?.dataset['open']).toBe('false');
+    expect(secOf(el, 'nieznana')?.dataset['open']).toBe('true');
+    expect(secOf(el, 'nieznana')?.querySelector('tr.result')).not.toBeNull();
+  });
+
+  it('renders no rows for a closed section and says "zwinięte"', () => {
+    const el = draw([section('oryginal', [pln([row()])]), section('uzywany', [pln([row(), row()])])]);
+    const closed = secOf(el, 'uzywany');
+    expect(closed?.querySelector('table')).toBeNull();
+    expect(closed?.querySelector('tr.result')).toBeNull();
+    expect(text(closed?.querySelector('.sec-count'))).toBe('2 oferty · zwinięte');
+    expect(closed?.querySelector('button.sec-head')?.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('keeps the notes after the sections', () => {
+    const el = document.createElement('div');
+    renderResults(el, arranged([section('oryginal', [pln([row()])])], 2, 1), names, 'netto');
+    expect([...el.children].map((c) => c.tagName + '.' + c.className)).toEqual(['SECTION.sec', 'P.hidden-note', 'P.filtered-note']);
   });
 });
 
