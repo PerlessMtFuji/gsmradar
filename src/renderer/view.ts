@@ -39,7 +39,7 @@ export const SECTION_TITLES: Record<Quality, string> = {
 
 const pluralRules = new Intl.PluralRules('pl');
 
-function offersText(count: number): string {
+export function offersText(count: number): string {
   const form = pluralRules.select(count);
   return `${count} ${form === 'one' ? 'oferta' : form === 'few' ? 'oferty' : 'ofert'}`;
 }

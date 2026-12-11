@@ -54,6 +54,7 @@ export function renderStores(
     const open = el('button', 'store', notice === 'zaloguj' ? 'Zaloguj' : 'Otwórz');
     open.type = 'button';
     open.dataset['storeId'] = store.id;
+    open.setAttribute('aria-label', `${notice === 'zaloguj' ? 'Zaloguj' : 'Otwórz'}: ${store.name}`);
     box.append(el('strong', undefined, `${store.name}: ${notice}`), open);
     notices.push(box);
   }
@@ -67,9 +68,10 @@ export function renderStores(
     button.dataset['state'] = storeState(status);
     const square = el('i', 'sq');
     square.setAttribute('aria-hidden', 'true');
+    // The spaces keep the accessible name readable: "GSMOK własna ✓ 12".
     button.append(square, el('span', 'store-name', store.name));
-    if (store.userAdded) button.append(ownStoreMarker());
-    if (status) button.append(el('span', 'store-status', statusLabel(status, { supported: store.supported === true })));
+    if (store.userAdded) button.append(' ', ownStoreMarker());
+    if (status) button.append(' ', el('span', 'store-status', statusLabel(status, { supported: store.supported === true })));
     const item = el('li');
     item.append(button);
     list.append(item);

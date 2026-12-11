@@ -20,6 +20,11 @@ function panel(): HTMLElement {
 const box = (el: HTMLElement, id: string) => el.querySelector<HTMLInputElement>(`input[type=checkbox][value="${id}"]`);
 
 describe('renderSettings', () => {
+  it('puts the way back to the results first in the panel', () => {
+    const first = panel().firstElementChild;
+    expect(first?.matches('button.close-settings')).toBe(true);
+    expect(first?.textContent).toBe('Wróć do wyników');
+  });
   it('names the store list and counts the selected stores, without ids it does not know', () => {
     const el = document.createElement('section');
     renderSettings(el, stores, { ...settings, enabledStores: ['zzz', 'gsmok'] });

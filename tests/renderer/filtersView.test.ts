@@ -3,10 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createFilterBar, readFilters, renderFilters } from '../../src/renderer/filtersView';
 import { NO_FILTERS, type Arranged, type Filters } from '../../src/shared/arrange';
 
-const facets = (colors: Arranged['facets']['colors'] = {}): Arranged['facets'] => ({
-  quality: { oryginal: 12, uzywany: 2, zamiennik: 7, nieznana: 4 },
-  colors,
-});
+const facets = (colors: Arranged['facets']['colors'] = {}): Arranged['facets'] => ({ colors });
 const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
 
 function bar(f: Arranged['facets'] = facets(), filters = NO_FILTERS): HTMLElement {
@@ -17,11 +14,10 @@ function bar(f: Arranged['facets'] = facets(), filters = NO_FILTERS): HTMLElemen
 const input = (el: HTMLElement, name: string) => el.querySelector<HTMLInputElement>(`input[name=${name}]`)!;
 
 describe('renderFilters', () => {
-  it('shows four quality toggles with their counts', () => {
-    const buttons = [...bar().querySelectorAll<HTMLButtonElement>('button[data-quality]')];
-    expect(buttons.map((b) => b.dataset['quality'])).toEqual(['oryginal', 'uzywany', 'zamiennik', 'nieznana']);
-    expect(text(buttons[0]!)).toBe('Oryginał 12');
-    expect(buttons.every((b) => b.getAttribute('aria-pressed') === 'false')).toBe(true);
+  it('has no quality toggles', () => {
+    const el = bar(facets({ czarny: 3 }));
+    expect(el.querySelector('button[data-quality]')).toBeNull();
+    expect(el.textContent).not.toContain('Jakość');
   });
 
   it('shows no colour row when no colour was found', () => {
@@ -45,8 +41,7 @@ describe('renderFilters', () => {
   });
 
   it('shows the given filters as pressed buttons and filled fields', () => {
-    const el = bar(facets({ czarny: 3 }), { quality: ['zamiennik'], colors: ['czarny'], priceMin: 10, priceMax: null, text: 'lcd' });
-    expect(el.querySelector('button[data-quality=zamiennik]')?.getAttribute('aria-pressed')).toBe('true');
+    const el = bar(facets({ czarny: 3 }), { colors: ['czarny'], priceMin: 10, priceMax: null, text: 'lcd' });
     expect(el.querySelector('button[data-color=czarny]')?.getAttribute('aria-pressed')).toBe('true');
     expect(input(el, 'priceMin').value).toBe('10');
     expect(input(el, 'text').value).toBe('lcd');
@@ -63,12 +58,11 @@ describe('renderFilters', () => {
 describe('readFilters', () => {
   it('reads pressed buttons and fields', () => {
     const el = bar(facets({ czarny: 3 }));
-    el.querySelector('button[data-quality=oryginal]')!.setAttribute('aria-pressed', 'true');
     el.querySelector('button[data-color=czarny]')!.setAttribute('aria-pressed', 'true');
     input(el, 'priceMin').value = '100,5';
     input(el, 'priceMax').value = '';
     input(el, 'text').value = ' czar ';
-    expect(readFilters(el)).toEqual({ quality: ['oryginal'], colors: ['czarny'], priceMin: 100.5, priceMax: null, text: 'czar' });
+    expect(readFilters(el)).toEqual({ colors: ['czarny'], priceMin: 100.5, priceMax: null, text: 'czar' });
   });
 
   it('treats a non-numeric price as no limit', () => {
@@ -124,12 +118,12 @@ describe('createFilterBar', () => {
 
   it('presses and releases a toggle on click', () => {
     const { el, changes } = mount();
-    click(el.querySelector('button[data-quality=oryginal]'));
-    expect(el.querySelector('button[data-quality=oryginal]')?.getAttribute('aria-pressed')).toBe('true');
-    expect(changes.at(-1)?.quality).toEqual(['oryginal']);
-    click(el.querySelector('button[data-quality=oryginal]'));
-    expect(el.querySelector('button[data-quality=oryginal]')?.getAttribute('aria-pressed')).toBe('false');
-    expect(changes.at(-1)?.quality).toEqual([]);
+    click(el.querySelector('button[data-color=czarny]'));
+    expect(el.querySelector('button[data-color=czarny]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(changes.at(-1)?.colors).toEqual(['czarny']);
+    click(el.querySelector('button[data-color=czarny]'));
+    expect(el.querySelector('button[data-color=czarny]')?.getAttribute('aria-pressed')).toBe('false');
+    expect(changes.at(-1)?.colors).toEqual([]);
   });
 
   it('keeps keyboard focus on a toggle after it is redrawn', () => {
@@ -152,15 +146,15 @@ describe('createFilterBar', () => {
   it('updates the counts without touching the fields', () => {
     const { el, filterBar } = mount();
     type(input(el, 'text'), 'lcd ');
-    filterBar.update({ quality: { oryginal: 5, uzywany: 0, zamiennik: 0, nieznana: 0 }, colors: {} }, { ...NO_FILTERS, text: 'lcd' });
-    expect(text(el.querySelector('button[data-quality=oryginal]'))).toBe('Oryginał 5');
-    expect(el.querySelector('button[data-color]')).toBeNull();
+    filterBar.update({ colors: { bialy: 5 } }, { ...NO_FILTERS, text: 'lcd' });
+    expect(text(el.querySelector('button[data-color=bialy]'))).toBe('biały 5');
+    expect(el.querySelector('button[data-color=czarny]')).toBeNull();
     expect(input(el, 'text').value).toBe('lcd ');
   });
 
   it('clears everything from its own button', () => {
     const { el, changes } = mount();
-    click(el.querySelector('button[data-quality=zamiennik]'));
+    click(el.querySelector('button[data-color=czarny]'));
     type(input(el, 'priceMin'), '10');
     click(el.querySelector('button.clear-filters'));
     expect(el.querySelector('[aria-pressed="true"]')).toBeNull();
@@ -170,7 +164,7 @@ describe('createFilterBar', () => {
 
   it('resets to no filters on request', () => {
     const { el, filterBar } = mount();
-    click(el.querySelector('button[data-quality=zamiennik]'));
+    click(el.querySelector('button[data-color=czarny]'));
     type(input(el, 'text'), 'lcd');
     filterBar.reset();
     expect(el.querySelector('[aria-pressed="true"]')).toBeNull();

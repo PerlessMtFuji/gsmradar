@@ -89,7 +89,9 @@ describe('main window', () => {
 
   it('clears the filters from the note under the results', async () => {
     await searchFor('lcd', [product()]);
-    $('#filters button[data-quality=oryginal]').click();
+    $('#filters button[data-color=czarny]').click();
+    $<HTMLInputElement>('#filters input[name=text]').value = 'xyz';
+    $('#filters input[name=text]').dispatchEvent(new Event('input', { bubbles: true }));
     expect(document.querySelectorAll('tr.result').length).toBe(0);
     $('#results button.clear-filters').click();
     expect(document.querySelectorAll('tr.result').length).toBe(1);
@@ -109,7 +111,7 @@ describe('main window', () => {
 
   it('starts every new search without filters', async () => {
     await searchFor('lcd', [product()]);
-    $('#filters button[data-quality=zamiennik]').click();
+    $('#filters button[data-color=czarny]').click();
     $<HTMLInputElement>('#filters input[name=text]').value = 'xyz';
     await searchFor('iphone', [product()]);
     expect(pressed()).toBe(0);
@@ -125,9 +127,122 @@ describe('main window', () => {
   });
 });
 
+describe('main window layout', () => {
+  const twoOffers = [product(), product({ title: 'LCD iPhone 13 biały', url: 'https://gsmok.pl/p/2', price: { amount: 99, currency: 'PLN', vatMode: 'netto', text: '99,00 zł' } })];
+  const head = () => document.querySelector<HTMLElement>('.sec-head');
+  const heads = () => [...document.querySelectorAll<HTMLElement>('.sec-head')];
+
+  beforeEach(start);
+
+  it("shows the stores in the side column and opens a store's window on click", async () => {
+    expect($('#stores').textContent).toContain('GSMOK');
+    $('#stores button.store[data-store-id="gsmok"]').click();
+    expect(api.openStore).toHaveBeenCalledWith('gsmok');
+
+    await searchFor('lcd', [product()]);
+    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'login' }, products: [] });
+    $('#stores .notice button.store').click();
+    expect(api.openStore).toHaveBeenCalledTimes(2);
+    expect(document.getElementById('status-bar')).toBeNull();
+  });
+
+  it('collapses and reopens a section on its header, and forgets the choice on a new search', async () => {
+    await searchFor('lcd', twoOffers);
+    const quality = head()!.parentElement!.dataset['quality'];
+    expect(document.querySelectorAll('tr.result').length).toBe(2);
+
+    head()!.focus();
+    head()!.click();
+    expect(document.querySelectorAll('tr.result').length).toBe(0);
+    expect(head()!.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(document.querySelector(`.sec[data-quality="${quality}"] .sec-head`));
+
+    head()!.click();
+    expect(document.querySelectorAll('tr.result').length).toBe(2);
+    expect(document.activeElement).toBe(document.querySelector(`.sec[data-quality="${quality}"] .sec-head`));
+
+    head()!.click();
+    expect(document.querySelectorAll('tr.result').length).toBe(0);
+    await searchFor('iphone', twoOffers);
+    expect(document.querySelectorAll('tr.result').length).toBe(2);
+    expect(heads().length).toBeGreaterThan(0);
+  });
+
+  it('shows the ruler once two comparable offers arrived', async () => {
+    expect($('#ruler').hidden).toBe(true);
+    await searchFor('lcd', [product()]);
+    expect($('#ruler').hidden).toBe(true);
+    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 2, guest: false }, products: twoOffers });
+    expect($('#ruler').hidden).toBe(false);
+    expect(document.querySelectorAll('#ruler .mark').length).toBe(2);
+  });
+
+  it('summarises the offer count and VAT mode', async () => {
+    expect($('#summary').textContent).toBe('');
+    await searchFor('lcd', [product()]);
+    expect($('#summary').textContent).toBe('1 oferta · ceny brutto');
+    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 2, guest: false }, products: twoOffers });
+    expect($('#summary').textContent).toBe('2 oferty · ceny brutto');
+  });
+
+  it('opens settings in place of the results and brings them back on Escape', async () => {
+    await searchFor('lcd', twoOffers);
+    const field = $<HTMLInputElement>('#query');
+    $('#settings-toggle').click();
+    expect($('#settings').hidden).toBe(false);
+    expect([$('#toolbar').hidden, $('#ruler').hidden, $('#results').hidden]).toEqual([true, true, true]);
+    expect($('#settings').firstElementChild?.className).toBe('close-settings');
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect($('#settings').hidden).toBe(true);
+    expect([$('#toolbar').hidden, $('#ruler').hidden, $('#results').hidden]).toEqual([false, false, false]);
+    expect(document.activeElement).toBe(field);
+
+    // Escape does nothing while the panel is closed; the other openers and closers work too.
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    document.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    $('#settings-link').click();
+    expect($('#settings').hidden).toBe(false);
+    $('#settings button.close-settings').click();
+    expect($('#settings').hidden).toBe(true);
+    $('#settings-link').click();
+    $('#settings-link').click();
+    expect($('#results').hidden).toBe(false);
+  });
+
+  it('keeps the settings panel as typed while a store update arrives', async () => {
+    await searchFor('lcd', [product()]);
+    $('#settings-toggle').click();
+    const timeout = $<HTMLInputElement>('#settings input[name=timeout]');
+    timeout.value = '33';
+    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 2, guest: false }, products: twoOffers });
+    expect($('#settings input[name=timeout]')).toBe(timeout);
+    expect(timeout.value).toBe('33');
+    expect($('#settings').hidden).toBe(false);
+    expect([$('#toolbar').hidden, $('#ruler').hidden, $('#results').hidden]).toEqual([true, true, true]);
+
+    $('#settings button.close-settings').click();
+    expect(document.querySelectorAll('#results tr.result').length).toBe(2);
+    expect($('#ruler').hidden).toBe(false);
+  });
+
+  it('says no store found anything once all answered with nothing', async () => {
+    await searchFor('lcd', []);
+    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'empty' }, products: [] });
+    expect($('#results .empty-note').textContent).toBe('Żadna hurtownia nie znalazła nic dla „lcd”.');
+  });
+
+  it('does not say it while a store is still searching', async () => {
+    await searchFor('lcd', []);
+    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'searching' }, products: [] });
+    expect(document.querySelector('.empty-note')).toBeNull();
+  });
+});
+
 describe('main window with a store added by the user', () => {
   const own: StoreInfo = { id: 'u-nowa-pl', name: 'Nowa', userAdded: true, currency: 'PLN', supported: false, overridesSupported: false };
-  const chips = () => [...document.querySelectorAll<HTMLElement>('#status-bar button.store')];
+  const chips = () => [...document.querySelectorAll<HTMLElement>('#stores ul.store-list button.store')];
   const rowStores = () => [...document.querySelectorAll<HTMLElement>('tr.result')].map((tr) => tr.dataset['storeId']);
 
   beforeEach(async () => {
@@ -159,7 +274,7 @@ describe('main window with a store added by the user', () => {
 
     changeStores([{ id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN', supported: false, overridesSupported: false }]);
     expect(chips().map((c) => c.dataset['storeId'])).toEqual(['gsmok']);
-    expect(chips()[0]?.dataset['status']).toBe('ok');
+    expect(chips()[0]?.dataset['state']).toBe('done');
     expect(rowStores()).toEqual(['gsmok']);
 
     // A late answer from the removed store does not bring it back.
@@ -173,7 +288,7 @@ describe('main window with a store added by the user', () => {
     const added: StoreInfo = { id: 'u-inna-pl', name: 'Inna', userAdded: true, currency: 'PLN', supported: false, overridesSupported: false };
     changeStores([{ id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN', supported: false, overridesSupported: false }, own, added]);
     expect(chips().map((c) => c.dataset['storeId'])).toEqual(['gsmok', 'u-nowa-pl', 'u-inna-pl']);
-    expect(chips().map((c) => c.dataset['status'])).toEqual(['ok', 'ok', 'idle']);
+    expect(chips().map((c) => c.dataset['state'])).toEqual(['done', 'done', 'idle']);
     expect(rowStores().sort()).toEqual(['gsmok', 'u-nowa-pl']);
   });
 });
@@ -242,7 +357,7 @@ describe('settings panel store management', () => {
 describe('main window and the selection of stores', () => {
   const own: StoreInfo = { id: 'u-nowa-pl', name: 'Nowa', userAdded: true, currency: 'PLN', supported: false, overridesSupported: false };
   const gsmok: StoreInfo = { id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN', supported: false, overridesSupported: false };
-  const chips = () => [...document.querySelectorAll<HTMLElement>('#status-bar button.store')].map((c) => c.dataset['storeId']);
+  const chips = () => [...document.querySelectorAll<HTMLElement>('#stores ul.store-list button.store')].map((c) => c.dataset['storeId']);
   const rowStores = () => [...document.querySelectorAll<HTMLElement>('tr.result')].map((tr) => tr.dataset['storeId']);
   const all = settings;
 
@@ -314,7 +429,7 @@ describe('main window and the selection of stores', () => {
     $<HTMLInputElement>('#settings input[name=store][value="gsmok"]').click();
     await flush();
     expect(chips()).toEqual(['gsmok', 'u-nowa-pl']);
-    expect(document.querySelector<HTMLElement>('#status-bar button.store[data-store-id="gsmok"]')?.dataset['status']).toBe('idle');
+    expect(document.querySelector<HTMLElement>('#stores ul.store-list button.store[data-store-id="gsmok"]')?.dataset['state']).toBe('idle');
   });
 
   it('asks to choose stores again once the last one is unticked', async () => {

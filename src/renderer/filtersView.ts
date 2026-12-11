@@ -1,12 +1,10 @@
 import { NO_FILTERS, type Arranged, type Filters } from '../shared/arrange';
-import { COLOR_FAMILIES, COLOR_LABELS, QUALITY_LABELS } from '../shared/classify';
-import type { ColorFamily, Quality } from '../shared/types';
+import { COLOR_FAMILIES, COLOR_LABELS } from '../shared/classify';
+import type { ColorFamily } from '../shared/types';
 
 // Labels are written through textContent only — never as markup.
 
-const QUALITIES = Object.keys(QUALITY_LABELS) as Quality[];
-
-function toggle(attr: 'quality' | 'color', value: string, label: string, count: number, pressed: boolean): HTMLButtonElement {
+function toggle(attr: 'color', value: string, label: string, count: number, pressed: boolean): HTMLButtonElement {
   const button = document.createElement('button');
   button.type = 'button';
   button.dataset[attr] = value;
@@ -48,15 +46,9 @@ function priceField(name: string, placeholder: string, value: number | null): HT
   return input;
 }
 
-/** The quality row and, when there is anything to show, the colour row. */
+/** The colour row, when there is anything to show. */
 function toggleRows(facets: Arranged['facets'], filters: Filters): HTMLElement[] {
-  const rows = [
-    row(
-      'Jakość:',
-      'toggles',
-      ...QUALITIES.map((q) => toggle('quality', q, QUALITY_LABELS[q], facets.quality[q], filters.quality.includes(q))),
-    ),
-  ];
+  const rows: HTMLElement[] = [];
   // A pressed colour stays visible at 0, otherwise it would filter with no visible cause.
   const colors = COLOR_FAMILIES.filter((c) => (facets.colors[c] ?? 0) > 0 || filters.colors.includes(c));
   if (colors.length > 0) {
@@ -101,7 +93,7 @@ export interface FilterBar {
   reset(): void;
 }
 
-const EMPTY_FACETS: Arranged['facets'] = { quality: { oryginal: 0, uzywany: 0, zamiennik: 0, nieznana: 0 }, colors: {} };
+const EMPTY_FACETS: Arranged['facets'] = { colors: {} };
 
 /**
  * Owns the filter bar: reports every change through `onChange`. The fields keep
@@ -135,11 +127,7 @@ export function createFilterBar(container: HTMLElement, onChange: (filters: Filt
       const active = document.activeElement instanceof HTMLButtonElement && container.contains(document.activeElement)
         ? document.activeElement
         : null;
-      const selector = active?.dataset['quality']
-        ? `button[data-quality="${active.dataset['quality']}"]`
-        : active?.dataset['color']
-          ? `button[data-color="${active.dataset['color']}"]`
-          : null;
+      const selector = active?.dataset['color'] ? `button[data-color="${active.dataset['color']}"]` : null;
       container.querySelectorAll('.filter-toggles').forEach((r) => r.remove());
       fields.before(...toggleRows(facets, filters));
       if (selector) container.querySelector<HTMLButtonElement>(selector)?.focus();
@@ -159,7 +147,7 @@ function readPrice(container: HTMLElement, name: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-function pressed<T extends string>(container: HTMLElement, attr: 'quality' | 'color'): T[] {
+function pressed<T extends string>(container: HTMLElement, attr: 'color'): T[] {
   return [...container.querySelectorAll<HTMLButtonElement>(`button[data-${attr}][aria-pressed="true"]`)].map(
     (b) => b.dataset[attr] as T,
   );
@@ -167,7 +155,6 @@ function pressed<T extends string>(container: HTMLElement, attr: 'quality' | 'co
 
 export function readFilters(container: HTMLElement): Filters {
   return {
-    quality: pressed<Quality>(container, 'quality'),
     colors: pressed<ColorFamily>(container, 'color'),
     priceMin: readPrice(container, 'priceMin'),
     priceMax: readPrice(container, 'priceMax'),

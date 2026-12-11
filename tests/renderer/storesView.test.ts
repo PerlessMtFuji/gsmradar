@@ -85,6 +85,14 @@ describe('renderStores', () => {
     const buttons = notices.map((n) => n.querySelector<HTMLElement>('button.store'));
     expect(buttons.map(text)).toEqual(['Zaloguj', 'Otwórz']);
     expect(buttons.map((b) => b?.dataset['storeId'])).toEqual(['ccs', 'new']);
+    expect(buttons.map((b) => b?.getAttribute('aria-label'))).toEqual(['Zaloguj: CCS', 'Otwórz: Nowa']);
+  });
+
+  it('reads the name, the own marker and the status apart in the accessible name', () => {
+    const el = document.createElement('div');
+    const statuses = new Map<string, StoreStatus>([['u-nowa-pl', { kind: 'ok', count: 12, guest: false }]]);
+    renderStores(el, [{ id: 'u-nowa-pl', name: 'GSMOK', userAdded: true }], statuses);
+    expect(text(el.querySelector('ul.store-list button.store'))).toBe('GSMOK własna ✓ 12');
   });
 
   it('marks an own store', () => {

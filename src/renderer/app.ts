@@ -1,12 +1,15 @@
 import type { Api, StoreInfo } from '../shared/api';
-import { arrangeResults, NO_FILTERS, type Filters } from '../shared/arrange';
+import { arrangeResults, NO_FILTERS, type Filters, type ResultSection } from '../shared/arrange';
+import { priceScale, scaleMarks } from '../shared/priceScale';
 import { enableStore, selectedStores } from '../shared/settings';
 import { effectiveShipping } from '../shared/shipping';
-import { DEFAULT_SETTINGS, type Lexicon, type Product, type Settings, type SortKey, type StoreStatus } from '../shared/types';
+import { DEFAULT_SETTINGS, type Lexicon, type Product, type Quality, type Settings, type SortKey, type StoreStatus } from '../shared/types';
 import { createFilterBar } from './filtersView';
 import { readSettings, renderSettings } from './settingsView';
 import { observeThumbs, resetThumbCache } from './thumbs';
-import { renderResults, renderStatusBar } from './view';
+import { renderRuler } from './rulerView';
+import { renderStores, storeState } from './storesView';
+import { offersText, renderResults, sectionOpen } from './view';
 
 declare global {
   interface Window {
@@ -25,10 +28,12 @@ const filtersBar = createFilterBar($('filters'), (next) => {
   filters = next;
   render();
 });
-const statusBar = $('status-bar');
 const results = $('results');
+const ruler = $('ruler');
+const toolbar = $('toolbar');
+const summary = $('summary');
+const storesColumn = $('stores');
 const settingsPanel = $('settings');
-const settingsToggle = $('settings-toggle');
 
 let stores: StoreInfo[] = [];
 let storeNames = new Map<string, string>();
@@ -42,11 +47,14 @@ let currentSearchId = 0;
 let currentQuery = '';
 const statuses = new Map<string, StoreStatus>();
 const productsByStore = new Map<string, Product[]>();
+/** The user's own open/closed choice per quality section; forgotten by every new search. */
+const toggled = new Map<Quality, boolean>();
+let sections: ResultSection[] = [];
 
 function render(): void {
-  // Only the stores the user selected exist for the window: the bar, the statuses and the rows.
+  // Only the stores the user selected exist for the window: the column, the statuses and the rows.
   const selected = selectedStores(stores, settings);
-  renderStatusBar(statusBar, selected, statuses);
+  renderStores(storesColumn, selected, statuses);
   const arranged = arrangeResults([...productsByStore.values()].flat(), {
     query: currentQuery,
     lexicon,
@@ -59,9 +67,34 @@ function render(): void {
   });
   filtersBar.update(arranged.facets, filters);
   const shippingByStore = new Map(stores.map((s) => [s.id, effectiveShipping(s.shipping, settings.shippingOverrides[s.id], s.currency)]));
-  renderResults(results, arranged, storeNames, settings.compareVat, ownStores, shippingByStore);
+  sections = arranged.sections;
+  renderRuler(ruler, priceScale(scaleMarks(sections)), storeNames, settings.compareVat);
+  renderResults(results, arranged, storeNames, settings.compareVat, ownStores, shippingByStore, toggled);
   observeThumbs(results);
+  summary.textContent =
+    currentQuery === '' ? '' : `${offersText(sections.reduce((sum, s) => sum + s.count, 0))} · ceny ${settings.compareVat}`;
   if (selected.length === 0) results.replaceChildren(noStoresNote());
+  else if (allAnswered(selected) && sections.length === 0 && arranged.hidden.notMatching === 0 && arranged.hidden.filtered === 0) {
+    results.replaceChildren(emptyNote());
+  }
+  // The results stay current under the open settings panel, which keeps the ruler out of sight.
+  if (!settingsPanel.hidden) ruler.hidden = true;
+}
+
+/** A search has run and every selected store has either answered or needs the user. */
+function allAnswered(selected: StoreInfo[]): boolean {
+  if (currentQuery === '') return false;
+  return selected.every((s) => {
+    const state = storeState(statuses.get(s.id));
+    return state === 'done' || state === 'action';
+  });
+}
+
+function emptyNote(): HTMLElement {
+  const note = document.createElement('p');
+  note.className = 'empty-note';
+  note.textContent = `Żadna hurtownia nie znalazła nic dla „${currentQuery}”.`;
+  return note;
 }
 
 /** Shown instead of results while no store is selected: nothing is searched until the user chooses. */
@@ -85,9 +118,27 @@ function pruneUnselected(): void {
   }
 }
 
+/** The settings panel takes the place of the toolbar, the ruler and the results. */
 function openSettings(): void {
+  toolbar.hidden = true;
+  ruler.hidden = true;
+  results.hidden = true;
   settingsPanel.hidden = false;
   renderSettings(settingsPanel, stores, settings);
+}
+
+function closeSettings(): void {
+  settingsPanel.hidden = true;
+  toolbar.hidden = false;
+  results.hidden = false;
+  // Draws the ruler again as the current results want it.
+  render();
+  queryInput.focus();
+}
+
+function toggleSettings(): void {
+  if (settingsPanel.hidden) openSettings();
+  else closeSettings();
 }
 
 async function search(): Promise<void> {
@@ -100,6 +151,7 @@ async function search(): Promise<void> {
   productsByStore.clear();
   currentQuery = query;
   filters = NO_FILTERS;
+  toggled.clear();
   filtersBar.reset();
   resetThumbCache();
   // Updates may arrive before the id resolves; 0 never matches a real search.
@@ -152,6 +204,15 @@ results.addEventListener('click', (event) => {
     openSettings();
     return;
   }
+  const head = target.closest<HTMLElement>('.sec-head');
+  const quality = head?.parentElement?.dataset['quality'] as Quality | undefined;
+  if (quality) {
+    toggled.set(quality, !sectionOpen(quality, sections, toggled));
+    render();
+    // The headers are drawn anew; keep the keyboard on the one just used.
+    results.querySelector<HTMLElement>(`.sec[data-quality="${quality}"] .sec-head`)?.focus();
+    return;
+  }
   if (target.closest('.show-hidden')) {
     onlyMatching.checked = false;
     render();
@@ -168,14 +229,15 @@ results.addEventListener('click', (event) => {
   if (storeId) void window.api.openStore(storeId, row?.dataset['url']);
 });
 
-statusBar.addEventListener('click', (event) => {
+storesColumn.addEventListener('click', (event) => {
   const storeId = (event.target as HTMLElement).closest<HTMLElement>('button.store')?.dataset['storeId'];
   if (storeId) void window.api.openStore(storeId);
 });
 
-settingsToggle.addEventListener('click', () => {
-  if (settingsPanel.hidden) openSettings();
-  else settingsPanel.hidden = true;
+$('settings-toggle').addEventListener('click', toggleSettings);
+$('settings-link').addEventListener('click', toggleSettings);
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !settingsPanel.hidden) closeSettings();
 });
 
 // Every change is saved at once; the VAT mode re-sorts the list that is already on screen.
@@ -194,7 +256,8 @@ settingsPanel.addEventListener('change', async (event) => {
 
 settingsPanel.addEventListener('click', (event) => {
   const target = event.target as HTMLElement;
-  if (target.closest('.edit-lexicon')) void window.api.openLexiconFile();
+  if (target.closest('.close-settings')) closeSettings();
+  else if (target.closest('.edit-lexicon')) void window.api.openLexiconFile();
   else if (target.closest('.add-store')) void window.api.addStore();
   else {
     const reteach = target.closest<HTMLElement>('button.reteach-store')?.dataset['storeId'];

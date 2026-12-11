@@ -9,28 +9,37 @@
   <body>
     <header>
       <form id="search-form">
+        <button type="button" id="settings-toggle" class="well" title="Ustawienia" aria-label="Ustawienia">⚙</button>
         <input id="query" type="text" placeholder="np. lcd iphone 13" autocomplete="off" spellcheck="false" autofocus />
         <button type="submit">Szukaj</button>
-        <button type="button" id="settings-toggle" title="Ustawienia" aria-label="Ustawienia">⚙</button>
+        <button type="button" id="settings-link">Hurtownie i ustawienia</button>
       </form>
-      <div class="options">
-        <label>
-          Sortuj:
-          <select id="sort">
-            <option value="price-asc">Cena rosnąco</option>
-            <option value="price-desc">Cena malejąco</option>
-            <option value="store">Hurtownia</option>
-            <option value="title">Nazwa</option>
-          </select>
-        </label>
-        <label><input type="checkbox" id="only-matching" checked /> tylko pasujące</label>
-        <label><input type="checkbox" id="available-first" checked /> dostępne najpierw</label>
-      </div>
-      <section id="filters" aria-label="Filtry"></section>
-      <section id="settings" hidden></section>
-      <nav id="status-bar" aria-label="Hurtownie"></nav>
     </header>
-    <main id="results"></main>
+    <div id="layout">
+      <div id="main-col">
+        <div id="toolbar">
+          <section id="filters" aria-label="Filtry"></section>
+          <div class="options">
+            <label>
+              Sortuj:
+              <select id="sort">
+                <option value="price-asc">Cena rosnąco</option>
+                <option value="price-desc">Cena malejąco</option>
+                <option value="store">Hurtownia</option>
+                <option value="title">Nazwa</option>
+              </select>
+            </label>
+            <label><input type="checkbox" id="only-matching" checked /> tylko pasujące</label>
+            <label><input type="checkbox" id="available-first" checked /> dostępne najpierw</label>
+          </div>
+          <p id="summary"></p>
+        </div>
+        <div id="ruler" hidden></div>
+        <main id="results"></main>
+        <section id="settings" aria-label="Ustawienia" hidden></section>
+      </div>
+      <aside id="stores" aria-label="Twoje hurtownie"></aside>
+    </div>
     <script type="module" src="./app.ts"></script>
   </body>
 </html>

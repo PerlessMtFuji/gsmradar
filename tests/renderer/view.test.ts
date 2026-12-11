@@ -40,7 +40,7 @@ const render = (groups: ResultGroup[], notMatching = 0, filtered = 0) => {
   renderResults(el, arranged(groups.length ? [section('nieznana', groups)] : [], notMatching, filtered), names, 'netto');
   return el;
 };
-const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+const text = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
 
 describe('renderResults', () => {
   it('shows a product title as text, never as markup', () => {
