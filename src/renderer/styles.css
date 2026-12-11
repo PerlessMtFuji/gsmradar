@@ -739,7 +739,7 @@ td.thumb:not(.thumb-missing):hover img {
   opacity: 1;
   background: var(--panel);
   border: 1px solid var(--edge);
-  box-shadow: 0 6px 18px rgba(11, 45, 66, 0.28);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
 }
 
 /* Keeps the row height while the picture is lifted out as a preview. */
