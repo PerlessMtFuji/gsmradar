@@ -34,6 +34,7 @@ const toolbar = $('toolbar');
 const summary = $('summary');
 const storesColumn = $('stores');
 const settingsPanel = $('settings');
+const settingsToggles = [$('settings-toggle'), $('settings-link')];
 
 let stores: StoreInfo[] = [];
 let storeNames = new Map<string, string>();
@@ -72,28 +73,31 @@ function render(): void {
   renderResults(results, arranged, storeNames, settings.compareVat, ownStores, shippingByStore, toggled);
   observeThumbs(results);
   summary.textContent =
-    currentQuery === '' ? '' : `${offersText(sections.reduce((sum, s) => sum + s.count, 0))} · ceny ${settings.compareVat}`;
+    currentQuery === '' || selected.length === 0 ? '' : `${offersText(sections.reduce((sum, s) => sum + s.count, 0))} · ceny ${settings.compareVat}`;
   if (selected.length === 0) results.replaceChildren(noStoresNote());
-  else if (allAnswered(selected) && sections.length === 0 && arranged.hidden.notMatching === 0 && arranged.hidden.filtered === 0) {
-    results.replaceChildren(emptyNote());
+  else if (sections.length === 0 && arranged.hidden.notMatching === 0 && arranged.hidden.filtered === 0) {
+    const note = emptyNote(selected);
+    if (note) results.replaceChildren(note);
   }
   // The results stay current under the open settings panel, which keeps the ruler out of sight.
   if (!settingsPanel.hidden) ruler.hidden = true;
 }
 
-/** A search has run and every selected store has either answered or needs the user. */
-function allAnswered(selected: StoreInfo[]): boolean {
-  if (currentQuery === '') return false;
-  return selected.every((s) => {
-    const state = storeState(statuses.get(s.id));
-    return state === 'done' || state === 'action';
-  });
-}
-
-function emptyNote(): HTMLElement {
+/**
+ * What to say under an empty result, or null. Only a store that answered (done) says "nothing";
+ * one that needs the user (login, error, timeout) has not answered, and while any store is
+ * still working nothing is claimed.
+ */
+function emptyNote(selected: StoreInfo[]): HTMLElement | null {
+  if (currentQuery === '') return null;
+  const states = selected.map((s) => storeState(statuses.get(s.id)));
+  if (states.some((state) => state === 'idle' || state === 'busy')) return null;
+  const answered = states.filter((state) => state === 'done').length;
+  if (answered === 0) return null;
   const note = document.createElement('p');
   note.className = 'empty-note';
-  note.textContent = `Żadna hurtownia nie znalazła nic dla „${currentQuery}”.`;
+  const who = answered === states.length ? 'Żadna hurtownia nie znalazła nic' : 'Hurtownie, które odpowiedziały, nie znalazły nic';
+  note.textContent = `${who} dla „${currentQuery}”.`;
   return note;
 }
 
@@ -124,11 +128,19 @@ function openSettings(): void {
   ruler.hidden = true;
   results.hidden = true;
   settingsPanel.hidden = false;
+  syncSettingsToggles();
   renderSettings(settingsPanel, stores, settings);
+  // The button that opened the panel may be the one now hidden ("Wybierz hurtownie").
+  settingsPanel.querySelector<HTMLElement>('.close-settings')?.focus();
+}
+
+function syncSettingsToggles(): void {
+  for (const toggle of settingsToggles) toggle.setAttribute('aria-expanded', String(!settingsPanel.hidden));
 }
 
 function closeSettings(): void {
   settingsPanel.hidden = true;
+  syncSettingsToggles();
   toolbar.hidden = false;
   results.hidden = false;
   // Draws the ruler again as the current results want it.
@@ -146,6 +158,8 @@ async function search(): Promise<void> {
   if (query === '') return;
   // With no store selected there is nothing to ask; the request to choose stores stays on screen.
   if (selectedStores(stores, settings).length === 0) return;
+  // The results are what a search is for; bring them back first.
+  if (!settingsPanel.hidden) closeSettings();
   lexicon = await window.api.getLexicon();
   statuses.clear();
   productsByStore.clear();
@@ -204,8 +218,7 @@ results.addEventListener('click', (event) => {
     openSettings();
     return;
   }
-  const head = target.closest<HTMLElement>('.sec-head');
-  const quality = head?.parentElement?.dataset['quality'] as Quality | undefined;
+  const quality = target.closest<HTMLElement>('.sec-head')?.closest<HTMLElement>('.sec')?.dataset['quality'] as Quality | undefined;
   if (quality) {
     toggled.set(quality, !sectionOpen(quality, sections, toggled));
     render();
@@ -234,8 +247,7 @@ storesColumn.addEventListener('click', (event) => {
   if (storeId) void window.api.openStore(storeId);
 });
 
-$('settings-toggle').addEventListener('click', toggleSettings);
-$('settings-link').addEventListener('click', toggleSettings);
+for (const toggle of settingsToggles) toggle.addEventListener('click', toggleSettings);
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !settingsPanel.hidden) closeSettings();
 });

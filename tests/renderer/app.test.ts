@@ -198,10 +198,11 @@ describe('main window layout', () => {
     expect([$('#toolbar').hidden, $('#ruler').hidden, $('#results').hidden]).toEqual([false, false, false]);
     expect(document.activeElement).toBe(field);
 
-    // Escape does nothing while the panel is closed; the other openers and closers work too.
-    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
-    document.dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(false);
+    // Escape changes nothing while the panel is closed; the other openers and closers work too.
+    field.value = 'typed';
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect($('#settings').hidden).toBe(true);
+    expect(field.value).toBe('typed');
     $('#settings-link').click();
     expect($('#settings').hidden).toBe(false);
     $('#settings button.close-settings').click();
@@ -227,6 +228,39 @@ describe('main window layout', () => {
     expect($('#ruler').hidden).toBe(false);
   });
 
+  it('moves focus to the way back when settings open, and keeps the toggles in step', () => {
+    const toggles = ['#settings-toggle', '#settings-link'].map((id) => $(id));
+    expect(toggles.map((t) => t.getAttribute('aria-controls'))).toEqual(['settings', 'settings']);
+    expect(toggles.map((t) => t.getAttribute('aria-expanded'))).toEqual(['false', 'false']);
+    $('#settings-link').click();
+    expect(document.activeElement).toBe($('#settings button.close-settings'));
+    expect(toggles.map((t) => t.getAttribute('aria-expanded'))).toEqual(['true', 'true']);
+    $('#settings-toggle').click();
+    expect(toggles.map((t) => t.getAttribute('aria-expanded'))).toEqual(['false', 'false']);
+  });
+
+  it('closes the settings when a search is submitted', async () => {
+    $('#settings-toggle').click();
+    await searchFor('lcd', [product()]);
+    expect($('#settings').hidden).toBe(true);
+    expect($('#results').hidden).toBe(false);
+    expect(document.querySelectorAll('tr.result').length).toBe(1);
+  });
+
+  it('keeps the ruler hidden after settings were opened and closed before any search', () => {
+    $('#settings-toggle').click();
+    $('#settings-toggle').click();
+    expect($('#ruler').hidden).toBe(true);
+  });
+
+  it('shows no summary while no store is selected', async () => {
+    const before = settings;
+    settings = { ...settings, enabledStores: [] };
+    await start();
+    settings = before;
+    expect($('#summary').textContent).toBe('');
+  });
+
   it('says no store found anything once all answered with nothing', async () => {
     await searchFor('lcd', []);
     push({ searchId: 1, storeId: 'gsmok', status: { kind: 'empty' }, products: [] });
@@ -237,6 +271,55 @@ describe('main window layout', () => {
     await searchFor('lcd', []);
     push({ searchId: 1, storeId: 'gsmok', status: { kind: 'searching' }, products: [] });
     expect(document.querySelector('.empty-note')).toBeNull();
+  });
+
+  it('does not say nothing was found when "tylko pasujące" hides everything', async () => {
+    await searchFor('lcd', [product({ title: 'Etui na telefon' })]);
+    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: false }, products: [product({ title: 'Etui na telefon' })] });
+    expect(document.querySelector('.hidden-note')).not.toBeNull();
+    expect(document.querySelector('.empty-note')).toBeNull();
+  });
+});
+
+describe('the note under an empty result with two stores', () => {
+  const two: StoreInfo[] = [
+    { id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN', supported: false, overridesSupported: false },
+    { id: 'ccs', name: 'CCS', userAdded: false, currency: 'PLN', supported: false, overridesSupported: false },
+  ];
+  const answer = (storeId: string, status: StoreUpdate['status']) => push({ searchId: 1, storeId, status, products: [] });
+
+  beforeEach(async () => {
+    const before = settings;
+    initialStores = two;
+    settings = { ...settings, enabledStores: ['gsmok', 'ccs'] };
+    await start();
+    initialStores = [two[0]!];
+    settings = before;
+    await searchFor('lcd', []);
+  });
+
+  it('speaks for the stores that answered when another one failed', () => {
+    answer('gsmok', { kind: 'empty' });
+    answer('ccs', { kind: 'timeout' });
+    expect($('#results .empty-note').textContent).toBe('Hurtownie, które odpowiedziały, nie znalazły nic dla „lcd”.');
+  });
+
+  it('says nothing when no store answered', () => {
+    answer('gsmok', { kind: 'login' });
+    answer('ccs', { kind: 'timeout' });
+    expect(document.querySelector('.empty-note')).toBeNull();
+  });
+
+  it('says nothing while one store is still searching', () => {
+    answer('gsmok', { kind: 'empty' });
+    answer('ccs', { kind: 'searching' });
+    expect(document.querySelector('.empty-note')).toBeNull();
+  });
+
+  it('says all of them found nothing only when every store answered', () => {
+    answer('gsmok', { kind: 'empty' });
+    answer('ccs', { kind: 'empty' });
+    expect($('#results .empty-note').textContent).toBe('Żadna hurtownia nie znalazła nic dla „lcd”.');
   });
 });
 

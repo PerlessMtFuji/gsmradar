@@ -4,10 +4,10 @@ import type { ColorFamily } from '../shared/types';
 
 // Labels are written through textContent only — never as markup.
 
-function toggle(attr: 'color', value: string, label: string, count: number, pressed: boolean): HTMLButtonElement {
+function toggle(value: string, label: string, count: number, pressed: boolean): HTMLButtonElement {
   const button = document.createElement('button');
   button.type = 'button';
-  button.dataset[attr] = value;
+  button.dataset['color'] = value;
   button.setAttribute('aria-pressed', String(pressed));
   const counter = document.createElement('span');
   counter.className = 'count';
@@ -56,7 +56,7 @@ function toggleRows(facets: Arranged['facets'], filters: Filters): HTMLElement[]
       row(
         'Kolor:',
         'toggles',
-        ...colors.map((c) => toggle('color', c, COLOR_LABELS[c], facets.colors[c] ?? 0, filters.colors.includes(c))),
+        ...colors.map((c) => toggle(c, COLOR_LABELS[c], facets.colors[c] ?? 0, filters.colors.includes(c))),
       ),
     );
   }
@@ -147,15 +147,15 @@ function readPrice(container: HTMLElement, name: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-function pressed<T extends string>(container: HTMLElement, attr: 'color'): T[] {
-  return [...container.querySelectorAll<HTMLButtonElement>(`button[data-${attr}][aria-pressed="true"]`)].map(
-    (b) => b.dataset[attr] as T,
+function pressedColors(container: HTMLElement): ColorFamily[] {
+  return [...container.querySelectorAll<HTMLButtonElement>(`button[data-color][aria-pressed="true"]`)].map(
+    (b) => b.dataset['color'] as ColorFamily,
   );
 }
 
 export function readFilters(container: HTMLElement): Filters {
   return {
-    colors: pressed<ColorFamily>(container, 'color'),
+    colors: pressedColors(container),
     priceMin: readPrice(container, 'priceMin'),
     priceMax: readPrice(container, 'priceMax'),
     text: container.querySelector<HTMLInputElement>('input[name=text]')?.value.trim() ?? '',
