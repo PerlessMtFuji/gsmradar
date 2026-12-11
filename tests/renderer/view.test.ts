@@ -148,8 +148,8 @@ describe('renderResults', () => {
     const img = el.querySelector<HTMLImageElement>('td.thumb img');
     expect(img?.dataset['thumb']).toBe('thumb://t/abc');
     expect(img?.hasAttribute('src')).toBe(false);
-    expect(img?.getAttribute('width')).toBe('56');
-    expect(img?.getAttribute('height')).toBe('56');
+    expect(img?.getAttribute('width')).toBe('48');
+    expect(img?.getAttribute('height')).toBe('48');
     expect(img?.getAttribute('alt')).toBe('');
   });
 

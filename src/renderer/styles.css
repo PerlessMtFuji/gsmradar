@@ -233,7 +233,11 @@ header {
   display: contents;
 }
 
-.filter-row,
+/* The filter rows dissolve into the toolbar, so every control wraps on its own and a line is used to its end. */
+.filter-row {
+  display: contents;
+}
+
 .filter-prices,
 .options {
   display: flex;
@@ -242,8 +246,8 @@ header {
   gap: 8px;
 }
 
-.filter-toggles {
-  margin-right: 8px;
+.filter-prices {
+  margin-left: 8px;
 }
 
 .filter-prices {
@@ -617,6 +621,8 @@ input[type='radio'] {
 }
 
 table.sheet {
+  /* Holds the visually hidden header row: positioned against the page instead, it would stretch the document. */
+  position: relative;
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
@@ -877,7 +883,7 @@ td.thumb:not(.thumb-missing):hover::after {
 
 button.show-hidden,
 #results button.clear-filters,
-.notice button.store {
+.notices .notice button.store {
   padding: 0;
   border: 0;
   border-radius: 3px;
@@ -937,7 +943,8 @@ button.show-hidden,
   font-size: 14px;
 }
 
-.notice {
+/* Scoped to the slip: the wizard has a .notice of its own. */
+.notices .notice {
   display: flex;
   align-items: baseline;
   gap: 12px;
@@ -945,18 +952,18 @@ button.show-hidden,
   border-bottom: 1px solid var(--line);
 }
 
-.notice:last-child {
+.notices .notice:last-child {
   border-bottom: 0;
 }
 
-.notice strong {
+.notices .notice strong {
   flex: 1;
   min-width: 0;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
-.notice button.store {
+.notices .notice button.store {
   flex: none;
 }
 
@@ -1164,6 +1171,49 @@ button.store[data-state='action'] .store-status {
   margin: 8px 6px 4px;
 }
 
+/* ---- The default window (1200 wide) and others just past the single-column limit: the fixed columns give way to the title ---- */
+
+@media (min-width: 1100px) and (max-width: 1349px) {
+  #layout {
+    grid-template-columns: minmax(0, 1fr) 290px;
+  }
+
+  #stores {
+    padding-right: 16px;
+  }
+
+  /* Lets the price fields, the search field and "Wyczyść filtry" share the colour row. */
+  #toolbar input[name='priceMin'],
+  #toolbar input[name='priceMax'] {
+    width: 60px;
+  }
+
+  #toolbar input[name='text'] {
+    width: 150px;
+    padding-inline: 8px;
+  }
+
+  td.thumb {
+    width: 58px;
+  }
+
+  table.sheet td:first-child {
+    padding-left: 10px;
+  }
+
+  td.store {
+    width: 130px;
+  }
+
+  td.availability {
+    width: 104px;
+  }
+
+  td.price {
+    width: 186px;
+  }
+}
+
 /* ---- Narrow window: one column, the stores between the toolbar and the list ---- */
 
 @media (max-width: 1099px) {
@@ -1197,7 +1247,8 @@ button.store[data-state='action'] .store-status {
     gap: 4px 10px;
   }
 
-  #toolbar:not([hidden]) ~ #stores {
+  /* Only under a visible toolbar; without one the band is the first thing in the column. */
+  #layout:has(#toolbar:not([hidden])) #stores {
     margin-top: 10px;
   }
 
@@ -1222,13 +1273,13 @@ button.store[data-state='action'] .store-status {
     font-size: 13px;
   }
 
-  .notice {
+  .notices .notice {
     gap: 8px;
     padding: 3px 0;
     border: 0;
   }
 
-  .notice strong {
+  .notices .notice strong {
     flex: none;
   }
 
@@ -1236,10 +1287,11 @@ button.store[data-state='action'] .store-status {
     flex: 1 0 100%;
   }
 
+  /* Every selected store, side by side in a wrapping row. */
   .store-list {
     display: flex;
     flex-wrap: wrap;
-    gap: 0 22px;
+    gap: 0 16px;
   }
 
   .store-list li {
@@ -1247,19 +1299,18 @@ button.store[data-state='action'] .store-status {
     max-width: 100%;
   }
 
-  /* Only the stores still working or failing; the title counts the rest and the slip above lists those it speaks for. */
-  .store-list li.noticed,
-  .store-list li:has(button[data-state='done']),
-  .store-list li:has(button[data-state='idle']),
-  .store-list:not(:has(li:not(.noticed) > button:is([data-state='action'], [data-state='busy']))) {
-    display: none;
-  }
-
   .store-list button.store {
     width: auto;
     max-width: 100%;
-    gap: 7px;
-    padding: 2px 4px;
+    gap: 6px;
+    padding: 1px 4px;
+    font-size: 13px;
+  }
+
+  .store-list .sq {
+    width: 12px;
+    height: 12px;
+    line-height: 12px;
   }
 
   .store-status {

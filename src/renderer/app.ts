@@ -52,7 +52,33 @@ const productsByStore = new Map<string, Product[]>();
 const toggled = new Map<Quality, boolean>();
 let sections: ResultSection[] = [];
 
+/**
+ * The stores column and the results are drawn anew on every render. When the keyboard is on an offer,
+ * a store or a notice action, this remembers which one and returns how to find its new element; null
+ * when focus is anywhere else.
+ */
+function focusedTarget(): (() => HTMLElement | undefined) | null {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement)) return null;
+  if (active.matches('button.offer') && results.contains(active)) {
+    const row = active.closest<HTMLElement>('tr.result');
+    const url = row?.dataset['url'];
+    const storeId = row?.dataset['storeId'];
+    return () =>
+      [...results.querySelectorAll<HTMLElement>('tr.result')]
+        .find((tr) => tr.dataset['url'] === url && tr.dataset['storeId'] === storeId)
+        ?.querySelector<HTMLElement>('button.offer') ?? undefined;
+  }
+  if (active.matches('button.store') && storesColumn.contains(active)) {
+    const storeId = active.dataset['storeId'];
+    const within = active.closest('.notices') ? '.notices' : '.store-list';
+    return () => [...storesColumn.querySelectorAll<HTMLElement>(`${within} button.store`)].find((b) => b.dataset['storeId'] === storeId);
+  }
+  return null;
+}
+
 function render(): void {
+  const refocus = focusedTarget();
   // Only the stores the user selected exist for the window: the column, the statuses and the rows.
   const selected = selectedStores(stores, settings);
   renderStores(storesColumn, selected, statuses);
@@ -85,16 +111,21 @@ function render(): void {
   }
   // The results stay current under the open settings panel, which keeps the ruler out of sight.
   if (!settingsPanel.hidden) ruler.hidden = true;
+  // A store update must not take the keyboard away, nor scroll the list to follow it.
+  refocus?.()?.focus({ preventScroll: true });
 }
 
 /**
  * What to say under an empty result, or null. Only a store that answered (done) says "nothing";
- * one that needs the user (login, error, timeout) has not answered, and while any store is
- * still working nothing is claimed.
+ * one that needs the user (login, error, timeout) has not answered, and neither has one whose
+ * empty result is unsure (its page may have changed). While any store is still working nothing is claimed.
  */
 function emptyNote(selected: StoreInfo[]): HTMLElement | null {
   if (currentQuery === '') return null;
-  const states = selected.map((s) => storeState(statuses.get(s.id)));
+  const states = selected.map((s) => {
+    const status = statuses.get(s.id);
+    return status?.kind === 'empty' && status.unsure ? 'action' : storeState(status);
+  });
   if (states.some((state) => state === 'idle' || state === 'busy')) return null;
   const answered = states.filter((state) => state === 'done').length;
   if (answered === 0) return null;

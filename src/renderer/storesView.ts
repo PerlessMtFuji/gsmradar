@@ -39,10 +39,8 @@ export function renderStores(
   stores: { id: string; name: string; userAdded?: boolean; supported?: boolean }[],
   statuses: Map<string, StoreStatus>,
 ): void {
-  const answered = stores.filter((s) => {
-    const state = storeState(statuses.get(s.id));
-    return state === 'done' || state === 'action';
-  }).length;
+  // Only a store that searched and came back (ok, empty) has answered; one that needs the user has not.
+  const answered = stores.filter((s) => storeState(statuses.get(s.id)) === 'done').length;
   const title = el('h2', 'stores-title', 'Twoje hurtownie' + (statuses.size > 0 ? ` · ${answered} z ${stores.length} odpowiedziało` : ''));
 
   // One slip for everything that needs the user: a row per store, however many there are.
@@ -75,8 +73,7 @@ export function renderStores(
     button.append(square, el('span', 'store-name', store.name));
     if (store.userAdded) button.append(' ', ownStoreMarker());
     if (status) button.append(' ', el('span', 'store-status', statusLabel(status, { supported: store.supported === true })));
-    // A store the slip above already speaks for; the narrow layout does not list it twice.
-    const item = el('li', storeNotice(status) === null ? undefined : 'noticed');
+    const item = el('li');
     item.append(button);
     list.append(item);
   }

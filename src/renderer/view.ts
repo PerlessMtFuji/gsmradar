@@ -99,8 +99,8 @@ function renderTable(
       if (row.imageUrl) {
         const img = el('img');
         img.dataset['thumb'] = row.imageUrl;
-        img.width = 56;
-        img.height = 56;
+        img.width = 48;
+        img.height = 48;
         img.alt = '';
         thumb.append(img);
       } else {

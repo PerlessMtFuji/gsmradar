@@ -49,7 +49,7 @@ describe('renderStores', () => {
       ['new', { kind: 'searching' }],
     ]);
     renderStores(el, stores, statuses);
-    expect(text(el.querySelector('h2.stores-title'))).toBe('Twoje hurtownie · 2 z 3 odpowiedziało');
+    expect(text(el.querySelector('h2.stores-title'))).toBe('Twoje hurtownie · 1 z 3 odpowiedziało');
     const buttons = [...el.querySelectorAll<HTMLElement>('ul.store-list button.store')];
     expect(buttons.map((b) => b.dataset['state'])).toEqual(['done', 'action', 'busy']);
     expect(buttons.map((b) => text(b.querySelector('.store-status')))).toEqual(['✓ 12', 'zaloguj', 'szuka…']);
@@ -89,8 +89,6 @@ describe('renderStores', () => {
     expect(buttons.map(text)).toEqual(['Zaloguj', 'Otwórz']);
     expect(buttons.map((b) => b?.dataset['storeId'])).toEqual(['ccs', 'new']);
     expect(buttons.map((b) => b?.getAttribute('aria-label'))).toEqual(['Zaloguj: CCS', 'Otwórz: Nowa']);
-    // The list marks the stores the slip speaks for.
-    expect([...el.querySelectorAll('ul.store-list li')].map((li) => li.classList.contains('noticed'))).toEqual([false, true, true]);
   });
 
   it('reads the name, the own marker and the status apart in the accessible name', () => {

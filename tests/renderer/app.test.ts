@@ -175,7 +175,6 @@ describe('main window layout', () => {
     expect(document.querySelectorAll('tr.result').length).toBe(0);
     await searchFor('iphone', twoOffers);
     expect(document.querySelectorAll('tr.result').length).toBe(2);
-    expect(heads().length).toBeGreaterThan(0);
   });
 
   it('shows the ruler once two comparable offers arrived', async () => {
@@ -297,11 +296,46 @@ describe('main window layout', () => {
   });
 
   it('shows no summary while no store is selected', async () => {
-    const before = settings;
-    settings = { ...settings, enabledStores: [] };
-    await start();
-    settings = before;
+    await searchFor('lcd', [product()]);
+    expect($('#summary').textContent).not.toBe('');
+    // The query stays, but the last store is unticked.
+    $('#settings-link').click();
+    $<HTMLInputElement>('#settings input[name=store][value="gsmok"]').click();
+    await flush();
+    expect($('#results .no-stores')).not.toBeNull();
     expect($('#summary').textContent).toBe('');
+  });
+
+  it('keeps the keyboard on the same offer when a store update redraws the list', async () => {
+    const second = product({ title: 'LCD iPhone 13 biały', url: 'https://gsmok.pl/p/2' });
+    await searchFor('lcd', [product(), second]);
+    const offerOf = (url: string) =>
+      [...document.querySelectorAll<HTMLElement>('tr.result')].find((tr) => tr.dataset['url'] === url)!.querySelector<HTMLElement>('button.offer')!;
+    const before = offerOf('https://gsmok.pl/p/2');
+    before.focus();
+    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 3, guest: false }, products: [product({ title: 'LCD iPhone 13 zielony', url: 'https://gsmok.pl/p/3' }), product(), second] });
+    expect(document.activeElement).toBe(offerOf('https://gsmok.pl/p/2'));
+    expect(document.activeElement).not.toBe(before);
+  });
+
+  it('keeps the keyboard on a store button and on a notice action across a redraw', async () => {
+    await searchFor('lcd', [product()]);
+    const inList = () => $<HTMLElement>('#stores .store-list button.store[data-store-id="gsmok"]');
+    inList().focus();
+    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: true }, products: [product()] });
+    expect(document.activeElement).toBe(inList());
+
+    const inSlip = () => $<HTMLElement>('#stores .notices button.store[data-store-id="gsmok"]');
+    inSlip().focus();
+    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: true }, products: [product()] });
+    expect(document.activeElement).toBe(inSlip());
+  });
+
+  it('leaves focus alone when it is not on something redrawn', async () => {
+    await searchFor('lcd', [product()]);
+    $('#query').focus();
+    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: false }, products: [product()] });
+    expect(document.activeElement).toBe($('#query'));
   });
 
   it('says no store found anything once all answered with nothing', async () => {
@@ -356,6 +390,18 @@ describe('the note under an empty result with two stores', () => {
   it('says nothing while one store is still searching', () => {
     answer('gsmok', { kind: 'empty' });
     answer('ccs', { kind: 'searching' });
+    expect(document.querySelector('.empty-note')).toBeNull();
+  });
+
+  it('does not take an unsure empty result for an answer', () => {
+    answer('gsmok', { kind: 'empty' });
+    answer('ccs', { kind: 'empty', unsure: true });
+    expect($('#results .empty-note').textContent).toBe('Hurtownie, które odpowiedziały, nie znalazły nic dla „lcd”.');
+  });
+
+  it('says nothing when every empty result is unsure', () => {
+    answer('gsmok', { kind: 'empty', unsure: true });
+    answer('ccs', { kind: 'empty', unsure: true });
     expect(document.querySelector('.empty-note')).toBeNull();
   });
 

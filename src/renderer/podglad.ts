@@ -8,6 +8,7 @@
 //   podglad.html?szukaj&kolor        a colour toggle pressed
 //   podglad.html?szukaj&fokus=<css>  keyboard focus put on the first match
 //   podglad.html?szukaj&logowanie    six stores ask for a login
+//   podglad.html?szukaj&dlugie       about 80 more offers, for scrolling
 //   podglad.html?puste        no store selected
 //
 // Without ?szukaj a search typed by hand answers over about two seconds, as the stores would.
@@ -67,14 +68,14 @@ interface Offer {
   image?: true;
 }
 
-const offers = (storeId: string, list: Offer[]): Product[] =>
+const offers = (storeId: string, list: Offer[], firstNo = 0): Product[] =>
   list.map((o, i) => ({
     storeId,
     title: o.title,
     price: { amount: o.amount, currency: o.currency ?? 'PLN', vatMode: o.vat ?? 'brutto', text: o.text ?? (o.amount === null ? '' : `${o.amount}`) },
     availabilityText: o.availability ?? '',
     inStock: o.inStock === undefined ? true : o.inStock,
-    url: `https://example.invalid/${storeId}/${i}`,
+    url: `https://example.invalid/${storeId}/${firstNo + i}`,
     ...(o.image ? { imageUrl: new URL('./podglad-czesc.svg', location.href).href } : {}),
   }));
 
@@ -148,6 +149,15 @@ const ANSWERS: { storeId: string; after: number; status: StoreStatus; products: 
   { storeId: 'aparts', after: 1900, status: { kind: 'login' }, products: [] },
   // lcdpartner never answers: it stays "szuka…".
 ];
+
+// ?dlugie: a long list, 40 more originals and 40 more replacements from the first store.
+if (params.has('dlugie')) {
+  const more = Array.from({ length: 40 }, (_, i) => [
+    { title: `Wyświetlacz iPhone 13 oryginał czarny, partia ${i + 1}`, amount: 545 + i * 3, availability: `${i + 1} szt.` },
+    { title: `Wyświetlacz iPhone 13 Incell czarny, partia ${i + 1}`, amount: 121 + i * 2, availability: `${i + 1} szt.` },
+  ]).flat();
+  ANSWERS[0]!.products.push(...offers('magboss', more, 100));
+}
 
 // ?logowanie: only three stores answer; the other six want the user to log in.
 const LOGGED_IN = ['magboss', 'marcell', 'lcdpartner'];
