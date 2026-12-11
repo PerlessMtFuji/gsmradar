@@ -65,7 +65,8 @@ const stockRank = (inStock: boolean | null): number => (inStock === true ? 0 : i
 /**
  * Groups products so that only comparable prices are sorted against each other:
  * PLN with known VAT (converted to one mode), each foreign currency, PLN with
- * unknown VAT, and products whose price could not be read.
+ * unknown VAT, and products whose price could not be read. The groups are then
+ * split into sections by quality (oryginal, zamiennik, uzywany, nieznana).
  */
 export function arrangeResults(products: Product[], o: ArrangeOptions): Arranged {
   const matches = createMatcher(o.query, withPartWords(o.lexicon));
@@ -169,7 +170,7 @@ export function arrangeResults(products: Product[], o: ArrangeOptions): Arranged
     const comparable = groups
       .find((g) => g.key === 'pln')
       ?.rows.filter((r) => r.inStock !== false)
-      .map((r) => r.displayAmount ?? Infinity);
+      .flatMap((r) => (r.displayAmount === null ? [] : [r.displayAmount]));
     const from = comparable && comparable.length > 0 ? Math.min(...comparable) : null;
     sections.push({ quality, count: groups.reduce((n, g) => n + g.rows.length, 0), from, groups });
   }
