@@ -140,7 +140,8 @@ export function renderSettings(container: HTMLElement, stores: StoreInfo[], sett
   const otherSet = fieldset('Pozostałe');
   const timeout = input('number', { name: 'timeout', min: '5', max: '60', value: String(Math.round(settings.timeoutMs / 1000)) });
   const lexicon = button('edit-lexicon', 'Edytuj synonimy');
-  otherSet.append(labelled(timeout, 'Limit czasu na hurtownię (s):', true), lexicon);
+  const inBrowser = input('checkbox', { name: 'openOffersInBrowser', checked: settings.openOffersInBrowser });
+  otherSet.append(labelled(inBrowser, 'Otwieraj oferty w mojej przeglądarce'), labelled(timeout, 'Limit czasu na hurtownię (s):', true), lexicon);
 
   // Shipping is asked only for the selected stores; entries typed for the others stay saved.
   container.replaceChildren(button('close-settings', 'Wróć do wyników'), storeSet, ...(selected.length > 0 ? [shippingFieldset(selected, settings)] : []), vatSet, otherSet);
@@ -156,5 +157,6 @@ export function readSettings(container: HTMLElement, base: Settings): Settings {
     timeoutMs: Number.isFinite(seconds) ? seconds * 1000 : undefined,
     compareVat: container.querySelector<HTMLInputElement>('input[name=compareVat]:checked')?.value,
     shippingOverrides: readShipping(container, base.shippingOverrides),
+    openOffersInBrowser: container.querySelector<HTMLInputElement>('input[name=openOffersInBrowser]')?.checked,
   });
 }

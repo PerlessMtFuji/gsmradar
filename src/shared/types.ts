@@ -50,6 +50,8 @@ export interface Settings {
   availableFirst: boolean;
   /** Shipping typed in by the user, by store id. */
   shippingOverrides: Record<string, ShippingOverride>;
+  /** A clicked offer opens in the user's default browser (where they are logged in to buy) instead of the store's window. */
+  openOffersInBrowser: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -59,6 +61,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sort: 'price-asc',
   availableFirst: true,
   shippingOverrides: {},
+  openOffersInBrowser: true,
 };
 
 export interface StoreUpdate {

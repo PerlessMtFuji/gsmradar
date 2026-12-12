@@ -43,3 +43,12 @@ export function isStoreUrl(homeUrl: string, url: string): boolean {
     return false;
   }
 }
+
+/**
+ * Where a clicked offer opens: the user's browser, the store's own window, or nowhere.
+ * Offer addresses come from shop pages, so only a web page of the store itself is ever opened.
+ */
+export function offerDestination(homeUrl: string, url: string, inBrowser: boolean): 'browser' | 'window' | null {
+  if (!isStoreUrl(homeUrl, url)) return null;
+  return inBrowser ? 'browser' : 'window';
+}

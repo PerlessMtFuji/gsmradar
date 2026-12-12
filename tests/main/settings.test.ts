@@ -71,6 +71,7 @@ describe('sanitizeSettings', () => {
       sort: 'price-asc',
       availableFirst: true,
       shippingOverrides: {},
+      openOffersInBrowser: true,
     });
   });
   it('selects no store on its own, and ignores the old list of switched-off stores', () => {
@@ -151,5 +152,13 @@ describe('store selection', () => {
   it('drops a store from the selection', () => {
     expect(dropStore(picked, 'c').enabledStores).toEqual(['zzz', 'a']);
     expect(dropStore(picked, 'b')).toBe(picked);
+  });
+});
+
+describe('sanitizeSettings: where offers open', () => {
+  it("opens offers in the user's browser unless they switched it off", () => {
+    expect(sanitizeSettings({}).openOffersInBrowser).toBe(true);
+    expect(sanitizeSettings({ openOffersInBrowser: false }).openOffersInBrowser).toBe(false);
+    expect(sanitizeSettings({ openOffersInBrowser: 'yes' }).openOffersInBrowser).toBe(true);
   });
 });

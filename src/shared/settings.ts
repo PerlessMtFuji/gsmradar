@@ -33,6 +33,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     sort: SORT_KEYS.includes(r['sort'] as SortKey) ? (r['sort'] as SortKey) : DEFAULT_SETTINGS.sort,
     availableFirst: typeof r['availableFirst'] === 'boolean' ? r['availableFirst'] : DEFAULT_SETTINGS.availableFirst,
     shippingOverrides: sanitizeOverrides(r['shippingOverrides']),
+    openOffersInBrowser: typeof r['openOffersInBrowser'] === 'boolean' ? r['openOffersInBrowser'] : DEFAULT_SETTINGS.openOffersInBrowser,
   };
 }
 

@@ -285,3 +285,22 @@ describe('shipping fields', () => {
     expect(readSettings(shipPanel(), { ...settings, shippingOverrides: { gone: old } }).shippingOverrides).toEqual({ gone: old });
   });
 });
+
+describe('where offers open', () => {
+  const box = (el: HTMLElement) => el.querySelector<HTMLInputElement>('input[type=checkbox][name=openOffersInBrowser]')!;
+
+  it('offers the choice, ticked by default, under its own label', () => {
+    const el = panel();
+    expect(box(el).checked).toBe(true);
+    expect(box(el).closest('label')?.textContent?.trim()).toBe('Otwieraj oferty w mojej przeglądarce');
+  });
+
+  it('shows and reads back a switched-off choice', () => {
+    const el = document.createElement('section');
+    renderSettings(el, stores, { ...settings, openOffersInBrowser: false });
+    expect(box(el).checked).toBe(false);
+    expect(readSettings(el, settings).openOffersInBrowser).toBe(false);
+    box(el).checked = true;
+    expect(readSettings(el, settings).openOffersInBrowser).toBe(true);
+  });
+});

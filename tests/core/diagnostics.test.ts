@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diagnosticsPath, isStoreUrl, timeoutLogLine } from '../../src/core/diagnostics';
+import { diagnosticsPath, isStoreUrl, offerDestination, timeoutLogLine } from '../../src/core/diagnostics';
 
 describe('diagnosticsPath', () => {
   it('names the file after the store and the local time', () => {
@@ -50,4 +50,19 @@ describe('timeoutLogLine', () => {
     const line = timeoutLogLine({ ...base, sent: 'a\nb', stage: 'start' }, at);
     expect(line.trimEnd().split('\n')).toHaveLength(1);
   });
+});
+
+describe('offerDestination', () => {
+  const home = 'https://magboss.pl/';
+  it("sends the store's own offer to the browser or to the store window, as the user chose", () => {
+    expect(offerDestination(home, 'https://magboss.pl/product/1', true)).toBe('browser');
+    expect(offerDestination(home, 'https://magboss.pl/product/1', false)).toBe('window');
+  });
+  it.each(['https://evil.example/x', 'javascript:alert(1)', 'file:///c:/x', 'ms-settings:privacy', 'not a url'])(
+    'opens nothing for %s, wherever offers open',
+    (url) => {
+      expect(offerDestination(home, url, true)).toBeNull();
+      expect(offerDestination(home, url, false)).toBeNull();
+    },
+  );
 });

@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { adapters } from '../adapters';
-import { isStoreUrl } from '../core/diagnostics';
+import { offerDestination } from '../core/diagnostics';
 import { createStoreRegistry, sanitizeSupported, type StoreRegistry } from '../core/recipeStore';
 import { readingInDoubt } from '../core/runner';
 import { createThumbRegistry, withThumbnails } from '../core/thumbnails';
@@ -139,7 +139,9 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: {
     if (!adapter) return;
     if (typeof url === 'string') {
       // Product links come from shop pages; only ever follow them to the shop itself.
-      if (isStoreUrl(adapter.homeUrl, url)) openStoreWindow(adapter, url);
+      const destination = offerDestination(adapter.homeUrl, url, settings.openOffersInBrowser);
+      if (destination === 'browser') void shell.openExternal(url);
+      else if (destination === 'window') openStoreWindow(adapter, url);
       return;
     }
     // A store the user added whose reading no longer fits its page goes straight to teaching it again.
