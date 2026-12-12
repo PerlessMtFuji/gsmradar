@@ -68,7 +68,7 @@ export interface StoreUpdate {
   products: Product[];
 }
 
-export type Quality = 'oryginal' | 'uzywany' | 'zamiennik' | 'nieznana';
+export type Quality = 'oryginal' | 'uzywany' | 'zamiennik';
 export type ColorFamily =
   | 'czarny' | 'bialy' | 'szary' | 'srebrny' | 'niebieski' | 'zielony'
   | 'fioletowy' | 'rozowy' | 'czerwony' | 'zloty' | 'brazowy' | 'zolty';

@@ -35,7 +35,6 @@ export const SECTION_TITLES: Record<Quality, string> = {
   oryginal: 'Oryginały',
   zamiennik: 'Zamienniki',
   uzywany: 'Używane',
-  nieznana: 'Jakość nierozpoznana z tytułu',
 };
 
 const pluralRules = new Intl.PluralRules('pl');
@@ -45,11 +44,11 @@ export function offersText(count: number): string {
   return `${count} ${form === 'one' ? 'oferta' : form === 'few' ? 'oferty' : 'ofert'}`;
 }
 
-/** Open unless collapsed by default (uzywany, nieznana — only while oryginal or zamiennik has offers) or by the user. */
+/** Open unless collapsed by default (uzywany — only while oryginal or zamiennik has offers) or by the user. */
 export function sectionOpen(quality: Quality, sections: ResultSection[], toggled: ReadonlyMap<Quality, boolean>): boolean {
   const chosen = toggled.get(quality);
   if (chosen !== undefined) return chosen;
-  if (quality !== 'uzywany' && quality !== 'nieznana') return true;
+  if (quality !== 'uzywany') return true;
   return !sections.some((s) => s.quality === 'oryginal' || s.quality === 'zamiennik');
 }
 

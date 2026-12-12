@@ -463,13 +463,6 @@ input[type='radio'] {
   border: 2px dashed var(--navy);
 }
 
-.sec[data-quality='nieznana'] .sec-name {
-  padding-left: 0;
-  font-size: 13px;
-  letter-spacing: 0.05em;
-  color: var(--muted);
-}
-
 .sec-count,
 .sec-from {
   font-size: 14px;

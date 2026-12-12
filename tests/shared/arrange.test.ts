@@ -217,7 +217,7 @@ describe('arrangeResults quality sections', () => {
     p(`${title} Oryginał`, amount, cur, 'netto', inStock);
   const sec = (r: Arranged, q: string) => r.sections.find((s) => s.quality === q);
 
-  it('orders sections oryginal, zamiennik, uzywany, nieznana and omits empty ones', () => {
+  it('orders sections oryginal, zamiennik, uzywany and omits empty ones; a plain title is a replacement', () => {
     const r = arrangeResults(
       [
         p('LCD iPhone 13 plain', 1, 'PLN', 'netto', true),
@@ -227,9 +227,10 @@ describe('arrangeResults quality sections', () => {
       ],
       loose,
     );
-    expect(r.sections.map((s) => s.quality)).toEqual(['oryginal', 'zamiennik', 'uzywany', 'nieznana']);
+    expect(r.sections.map((s) => s.quality)).toEqual(['oryginal', 'zamiennik', 'uzywany']);
+    expect(sec(r, 'zamiennik')?.count).toBe(2);
     const r2 = arrangeResults([p('LCD iPhone 13 plain', 1, 'PLN', 'netto', true), oryg('LCD iPhone 13', 4)], loose);
-    expect(r2.sections.map((s) => s.quality)).toEqual(['oryginal', 'nieznana']);
+    expect(r2.sections.map((s) => s.quality)).toEqual(['oryginal', 'zamiennik']);
   });
   it('puts a EUR original inside the Oryginały section, after its PLN rows', () => {
     const r = arrangeResults([oryg('LCD iPhone 13', 41.5, 'EUR'), oryg('LCD iPhone 13', 100)], loose);

@@ -52,13 +52,13 @@ export interface ArrangeOptions {
 }
 
 export interface Arranged {
-  /** Order: oryginal, zamiennik, uzywany, nieznana; empty ones omitted. */
+  /** Order: oryginal, zamiennik, uzywany; empty ones omitted. */
   sections: ResultSection[];
   hidden: { notMatching: number; filtered: number };
   facets: { colors: Partial<Record<ColorFamily, number>> };
 }
 
-const SECTION_ORDER: Quality[] = ['oryginal', 'zamiennik', 'uzywany', 'nieznana'];
+const SECTION_ORDER: Quality[] = ['oryginal', 'zamiennik', 'uzywany'];
 
 const stockRank = (inStock: boolean | null): number => (inStock === true ? 0 : inStock === null ? 1 : 2);
 
@@ -66,7 +66,7 @@ const stockRank = (inStock: boolean | null): number => (inStock === true ? 0 : i
  * Groups products so that only comparable prices are sorted against each other:
  * PLN with known VAT (converted to one mode), each foreign currency, PLN with
  * unknown VAT, and products whose price could not be read. The groups are then
- * split into sections by quality (oryginal, zamiennik, uzywany, nieznana).
+ * split into sections by quality (oryginal, zamiennik, uzywany).
  */
 export function arrangeResults(products: Product[], o: ArrangeOptions): Arranged {
   const matches = createMatcher(o.query, withPartWords(o.lexicon));

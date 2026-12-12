@@ -43,9 +43,18 @@ const quality: [string, Quality][] = [
   ['Display Non-OEM, For iPhone 13', 'zamiennik'],
   ['Display OEM Quality, For iPhone 13', 'zamiennik'],
   ['Display (Non OEM) For iPhone 13', 'zamiennik'],
-  // nieznana
-  ['GŁOŚNIK SAMSUNG A320 A520', 'nieznana'],
-  ['Taśma montażowa LCD iPhone 13 mini', 'nieznana'],
+  // bez słowa oznaczającego oryginał = zamiennik
+  ['GŁOŚNIK SAMSUNG A320 A520', 'zamiennik'],
+  ['Taśma montażowa LCD iPhone 13 mini', 'zamiennik'],
+  ['Wyświetlacz Samsung Galaxy S23', 'zamiennik'],
+  ['LCD iPhone 13 OEM', 'oryginal'],
+  ['Oryginalna płytka USB S23', 'oryginal'],
+  ['Bateria ORG A52', 'oryginal'],
+  ['Genuine battery', 'oryginal'],
+  ['Taśma GH82-12345A', 'oryginal'],
+  ['LCD OEM quality', 'zamiennik'],
+  ['non OEM', 'zamiennik'],
+  ['Oryginalny wyświetlacz demontaż', 'uzywany'],
 ];
 
 const colors: [string, ColorFamily[]][] = [
@@ -84,8 +93,8 @@ describe('detectColors', () => {
 
 describe('labels', () => {
   it('has a label for every quality and colour', () => {
-    expect(Object.keys(QUALITY_LABELS).sort()).toEqual(['nieznana', 'oryginal', 'uzywany', 'zamiennik']);
-    expect(QUALITY_BADGES.nieznana).toBe('');
+    expect(Object.keys(QUALITY_LABELS).sort()).toEqual(['oryginal', 'uzywany', 'zamiennik']);
+    expect(Object.keys(QUALITY_BADGES).sort()).toEqual(['oryginal', 'uzywany', 'zamiennik']);
     for (const c of COLOR_FAMILIES) expect(COLOR_LABELS[c]).toBeTruthy();
     expect(COLOR_LABELS.zolty).toBe('żółty');
   });

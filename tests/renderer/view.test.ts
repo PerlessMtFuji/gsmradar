@@ -15,7 +15,7 @@ function row(over: Partial<Row> = {}): Row {
     url: 'https://gsmok.pl/p/1',
     displayAmount: 129,
     converted: false,
-    quality: 'nieznana',
+    quality: 'zamiennik',
     colors: [],
     ...over,
   };
@@ -34,10 +34,10 @@ const arranged = (sections: ResultSection[], notMatching = 0, filtered = 0): Arr
   hidden: { notMatching, filtered },
   facets: { colors: {} },
 });
-/** One 'nieznana' section holding the groups; most tests only care about rows. */
+/** One 'zamiennik' section holding the groups; most tests only care about rows. */
 const render = (groups: ResultGroup[], notMatching = 0, filtered = 0) => {
   const el = document.createElement('div');
-  renderResults(el, arranged(groups.length ? [section('nieznana', groups)] : [], notMatching, filtered), names, 'netto');
+  renderResults(el, arranged(groups.length ? [section('zamiennik', groups)] : [], notMatching, filtered), names, 'netto');
   return el;
 };
 const text = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
@@ -127,8 +127,8 @@ describe('renderResults', () => {
 
   it('replaces what was rendered before', () => {
     const el = document.createElement('div');
-    renderResults(el, arranged([section('nieznana', [group('pln', '', [row(), row()])])]), names, 'netto');
-    renderResults(el, arranged([section('nieznana', [group('pln', '', [row()])])]), names, 'netto');
+    renderResults(el, arranged([section('zamiennik', [group('pln', '', [row(), row()])])]), names, 'netto');
+    renderResults(el, arranged([section('zamiennik', [group('pln', '', [row()])])]), names, 'netto');
     expect(el.querySelectorAll('tr.result').length).toBe(1);
   });
 
@@ -173,7 +173,7 @@ describe('renderResults', () => {
   it('marks a row of a store added by the user as its own', () => {
     const el = document.createElement('div');
     const own = row({ storeId: 'u-nowa-pl', url: 'https://nowa.pl/p/1' });
-    renderResults(el, arranged([section('nieznana', [group('pln', '', [row(), own])])]), new Map([...names, ['u-nowa-pl', 'Nowa']]), 'netto', new Set(['u-nowa-pl']));
+    renderResults(el, arranged([section('zamiennik', [group('pln', '', [row(), own])])]), new Map([...names, ['u-nowa-pl', 'Nowa']]), 'netto', new Set(['u-nowa-pl']));
     const [builtIn, user] = [...el.querySelectorAll('tr.result td.store')];
     expect(builtIn?.querySelector('.own-store')).toBeNull();
     expect(user?.querySelector('.own-store')?.textContent).toBe('własna');
@@ -192,7 +192,7 @@ describe('renderResults shipping badge', () => {
   };
   const withShipping = (rows: Row[], shipping: Map<string, ShippingInfo | null>) => {
     const el = document.createElement('div');
-    renderResults(el, arranged([section('nieznana', [group('pln', '', rows)])]), names, 'netto', new Set(), shipping);
+    renderResults(el, arranged([section('zamiennik', [group('pln', '', rows)])]), names, 'netto', new Set(), shipping);
     return el;
   };
 
@@ -265,33 +265,26 @@ describe('renderResults sections', () => {
     expect([count(1), count(3), count(5), count(22)]).toEqual(['1 oferta', '3 oferty', '5 ofert', '22 oferty']);
   });
 
-  it('collapses Używane and nierozpoznana by default while better sections have offers', () => {
-    const sections = [
-      section('oryginal', [pln([row()])]),
-      section('uzywany', [pln([row()])]),
-      section('nieznana', [pln([row()])]),
-    ];
+  it('collapses Używane by default while better sections have offers', () => {
+    const sections = [section('oryginal', [pln([row()])]), section('uzywany', [pln([row()])])];
     const el = draw(sections);
     expect(secOf(el, 'oryginal')?.dataset['open']).toBe('true');
     expect(secOf(el, 'uzywany')?.dataset['open']).toBe('false');
-    expect(secOf(el, 'nieznana')?.dataset['open']).toBe('false');
     expect(sectionOpen('uzywany', sections, new Map())).toBe(false);
     expect(sectionOpen('zamiennik', [section('zamiennik', [pln([row()])]), ...sections], new Map())).toBe(true);
   });
 
-  it('opens every section when only unknown quality was found', () => {
-    const sections = [section('uzywany', [pln([row()])]), section('nieznana', [pln([row()])])];
-    const el = draw(sections);
-    expect([...el.querySelectorAll<HTMLElement>('section.sec')].map((s) => s.dataset['open'])).toEqual(['true', 'true']);
-    expect(sectionOpen('nieznana', sections, new Map())).toBe(true);
+  it('opens Używane when nothing better was found', () => {
+    const sections = [section('uzywany', [pln([row()])])];
+    expect(secOf(draw(sections), 'uzywany')?.dataset['open']).toBe('true');
   });
 
   it("follows the user's toggle over the default", () => {
-    const sections = [section('oryginal', [pln([row()])]), section('nieznana', [pln([row()])])];
-    const el = draw(sections, new Map<Quality, boolean>([['oryginal', false], ['nieznana', true]]));
+    const sections = [section('oryginal', [pln([row()])]), section('uzywany', [pln([row()])])];
+    const el = draw(sections, new Map<Quality, boolean>([['oryginal', false], ['uzywany', true]]));
     expect(secOf(el, 'oryginal')?.dataset['open']).toBe('false');
-    expect(secOf(el, 'nieznana')?.dataset['open']).toBe('true');
-    expect(secOf(el, 'nieznana')?.querySelector('tr.result')).not.toBeNull();
+    expect(secOf(el, 'uzywany')?.dataset['open']).toBe('true');
+    expect(secOf(el, 'uzywany')?.querySelector('tr.result')).not.toBeNull();
   });
 
   it('renders no rows for a closed section and says "zwinięte"', () => {

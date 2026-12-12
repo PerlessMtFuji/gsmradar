@@ -7,15 +7,14 @@ const FAKE_ORIGINAL = /\b(?:oryginaln\w* notch|org material|non oem|oem quality)
 const ORIGINAL = /\b(?:oryg\w*|ory|org|ori|original\w*|genuine|oem|service pack)\b/;
 // Part numbers are matched on the raw title, before normalize() removes the hyphens.
 const ORIGINAL_PART_NUMBER = [/\bGH8\d-\d{5}[A-Z]?\b/i, /\b5D68C\d+/i, /\b661-\d{5}\b/];
-const REPLACEMENT = /\b(?:in ?cell|soft oled|oled soft|hard oled|oled hard|aftermarket|compatible|bez logo|no logo|jk|aq7|xo7|x07|moshi|premium)\b/;
 
 export function classifyQuality(title: string): Quality {
   const n = normalize(title);
   if (USED.test(n)) return 'uzywany';
   if (FAKE_ORIGINAL.test(n)) return 'zamiennik';
   if (ORIGINAL.test(n) || ORIGINAL_PART_NUMBER.some((re) => re.test(title))) return 'oryginal';
-  if (REPLACEMENT.test(n)) return 'zamiennik';
-  return 'nieznana';
+  // Wholesalers name an original part as one in its title; a title that does not is a replacement.
+  return 'zamiennik';
 }
 
 export const COLOR_FAMILIES: readonly ColorFamily[] = [
@@ -47,14 +46,12 @@ export const QUALITY_LABELS: Record<Quality, string> = {
   oryginal: 'Oryginał',
   uzywany: 'Używany / odnowiony / outlet',
   zamiennik: 'Zamiennik',
-  nieznana: 'Nie wiadomo',
 };
 
 export const QUALITY_BADGES: Record<Quality, string> = {
   oryginal: 'ORYG',
   uzywany: 'UŻYW',
   zamiennik: 'ZAM',
-  nieznana: '',
 };
 
 export const COLOR_LABELS: Record<ColorFamily, string> = {
