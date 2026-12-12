@@ -93,7 +93,6 @@ describe('prawdziwa baza modeli w filtrze', () => {
     const t0 = performance.now();
     const r = arrangeResults(many, opts);
     const ms = performance.now() - t0;
-    console.log(`500 ofert: ${ms.toFixed(0)} ms`);
     expect(ms).toBeLessThan(1000);
     expect(r.hidden.notMatching).toBe(0);
   });

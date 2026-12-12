@@ -157,6 +157,13 @@ describe('createMatcher with the phone base', () => {
   it('does not make lte a variant', () => {
     expect(mp('s23 usb', 'Złącze ładowania S23 LTE')).toBe(true);
   });
+  it('does not make lte a variant of a model with a network pair', () => {
+    expect(mp('a14 bateria', 'Bateria A14 LTE')).toBe(true);
+  });
+  it('does not treat 5g as a variant for a user who removed it, on a model with a network pair', () => {
+    const noNetwork = withPartWords({ ...lexicon, variants: lexicon.variants.filter((v) => v !== '5g' && v !== '4g') });
+    expect(mp('a14 bateria', 'Bateria A14 5G', noNetwork)).toBe(true);
+  });
   it('behaves as without the base where the base has nothing to say', () => {
     for (const [q, t] of [
       ['a14 bateria', 'Bateria A14 5G'],

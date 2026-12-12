@@ -1,6 +1,6 @@
 // Odchudza zewnętrzną bazę telefonów do resources/phones.json: [nazwa, [kody]][].
 // Użycie: npm run update-phones [-- ścieżka-do-bazy.json]
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const DEFAULT_SOURCE = String.raw`F:\Szklodo\data\phones_full_data.json`;
@@ -47,4 +47,19 @@ function run() {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) run();
+function isMain() {
+  if (!process.argv[1]) return false;
+  try {
+    let a = realpathSync(fileURLToPath(import.meta.url));
+    let b = realpathSync(process.argv[1]);
+    if (process.platform === 'win32') {
+      a = a.toLowerCase();
+      b = b.toLowerCase();
+    }
+    return a === b;
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) run();

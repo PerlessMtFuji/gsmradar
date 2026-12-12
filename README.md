@@ -129,7 +129,7 @@ npm run update-phones                    # źródło: F:\Szklodo\data\phones_ful
 npm run update-phones -- sciezka.json    # inne źródło
 ```
 
-Skrypt wypisuje liczbę wpisów, liczbę wpisów z kodami oraz nazwy dodane i usunięte względem poprzedniego pliku. Przy
+Skrypt wypisuje liczbę wpisów, liczbę wpisów z kodami oraz liczbę nazw dodanych i usuniętych względem poprzedniego pliku. Przy
 błędzie (brak pliku, zły kształt) kończy się kodem 1 i nie zmienia `resources/phones.json`. Po aktualizacji obejrzyj
 `git diff resources/phones.json`, uruchom `npm test` i zacommituj plik.
 
