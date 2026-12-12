@@ -41,6 +41,10 @@ export const SECTION_TITLES: Record<Quality, string> = {
   uzywany: 'Używane',
 };
 
+/** The short tag every offer row carries, so the quality shows even when the section heading is scrolled away. */
+export const QUALITY_TAGS: Record<Quality, string> = { oryginal: 'ORG', zamiennik: 'ZAM', uzywany: 'UŻY' };
+const QUALITY_NAMES: Record<Quality, string> = { oryginal: 'Oryginał', zamiennik: 'Zamiennik', uzywany: 'Używana' };
+
 const pluralRules = new Intl.PluralRules('pl');
 
 export function offersText(count: number): string {
@@ -65,7 +69,7 @@ function renderTable(
 ): HTMLTableElement {
   const table = el('table', 'sheet');
   const head = el('tr');
-  for (const title of ['', 'Nazwa', 'Hurtownia', 'Dostępność', 'Cena']) head.append(el('th', undefined, title));
+  for (const title of ['', '', 'Nazwa', 'Hurtownia', 'Dostępność', 'Cena']) head.append(el('th', undefined, title));
   const thead = el('thead', 'vh');
   thead.append(head);
   const tbody = el('tbody');
@@ -74,7 +78,7 @@ function renderTable(
     if (group.label) {
       const heading = el('tr', 'group-heading');
       const cell = el('td', undefined, group.label);
-      cell.colSpan = 5;
+      cell.colSpan = 6;
       heading.append(cell);
       tbody.append(heading);
     }
@@ -83,6 +87,16 @@ function renderTable(
       tr.dataset['storeId'] = row.storeId;
       tr.dataset['url'] = row.url;
       if (row.inStock === false) tr.classList.add('out-of-stock');
+      // The offer the heading's "od …" price comes from; ties all carry the mark.
+      if (section.from !== null && group.key === 'pln' && row.inStock !== false && row.displayAmount === section.from) {
+        tr.classList.add('cheapest');
+      }
+
+      const tag = el('span', 'qtag', QUALITY_TAGS[section.quality]);
+      tag.dataset['quality'] = section.quality;
+      tag.title = QUALITY_NAMES[section.quality];
+      const quality = el('td', 'q');
+      quality.append(tag);
 
       // <span class="amount">489,00 zł <span class="vat">brutto</span></span>; shop text shown in place of an amount is "unread".
       const parts = priceParts(row, group.key, compareVat);
@@ -123,7 +137,7 @@ function renderTable(
       const stock = el('td', 'availability');
       stock.append(availability(row));
 
-      tr.append(thumb, title, store, stock, price);
+      tr.append(quality, thumb, title, store, stock, price);
       tbody.append(tr);
     }
   }

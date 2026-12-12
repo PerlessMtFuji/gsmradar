@@ -6,7 +6,7 @@ import { DEFAULT_SETTINGS, type Lexicon, type Product, type Quality, type Settin
 import { createFilterBar } from './filtersView';
 import { readSettings, renderSettings } from './settingsView';
 import { observeThumbs, resetThumbCache } from './thumbs';
-import { renderStores, storeState } from './storesView';
+import { answeredText, renderStores, storeState } from './storesView';
 import { offersText, renderResults, sectionOpen } from './view';
 
 declare global {
@@ -31,7 +31,7 @@ const toolbar = $('toolbar');
 const summary = $('summary');
 const storesColumn = $('stores');
 const settingsPanel = $('settings');
-const settingsToggles = [$('settings-toggle'), $('settings-link')];
+const settingsToggles = [$('settings-link')];
 
 let stores: StoreInfo[] = [];
 let storeNames = new Map<string, string>();
@@ -85,6 +85,7 @@ function render(): void {
   // The results can be narrowed only to a store that has some: one that lost them, was deselected or removed lets go.
   if (storeFilter !== null && (statuses.get(storeFilter)?.kind !== 'ok' || !selected.some((s) => s.id === storeFilter))) storeFilter = null;
   renderStores(storesColumn, selected, statuses, storeFilter);
+  $('answered').textContent = answeredText(selected, statuses);
   const shown = storeFilter === null ? [...productsByStore.values()].flat() : (productsByStore.get(storeFilter) ?? []);
   const arranged = arrangeResults(shown, {
     query: currentQuery,

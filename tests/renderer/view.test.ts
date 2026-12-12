@@ -56,7 +56,7 @@ describe('renderResults', () => {
 
   it('shows store name, title, price with VAT mode and availability', () => {
     const cells = [...render([group('pln', '', [row()])]).querySelectorAll('tbody tr.result td')].map(text);
-    expect(cells).toEqual(['', 'LCD iPhone 13', 'GSMOK', 'Dostępne', '129,00 zł netto']);
+    expect(cells).toEqual(['ZAM', '', 'LCD iPhone 13', 'GSMOK', 'Dostępne', '129,00 zł netto']);
   });
 
   it('marks each row with where it leads', () => {
@@ -160,12 +160,12 @@ describe('renderResults', () => {
   it('has a visually hidden header row', () => {
     const el = render([group('pln', '', [row()])]);
     expect(el.querySelector('table.sheet thead')?.classList.contains('vh')).toBe(true);
-    expect([...el.querySelectorAll('thead th')].map(text)).toEqual(['', 'Nazwa', 'Hurtownia', 'Dostępność', 'Cena']);
+    expect([...el.querySelectorAll('thead th')].map(text)).toEqual(['', '', 'Nazwa', 'Hurtownia', 'Dostępność', 'Cena']);
   });
 
-  it('spans group headings over all five columns', () => {
+  it('spans group headings over all six columns', () => {
     const el = render([group('no-price', 'Bez odczytanej ceny', [row()])]);
-    expect(el.querySelector<HTMLTableCellElement>('tr.group-heading td')?.colSpan).toBe(5);
+    expect(el.querySelector<HTMLTableCellElement>('tr.group-heading td')?.colSpan).toBe(6);
   });
 
   it('leaves the thumbnail source for later and only stores where it comes from', () => {
@@ -319,6 +319,46 @@ describe('renderResults sections', () => {
     expect(closed?.querySelector('tr.result')).toBeNull();
     expect(text(closed?.querySelector('.sec-count'))).toBe('2 oferty · zwinięte');
     expect(closed?.querySelector('button.sec-head')?.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  const priced = (amount: number, over: Partial<Row> = {}) =>
+    row({ quality: 'oryginal', price: { amount, currency: 'PLN', vatMode: 'netto', text: String(amount) }, displayAmount: amount, ...over });
+  const cheapest = (el: Element) => [...el.querySelectorAll('tr.result')].map((r) => r.classList.contains('cheapest'));
+
+  it('tags every row with the quality of its section', () => {
+    const el = draw([
+      section('oryginal', [pln([row({ quality: 'oryginal' }), row({ quality: 'oryginal' })])], 489),
+      section('zamiennik', [pln([row({ quality: 'zamiennik' })])], 89.5),
+      section('uzywany', [pln([row({ quality: 'uzywany' })])], 50),
+    ], new Map<Quality, boolean>([['uzywany', true]]));
+    const tags = [...el.querySelectorAll<HTMLElement>('tr.result > td.q:first-child > span.qtag')].map((n) => [n.textContent, n.dataset['quality'], n.title]);
+    expect(tags).toEqual([
+      ['ORG', 'oryginal', 'Oryginał'],
+      ['ORG', 'oryginal', 'Oryginał'],
+      ['ZAM', 'zamiennik', 'Zamiennik'],
+      ['UŻY', 'uzywany', 'Używana'],
+    ]);
+  });
+
+  it('marks the row whose price is the "from" price of its section, whatever the sort order', () => {
+    const el = draw([section('oryginal', [pln([priced(512), priced(489), priced(529)])], 489)]);
+    expect(cheapest(el)).toEqual([false, true, false]);
+  });
+
+  it('marks every row that ties on the lowest price', () => {
+    const el = draw([section('oryginal', [pln([priced(489), priced(489), priced(529)])], 489)]);
+    expect(cheapest(el)).toEqual([true, true, false]);
+  });
+
+  it('marks nothing when the section has no "from" price', () => {
+    const el = draw([section('oryginal', [pln([priced(489), priced(529)])], null)]);
+    expect(el.querySelector('tr.cheapest')).toBeNull();
+  });
+
+  it('does not mark an out-of-stock row or a row outside the PLN group', () => {
+    const eur = priced(100, { price: { amount: 100, currency: 'EUR', vatMode: 'nieznane', text: '€100' } });
+    const el = draw([section('oryginal', [pln([priced(100, { inStock: false }), priced(489)]), group('cur:EUR', 'Ceny w EUR', [eur])], 489)]);
+    expect(cheapest(el)).toEqual([false, true, false]);
   });
 
   it('keeps the notes after the sections', () => {

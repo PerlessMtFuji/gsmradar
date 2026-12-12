@@ -1,41 +1,59 @@
-/* The service mat: a pale blue mat, debossed trays one tone darker, white sheets of offers lying in them. */
+/* The label on a parts bag: a silver-grey ground, white sheets in a thin black frame, one orange accent. */
 
 @font-face {
-  font-family: 'Nunito Sans';
-  src: url('./fonts/NunitoSans-Variable.ttf') format('truetype');
-  font-weight: 200 1000;
+  font-family: 'Sofia Sans';
+  src: url('./fonts/SofiaSans-Variable.ttf') format('truetype');
+  font-weight: 1 1000;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Sofia Sans Condensed';
+  src: url('./fonts/SofiaSansCondensed-Variable.ttf') format('truetype');
+  font-weight: 1 1000;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Red Hat Mono';
+  src: url('./fonts/RedHatMono-Variable.ttf') format('truetype');
+  font-weight: 300 700;
   font-display: swap;
 }
 
 :root {
-  --bg: #e6f2f9;
-  --tray: #cfe5f2;
-  --silicone: #62bde4;
-  --navy: #0b2d42;
+  --bg: #e3e5e8;
   --panel: #ffffff;
-  --text: var(--navy);
-  /* Secondary text: 7.3:1 on white, 6.4:1 on the mat, 5.6:1 on a tray. */
-  --muted: #3d5a6c;
+  --text: #111315;
+  /* Secondary text: 7.6:1 on white, 6.0:1 on the ground. */
+  --muted: #4c545b;
   /* Hairline between rows of a sheet. */
-  --line: #dbe9f2;
-  /* Outline of a control: 3.8:1 on the mat, 3.3:1 on a tray. */
-  --edge: #527f9b;
-  --accent: var(--navy);
-  --ok: #1d7a46;
-  --warn: #b35900;
-  --bad: #c62828;
-  --hover: #f1f8fc;
-  /* Deboss: shade from the top left, light from the bottom right. */
-  --lo: rgba(30, 100, 140, 0.42);
-  --hi: #fff;
-  --emboss: inset 2px 2px 3px var(--lo), inset -2px -2px 2px var(--hi);
-  font-family: 'Nunito Sans', 'Segoe UI', system-ui, sans-serif;
+  --line: #d3d6da;
+  /* The one accent: "Szukaj", the cheapest offer, the focus ring. Never the colour of text. */
+  --accent: #f26a1b;
+  --ok: #1b7a43;
+  /* A shade under the sketch's #c62828, so red text holds 4.5:1 on the ground as well as on white. */
+  --bad: #bf2424;
+  /* Text that steps back (an offer out of stock): 5.0:1 on white, 4.5:1 on a hovered row. */
+  --faint: #697178;
+  --hover: #f4f5f6;
+  --frame: 1.5px solid var(--text);
+  --r: 5px;
+  --r-sm: 3px;
+  --font-head: 'Sofia Sans Condensed', 'Arial Narrow', sans-serif;
+  --font-code: 'Red Hat Mono', Consolas, monospace;
+  /* The window's measures: the side padding, the stores column, the space between it and the list, a scrollbar. */
+  --pad: 32px;
+  --side: 340px;
+  --gap: 36px;
+  --bar: 10px;
+  font-family: 'Sofia Sans', 'Segoe UI', system-ui, sans-serif;
   font-size: 15px;
+  font-weight: 500;
   line-height: 1.35;
   color-scheme: light;
-  scrollbar-color: #8db7cf transparent;
-  accent-color: var(--navy);
-  caret-color: var(--navy);
+  accent-color: var(--text);
+  caret-color: var(--text);
 }
 
 * {
@@ -48,8 +66,24 @@
 }
 
 ::selection {
-  background: var(--silicone);
-  color: var(--navy);
+  background: var(--accent);
+  color: var(--text);
+}
+
+/* A scrollbar of a known width, so the header label can end exactly where the list ends. */
+::-webkit-scrollbar {
+  width: var(--bar);
+  height: var(--bar);
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid var(--bg);
+  border-radius: 5px;
+  background: #9aa1a8;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
 }
 
 body {
@@ -73,8 +107,25 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid var(--navy);
+  outline: 3px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* Figures of one width wherever numbers are compared or change in place; running text keeps its own spacing. */
+td.price,
+td.availability,
+.sec-from,
+.sec-count,
+.count,
+.store-status,
+.store-count,
+#answered,
+#summary,
+input[inputmode='decimal'],
+input[type='number'],
+input[name='priceMin'],
+input[name='priceMax'] {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Present for screen readers only. */
@@ -90,109 +141,144 @@ button {
   white-space: nowrap;
 }
 
-/* ---- Header strip: the only place of the full silicone blue ---- */
+/* ---- Header: one label with captioned fields, as wide as the list ---- */
 
 header {
   flex: none;
-  background: var(--silicone);
-  padding: 14px 24px;
-  --lo: rgba(14, 84, 124, 0.5);
-  --hi: rgba(255, 255, 255, 0.45);
+  padding: 20px var(--pad) 8px;
 }
 
 #search-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--side);
+  column-gap: var(--gap);
+  align-items: center;
+}
+
+.label {
+  display: flex;
+  min-width: 0;
+  min-height: 56px;
+  border: var(--frame);
+  border-radius: 6px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+/* The field has no ring of its own: the whole label takes it. */
+.label:has(#query:focus-visible) {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.label-name {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 14px;
+  padding: 0 18px;
+  background: var(--text);
+  color: #fff;
+  font: 800 15px/1.05 var(--font-head);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
 }
 
-/* A round well pressed into the strip, with the settings knob standing in it. */
-.well {
+.label-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 7px 18px 6px;
+  border-left: 1px solid var(--text);
+}
+
+.label-name + .label-cell {
+  border-left: 0;
+}
+
+.label-query {
+  flex: 1 1 0;
+  min-width: 0;
+  cursor: text;
+}
+
+.label-count {
   flex: none;
-  width: 58px;
-  height: 58px;
-  margin-right: 6px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: #58b3db;
-  box-shadow: var(--emboss);
-  display: grid;
-  place-items: center;
+  min-width: 126px;
 }
 
-.well svg {
-  width: 38px;
-  height: 38px;
-  padding: 8px;
-  border-radius: 50%;
-  fill: none;
-  stroke: var(--navy);
-  box-shadow:
-    2px 2px 3px var(--lo),
-    -2px -2px 2px var(--hi);
-  transition: background-color 0.12s;
-}
-
-.well:hover svg {
-  background: rgba(255, 255, 255, 0.22);
-}
-
-/* Settings open: the knob is pushed in. */
-.well[aria-expanded='true'] svg {
-  background: var(--navy);
-  stroke: #fff;
-  box-shadow: none;
+.cap {
+  font: 500 11px/1.3 var(--font-code);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
 }
 
 #query {
-  flex: 0 1 760px;
+  width: 100%;
   min-width: 0;
-  padding: 11px 18px;
+  padding: 0;
   border: 0;
-  border-radius: 8px;
-  background: var(--panel);
-  font-size: 24px;
-  font-weight: 600;
-  box-shadow: inset 2px 2px 3px rgba(14, 84, 124, 0.35);
+  outline: 0;
+  background: none;
+  font-size: 23px;
+  font-weight: 500;
+  line-height: 1.2;
 }
 
 #query::placeholder {
-  color: #51707f;
+  color: var(--faint);
   font-weight: 400;
+}
+
+#answered {
+  font: 800 22px/1.25 var(--font-head);
+  letter-spacing: 0.02em;
 }
 
 #search-form button[type='submit'] {
   flex: none;
-  padding: 12px 30px;
+  padding: 0 32px;
   border: 0;
-  border-radius: 8px;
-  background: var(--navy);
-  color: #fff;
-  font-size: 20px;
-  font-weight: 800;
+  border-left: var(--frame);
+  background: var(--accent);
+  color: var(--text);
+  font: 800 18px/1 var(--font-head);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
   transition: background-color 0.12s;
 }
 
 #search-form button[type='submit']:hover {
-  background: #134461;
+  background: #d95c12;
+}
+
+/* Inside the clipped label, and orange itself: the ring is drawn within, in ink. */
+#search-form button[type='submit']:focus-visible {
+  outline: 3px solid var(--text);
+  outline-offset: -7px;
 }
 
 #settings-link {
-  flex: none;
-  margin-left: auto;
-  padding: 6px 4px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--text);
+  border-radius: var(--r);
+  background: var(--panel);
+  font-size: 14px;
   font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  transition:
+    background-color 0.12s,
+    color 0.12s;
 }
 
-#settings-link:hover,
+#settings-link:hover {
+  background: var(--hover);
+}
+
+/* Settings open: the button stays pressed. */
 #settings-link[aria-expanded='true'] {
-  text-decoration-thickness: 2px;
+  background: var(--text);
+  color: #fff;
 }
 
 /* ---- Two columns: the list scrolls, the stores stand beside it ---- */
@@ -201,22 +287,23 @@ header {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
-  column-gap: 14px;
-  padding-left: 18px;
+  /* The stores column carries its own side padding; the list's left padding leaves room for focus rings. */
+  grid-template-columns: minmax(0, 1fr) calc(var(--side) + var(--pad) + 6px);
+  padding-left: calc(var(--pad) - 6px);
 }
 
 #main-col {
   min-height: 0;
   overflow-y: auto;
-  /* The side padding leaves room for focus rings inside the scroller. */
-  padding: 14px 8px 28px 6px;
+  scrollbar-gutter: stable;
+  /* With the scrollbar's own width the list ends where the header label ends. */
+  padding: 6px calc(var(--gap) - 6px - var(--bar)) 28px 6px;
 }
 
 #stores {
   min-height: 0;
   overflow-y: auto;
-  padding: 16px 24px 28px 6px;
+  padding: 10px var(--pad) 28px 6px;
 }
 
 /* ---- Toolbar: one wrapping row of plain controls ---- */
@@ -226,6 +313,7 @@ header {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  margin-bottom: 12px;
   font-size: 14px;
 }
 
@@ -247,21 +335,13 @@ header {
 }
 
 .filter-prices {
-  margin-left: 8px;
-}
-
-.filter-prices {
   gap: 6px;
   flex-wrap: nowrap;
-  margin-right: 4px;
+  margin: 0 4px 0 8px;
 }
 
 .filter-caption {
   color: var(--muted);
-}
-
-.options {
-  gap: 8px 16px;
 }
 
 .options label {
@@ -274,13 +354,15 @@ header {
 #summary {
   margin: 0 0 0 auto;
   color: var(--muted);
+  text-align: right;
 }
 
 #toolbar button,
+#toolbar .options label:has(input[type='checkbox']),
 #settings button {
   padding: 5px 12px;
-  border: 1px solid var(--edge);
-  border-radius: 6px;
+  border: 1px solid var(--text);
+  border-radius: var(--r-sm);
   background: var(--panel);
   transition:
     background-color 0.12s,
@@ -289,81 +371,106 @@ header {
 }
 
 #toolbar button:hover,
+#toolbar .options label:has(input[type='checkbox']):hover,
 #settings button:hover {
-  border-color: var(--navy);
   background: var(--hover);
 }
 
 #toolbar button .count {
   color: var(--muted);
-  font-variant-numeric: tabular-nums;
 }
 
-/* A colour toggle keeps its width: the tick's place is always there, and the weight does not change. */
-#toolbar button[aria-pressed] {
-  padding-left: 6px;
-  font-weight: 600;
+/* A toggle keeps its width: the tick's place is always there, and the weight does not change. */
+#toolbar button[aria-pressed],
+#toolbar .options label:has(input[type='checkbox']) {
+  position: relative;
+  gap: 0;
+  padding-inline: 21px;
+  font-weight: 700;
 }
 
-#toolbar button[aria-pressed]::before {
-  content: '✓';
-  display: inline-block;
-  width: 12px;
-  margin-right: 3px;
+/* The tick is drawn, not typed: two sides of a small box, turned. */
+#toolbar button[aria-pressed]::before,
+#toolbar .options input[type='checkbox']::before {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: calc(50% - 6px);
+  width: 4px;
+  height: 8px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
   visibility: hidden;
 }
 
-/* Pressed: filled and ticked, so it reads without colour. */
-#toolbar button[aria-pressed='true'] {
-  background: var(--navy);
-  border-color: var(--navy);
+/* "tylko pasujące", "dostępne najpierw": real checkboxes, shown as the same toggles. */
+#toolbar .options input[type='checkbox'] {
+  appearance: none;
+  width: 0;
+  height: 0;
+  margin: 0;
+  outline: 0;
+  color: inherit;
+}
+
+#toolbar .options label:has(input[type='checkbox']:focus-visible) {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* On: filled and ticked, so it reads without colour. */
+#toolbar button[aria-pressed='true'],
+#toolbar .options label:has(input[type='checkbox']:checked) {
+  background: var(--text);
   color: #fff;
 }
 
-#toolbar button[aria-pressed='true']::before {
+#toolbar button[aria-pressed='true']::before,
+#toolbar .options input[type='checkbox']:checked::before {
   visibility: visible;
-}
-
-/* Nothing to clear. */
-#toolbar button:disabled {
-  border-color: var(--edge);
-  background: var(--panel);
-  opacity: 0.5;
-  cursor: default;
 }
 
 #toolbar button[aria-pressed='true'] .count {
   color: inherit;
 }
 
-#toolbar button[aria-pressed='true']:hover {
-  background: #134461;
+#toolbar button[aria-pressed='true']:hover,
+#toolbar .options label:has(input[type='checkbox']:checked):hover {
+  background: #2a2f34;
+}
+
+/* Nothing to clear. */
+#toolbar button:disabled {
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--muted);
+  cursor: default;
 }
 
 #toolbar input:not([type='checkbox']),
 #toolbar select,
 #settings input:not([type='checkbox'], [type='radio']) {
   padding: 5px 10px;
-  border: 1px solid var(--edge);
-  border-radius: 6px;
+  border: 1px solid var(--text);
+  border-radius: var(--r-sm);
   background: var(--panel);
 }
 
 #toolbar input:not([type='checkbox']):hover,
 #toolbar select:hover,
 #settings input:not([type='checkbox'], [type='radio']):hover {
-  border-color: var(--navy);
+  background: var(--hover);
 }
 
 #toolbar input::placeholder,
 #settings input::placeholder {
-  color: #51707f;
+  color: var(--faint);
 }
 
 #toolbar input[name='priceMin'],
 #toolbar input[name='priceMax'] {
   width: 72px;
-  font-variant-numeric: tabular-nums;
 }
 
 #toolbar input[name='text'] {
@@ -378,20 +485,15 @@ input[type='radio'] {
   cursor: pointer;
 }
 
-/* ---- Sections: a debossed tray with a white sheet of rows ---- */
+/* ---- Sections: one white sheet in a frame per quality ---- */
 
 .sec {
   /* Room to the right of every amount for "brutto" / "netto". */
   --vat-slot: 48px;
-  margin-bottom: 10px;
-  padding: 0 5px 5px;
-  border-radius: 10px;
-  background: var(--tray);
-  box-shadow: var(--emboss);
-}
-
-.sec[data-open='false'] {
-  padding-bottom: 0;
+  margin-bottom: 12px;
+  border: var(--frame);
+  border-radius: var(--r);
+  background: var(--panel);
 }
 
 .sec-head {
@@ -402,82 +504,68 @@ input[type='radio'] {
   gap: 4px 14px;
   position: relative;
   /* The "from" price ends where the amounts in the sheet below end: cell padding plus the VAT slot. */
-  padding: 9px calc(14px + var(--vat-slot)) 9px 11px;
+  padding: 8px calc(14px + var(--vat-slot)) 8px 14px;
   border: 0;
-  border-radius: 8px;
+  /* The sheet is not clipped (the thumbnail preview leaves it): the corners inside the frame are rounded themselves. */
+  border-radius: 3.5px;
   background: none;
   text-align: left;
   transition: background-color 0.12s;
 }
 
+.sec-head[aria-expanded='true'] {
+  border-bottom: 1px solid var(--text);
+  border-radius: 3.5px 3.5px 0 0;
+}
+
 .sec-head:hover {
-  background: rgba(255, 255, 255, 0.35);
+  background: var(--hover);
+}
+
+/* The ring stays inside the sheet's frame. */
+.sec-head:focus-visible {
+  outline-offset: -4px;
 }
 
 /* Open or closed, drawn: the count beside the name says it in words too. */
 .sec-head::after {
   content: '';
   position: absolute;
-  right: 17px;
+  right: 19px;
   top: calc(50% - 2px);
   width: 9px;
   height: 9px;
-  border: solid var(--navy);
+  border: solid var(--text);
   border-width: 2px 0 0 2px;
   transform: rotate(45deg);
-  transition: opacity 0.12s;
-  opacity: 0.55;
 }
 
 .sec-head[aria-expanded='false']::after {
-  top: calc(50% - 7px);
+  top: calc(50% - 8px);
   transform: rotate(225deg);
 }
 
-.sec-head:hover::after {
-  opacity: 1;
-}
-
 .sec-name {
-  padding: 4px 12px;
-  border-radius: 5px;
-  font-size: 16px;
-  font-weight: 800;
+  font: 800 24px/1 var(--font-head);
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.05em;
 }
 
-/* Quality by shape, not colour: filled, outlined, dashed, plain. */
-.sec[data-quality='oryginal'] .sec-name {
-  background: var(--navy);
-  color: #fff;
-}
-
-.sec[data-quality='zamiennik'] .sec-name {
-  padding: 2px 10px;
-  border: 2px solid var(--navy);
-}
-
-.sec[data-quality='uzywany'] .sec-name {
-  padding: 2px 10px;
-  border: 2px dashed var(--navy);
-}
-
-.sec-count,
-.sec-from {
-  font-size: 14px;
+.sec-count {
+  font: 500 12px/1.3 var(--font-code);
   color: var(--muted);
 }
 
 .sec-from {
   margin-left: auto;
+  font-size: 14px;
+  color: var(--muted);
 }
 
 .sec-from strong {
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  color: var(--navy);
+  color: var(--text);
 }
 
 table.sheet {
@@ -486,13 +574,10 @@ table.sheet {
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  border-radius: 6px;
-  background: var(--panel);
-  box-shadow: 0 1px 2px rgba(30, 100, 140, 0.25);
 }
 
 table.sheet td {
-  padding: 8px 7px;
+  padding: 6px 7px;
   border-bottom: 1px solid var(--line);
   vertical-align: middle;
 }
@@ -501,19 +586,12 @@ table.sheet tr:last-child td {
   border-bottom: 0;
 }
 
-table.sheet td:first-child {
-  padding-left: 14px;
-}
-
 table.sheet td:last-child {
   padding-right: 14px;
 }
 
-/* The sheet is not clipped (the thumbnail preview leaves it), so the corner cells are rounded themselves. */
-table.sheet tbody tr:first-child td:first-child { border-top-left-radius: 6px; }
-table.sheet tbody tr:first-child td:last-child { border-top-right-radius: 6px; }
-table.sheet tbody tr:last-child td:first-child { border-bottom-left-radius: 6px; }
-table.sheet tbody tr:last-child td:last-child { border-bottom-right-radius: 6px; }
+table.sheet tbody tr:last-child td:first-child { border-bottom-left-radius: 3.5px; }
+table.sheet tbody tr:last-child td:last-child { border-bottom-right-radius: 3.5px; }
 
 tr.result {
   cursor: pointer;
@@ -527,9 +605,41 @@ tr.result:hover td {
   background: var(--hover);
 }
 
+/* The quality tag: in every row, so it is there when the section heading has scrolled away. */
+table.sheet td.q {
+  width: 54px;
+  padding-left: 14px;
+  padding-right: 0;
+}
+
+.qtag {
+  display: block;
+  width: 40px;
+  padding: 4px 0;
+  border: 1.5px solid var(--text);
+  border-radius: var(--r-sm);
+  font: 500 11px/1 var(--font-code);
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+
+/* Quality by shape, not colour: filled, outlined, dashed. */
+.qtag[data-quality='oryginal'] {
+  background: var(--text);
+  color: #fff;
+}
+
+.qtag[data-quality='uzywany'] {
+  border-style: dashed;
+}
+
+/* The offer the heading's "od" price comes from, whatever the sort order. */
+tr.cheapest td.q {
+  box-shadow: inset 5px 0 0 var(--accent);
+}
+
 td.title {
   font-size: 16px;
-  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
@@ -539,7 +649,7 @@ button.offer {
   width: 100%;
   padding: 0;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--r-sm);
   background: none;
   font-weight: inherit;
   text-align: left;
@@ -558,25 +668,19 @@ td.store {
 }
 
 td.availability {
-  width: 140px;
-}
-
-/* The store is what the row is compared by after the price: it reads as a name, not as a note. */
-td.store .store-name {
-  font-weight: 700;
-  color: var(--navy);
+  width: 138px;
+  white-space: nowrap;
 }
 
 /* Availability: one of four levels, told apart by ink and weight (green and red keep their single meanings). */
 .stock {
-  font-weight: 600;
-  color: var(--navy);
+  color: var(--text);
 }
 
 /* Last pieces: the heaviest, with the broken line that means "not whole" elsewhere in the window. */
 .stock-last {
   font-weight: 800;
-  border-bottom: 2px dashed var(--navy);
+  border-bottom: 1.5px dashed var(--text);
 }
 
 /* Out of stock and "the shop does not say" step back to the secondary text. */
@@ -590,7 +694,6 @@ td.price {
   width: 216px;
   text-align: right;
   white-space: nowrap;
-  font-variant-numeric: tabular-nums;
   line-height: 1.25;
 }
 
@@ -618,9 +721,7 @@ td.price .amount:not(:has(.vat))::after {
 td.price .vat {
   padding-left: 5px;
   text-align: left;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.05;
+  font: 500 11px/1.05 var(--font-code);
   color: var(--muted);
   white-space: normal;
   overflow-wrap: anywhere;
@@ -629,7 +730,7 @@ td.price .vat {
 /* The shop's own words where no amount could be read. */
 td.price .amount.unread {
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.25;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -639,8 +740,8 @@ td.price .amount.unread {
 span.ship {
   display: block;
   padding-right: var(--vat-slot);
-  font-size: 13px;
-  line-height: 16px;
+  font-size: 14px;
+  line-height: 18px;
   color: var(--muted);
 }
 
@@ -653,29 +754,19 @@ td.price br {
 td.price:not(:has(.ship))::after {
   content: '';
   display: block;
-  height: 16px;
+  height: 18px;
 }
 
 /* Free shipping: green and bold, and it says so. */
 span.ship-free {
   color: var(--ok);
-  font-weight: 800;
+  font-weight: 700;
 }
 
-/* Out of stock: the whole row steps back; the availability column says why. */
-tr.out-of-stock td,
-tr.out-of-stock td.price .vat,
-tr.out-of-stock span.ship {
-  color: var(--muted);
-}
-
-tr.out-of-stock td.store .store-name {
-  color: inherit;
-}
-
+/* Out of stock: the title and the amount go grey and thin; the availability column says why. */
 tr.out-of-stock td.title,
-tr.out-of-stock td.store .store-name,
 tr.out-of-stock td.price .amount {
+  color: var(--faint);
   font-weight: 400;
 }
 
@@ -684,29 +775,25 @@ tr.out-of-stock td.thumb img {
 }
 
 tr.group-heading td {
-  padding-top: 14px;
-  padding-bottom: 6px;
-  font-size: 12px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  padding: 14px 14px 6px;
+  font-size: 14px;
+  font-weight: 700;
   color: var(--muted);
 }
 
-td.thumb {
+table.sheet td.thumb {
   position: relative;
-  width: 62px;
-  padding-top: 6px;
-  padding-bottom: 6px;
+  width: 65px;
+  padding-left: 14px;
 }
 
 td.thumb img,
 td.thumb.thumb-missing::before {
   display: block;
-  width: 48px;
-  height: 48px;
-  border-radius: 5px;
-  background: #e3eef5;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-sm);
+  background: #eceef0;
 }
 
 td.thumb img {
@@ -721,7 +808,7 @@ td.thumb.thumb-missing img {
   display: none;
 }
 
-/* Larger preview over the table on hover. */
+/* Larger preview over the table on hover: a framed sheet like the others. */
 td.thumb:not(.thumb-missing):hover img {
   position: absolute;
   top: 0;
@@ -731,37 +818,38 @@ td.thumb:not(.thumb-missing):hover img {
   z-index: 10;
   opacity: 1;
   background: var(--panel);
-  border: 1px solid var(--edge);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  border: var(--frame);
+  border-radius: var(--r);
 }
 
 /* Keeps the row height while the picture is lifted out as a preview. */
 td.thumb:not(.thumb-missing):hover::after {
   content: '';
   display: block;
-  width: 48px;
-  height: 48px;
+  width: 44px;
+  height: 44px;
 }
 
 /* A store the user added: a quiet outline, not a coloured badge. */
 .own-store {
   display: inline-block;
-  padding: 0 5px;
-  border: 1px solid var(--edge);
-  border-radius: 3px;
-  font-size: 11px;
-  font-weight: 600;
+  padding: 1px 5px;
+  border: 1px solid currentColor;
+  border-radius: var(--r-sm);
+  font: 500 11px/1.3 var(--font-code);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--muted);
   vertical-align: 1px;
   white-space: nowrap;
 }
 
-/* Notes above and under the list. */
+/* Notes above and under the list: plain text on the ground. */
 .store-filter-note,
 .hidden-note,
 .filtered-note,
 .empty-note {
-  margin: 10px 11px;
+  margin: 10px 2px;
   font-size: 14px;
   color: var(--muted);
 }
@@ -778,16 +866,16 @@ button.show-all-stores,
 .notices .notice button.store {
   padding: 0;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--r-sm);
   background: none;
-  color: var(--navy);
-  font-weight: 700;
+  color: var(--text);
+  font-weight: 800;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
 .no-stores {
-  margin: 2px 0 24px;
+  margin: 2px 2px 24px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -797,27 +885,27 @@ button.show-all-stores,
 
 .choose-stores {
   flex: none;
-  padding: 6px 16px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--navy);
+  padding: 7px 16px;
+  border: 1px solid var(--text);
+  border-radius: var(--r-sm);
+  background: var(--text);
   color: #fff;
   font-weight: 700;
   transition: background-color 0.12s;
 }
 
 .choose-stores:hover {
-  background: #134461;
+  background: #2a2f34;
 }
 
 /* ---- Stores column ---- */
 
 .stores-title {
-  margin: 0 0 10px;
-  font-size: 13px;
-  font-weight: 800;
+  margin: 0;
+  padding: 4px 0 10px;
+  font: 800 15px/1.2 var(--font-head);
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
 }
 
 .stores-empty {
@@ -829,8 +917,8 @@ button.show-all-stores,
 /* What needs the user: one white slip with a red edge all round, a row per store. */
 .notices {
   margin-bottom: 8px;
-  border: 2px solid var(--bad);
-  border-radius: 6px;
+  border: 1.5px solid var(--bad);
+  border-radius: var(--r);
   background: var(--panel);
   font-size: 14px;
 }
@@ -851,7 +939,8 @@ button.show-all-stores,
 .notices .notice strong {
   flex: 1;
   min-width: 0;
-  font-weight: 600;
+  font-weight: 700;
+  color: var(--bad);
   overflow-wrap: anywhere;
 }
 
@@ -860,7 +949,7 @@ button.show-all-stores,
 }
 
 .store-list {
-  margin: 4px 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -868,7 +957,7 @@ button.show-all-stores,
 .store-list li {
   display: flex;
   align-items: flex-start;
-  border-bottom: 1px solid rgba(30, 100, 140, 0.24);
+  border-bottom: 1px solid #c3c7cc;
 }
 
 .store-list button.store {
@@ -878,18 +967,20 @@ button.show-all-stores,
   /* A long status goes under the name instead of breaking the name mid-word. */
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: 2px 10px;
+  gap: 2px 9px;
   padding: 7px 4px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   background: none;
   font-size: 14px;
   text-align: left;
-  transition: background-color 0.12s;
+  transition:
+    background-color 0.12s,
+    color 0.12s;
 }
 
-.store-list button.store:hover:not([aria-disabled='true']) {
-  background: rgba(255, 255, 255, 0.6);
+.store-list button.store:hover:not([aria-disabled='true'], [aria-pressed='true']) {
+  background: var(--panel);
 }
 
 /* A store without results has nothing to narrow the list to; it stays as readable as the others. */
@@ -897,10 +988,19 @@ button.show-all-stores,
   cursor: default;
 }
 
-/* The store the results are narrowed to: a pressed key. */
+/* The store the results are narrowed to: filled, like every switched-on toggle. */
 .store-list button.store[aria-pressed='true'] {
-  background: var(--panel);
-  box-shadow: var(--emboss);
+  background: var(--text);
+  color: #fff;
+}
+
+.store-list button.store[aria-pressed='true'] .store-status,
+.store-list button.store[aria-pressed='true'] .own-store {
+  color: inherit;
+}
+
+.store-list button.store[aria-pressed='true'] .sq {
+  background: #fff;
 }
 
 /* Opens the store's own window: always there, quieter than the row. */
@@ -910,68 +1010,55 @@ button.show-all-stores,
   margin-left: 4px;
   padding: 2px 6px;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--r-sm);
   background: none;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--muted);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
 .store-list button.store-open:hover {
-  color: var(--navy);
+  color: var(--text);
 }
 
 .store-name {
   flex: 0 1 auto;
   /* The name keeps its words whole beside the square; only a name wider than the row breaks. */
-  max-width: calc(100% - 24px);
-  font-weight: 600;
+  max-width: calc(100% - 22px);
   overflow-wrap: anywhere;
 }
 
 .store-list .own-store {
   flex: none;
-  margin-top: 1px;
+  margin-top: 2px;
 }
 
 .store-status {
-  flex: 1 1 5.5em;
+  flex: 1 1 auto;
   text-align: right;
   color: var(--muted);
-  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 
-/* State square: filled = answered, empty well = waiting, red with a mark = needs you. */
+/* State square: filled = answered, empty = waiting, red = needs you. */
 .sq {
   flex: none;
-  width: 14px;
-  height: 14px;
-  margin-top: 3px;
-  border-radius: 3px;
-  background: var(--tray);
-  box-shadow: inset 1px 1px 2px var(--lo);
+  width: 12px;
+  height: 12px;
+  margin-top: 4px;
+  border: 1.5px solid #7c848b;
+  border-radius: 2px;
 }
 
 button.store[data-state='done'] .sq {
-  background: var(--navy);
-  box-shadow: none;
+  border-color: var(--text);
+  background: var(--text);
 }
 
 button.store[data-state='action'] .sq {
+  border-color: var(--bad);
   background: var(--bad);
-  box-shadow: none;
-  color: #fff;
-  font-style: normal;
-  font-size: 11px;
-  font-weight: 800;
-  line-height: 14px;
-  text-align: center;
-}
-
-button.store[data-state='action'] .sq::before {
-  content: '!';
 }
 
 button.store[data-state='action'] .store-status {
@@ -979,42 +1066,44 @@ button.store[data-state='action'] .store-status {
   font-weight: 700;
 }
 
-/* ---- Settings: the same trays and sheets ---- */
+/* ---- Settings: the same sheets, frames and buttons ---- */
 
 #settings .close-settings {
-  margin-bottom: 14px;
+  margin-bottom: 12px;
   font-weight: 700;
 }
 
+/* Each group is one white sheet. */
 #settings fieldset {
   min-width: 0;
-  margin: 0 0 10px;
-  padding: 0 5px 5px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--tray);
-  box-shadow: var(--emboss);
+  margin: 0 0 12px;
+  padding: 0;
+  border: var(--frame);
+  border-radius: var(--r);
+  background: var(--panel);
   display: flow-root;
 }
 
 #settings legend {
   float: left;
   width: 100%;
-  padding: 10px 11px 8px;
-  font-size: 13px;
-  font-weight: 800;
+  padding: 9px 14px 8px;
+  border-bottom: 1px solid var(--text);
+  font: 800 20px/1.1 var(--font-head);
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
 }
 
 .store-count {
   clear: both;
-  margin: -4px 11px 8px;
+  margin: 0;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--line);
   font-size: 14px;
   color: var(--muted);
 }
 
-/* Each entry is a row of the white sheet. */
+/* Each entry is a row of the sheet. */
 #settings fieldset > label,
 #settings .store-entry,
 #settings .ship-entry {
@@ -1025,22 +1114,11 @@ button.store[data-state='action'] .store-status {
   min-height: 42px;
   padding: 6px 14px;
   border-bottom: 1px solid var(--line);
-  background: var(--panel);
 }
 
-#settings legend + :is(label, .store-entry, .ship-entry),
-#settings .store-count + :is(label, .store-entry, .ship-entry) {
-  border-radius: 6px 6px 0 0;
-}
-
-#settings fieldset > :is(label, .store-entry, .ship-entry):is(:last-child, :has(+ button)) {
+#settings fieldset > :is(label, .store-entry, .ship-entry):last-child {
   border-bottom: 0;
-  border-radius: 0 0 6px 6px;
-  box-shadow: 0 1px 2px rgba(30, 100, 140, 0.25);
-}
-
-#settings legend + :is(label, .store-entry, .ship-entry):is(:last-child, :has(+ button)) {
-  border-radius: 6px;
+  border-radius: 0 0 3.5px 3.5px;
 }
 
 #settings label {
@@ -1066,7 +1144,7 @@ button.store[data-state='action'] .store-status {
 #settings .store-entry button {
   flex: none;
   padding: 3px 10px;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 #settings .ship-entry {
@@ -1089,24 +1167,48 @@ button.store[data-state='action'] .store-status {
   width: 84px;
   color: var(--text);
   text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 
 #settings fieldset > button {
   clear: both;
   display: block;
-  margin: 8px 6px 4px;
+  margin: 10px 14px;
+}
+
+/* The panel's own action: filled with ink. Orange stays with "Szukaj", the cheapest offer and the focus ring. */
+#settings button.add-store {
+  background: var(--text);
+  color: #fff;
+  font-weight: 700;
+}
+
+#settings button.add-store:hover {
+  background: #2a2f34;
 }
 
 /* ---- The default window (1200 wide) and others just past the single-column limit: the fixed columns give way to the title ---- */
 
 @media (min-width: 1100px) and (max-width: 1349px) {
-  #layout {
-    grid-template-columns: minmax(0, 1fr) 290px;
+  :root {
+    --pad: 20px;
+    --side: 264px;
+    --gap: 26px;
   }
 
-  #stores {
-    padding-right: 16px;
+  .label-name {
+    padding: 0 14px;
+  }
+
+  .label-cell {
+    padding-inline: 14px;
+  }
+
+  .label-count {
+    min-width: 112px;
+  }
+
+  #search-form button[type='submit'] {
+    padding: 0 24px;
   }
 
   /* Lets the price fields, the search field and "Wyczyść filtry" share the colour row. */
@@ -1120,20 +1222,22 @@ button.store[data-state='action'] .store-status {
     padding-inline: 8px;
   }
 
-  td.thumb {
-    width: 58px;
+  table.sheet td.q {
+    width: 50px;
+    padding-left: 10px;
   }
 
-  table.sheet td:first-child {
+  table.sheet td.thumb {
+    width: 61px;
     padding-left: 10px;
   }
 
   td.store {
-    width: 130px;
+    width: 122px;
   }
 
   td.availability {
-    width: 104px;
+    width: 138px;
   }
 
   td.price {
@@ -1144,12 +1248,23 @@ button.store[data-state='action'] .store-status {
 /* ---- Narrow window: one column, the stores between the toolbar and the list ---- */
 
 @media (max-width: 1099px) {
+  :root {
+    --pad: 24px;
+  }
+
+  /* The label takes the full width; "Hurtownie i ustawienia" goes under it. */
+  #search-form {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 8px;
+  }
+
   #layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
-    padding: 14px 24px 28px;
+    padding: 6px calc(var(--pad) - var(--bar)) 28px var(--pad);
     overflow-y: auto;
+    scrollbar-gutter: stable;
   }
 
   #main-col {
@@ -1167,25 +1282,17 @@ button.store[data-state='action'] .store-status {
     min-height: auto;
     overflow: visible;
     padding: 0;
+    margin-bottom: 12px;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 10px;
   }
 
-  /* Only under a visible toolbar; without one the band is the first thing in the column. */
-  #layout:has(#toolbar:not([hidden])) #stores {
-    margin-top: 10px;
-  }
-
   .stores-title {
     flex: none;
     margin: 0 4px 0 0;
-  }
-
-  .store-list {
-    flex: 1 0 100%;
-    margin: 0;
+    padding: 0;
   }
 
   .notices {
@@ -1196,7 +1303,6 @@ button.store[data-state='action'] .store-status {
     flex-wrap: wrap;
     gap: 0 22px;
     padding: 2px 10px;
-    font-size: 13px;
   }
 
   .notices .notice {
@@ -1215,6 +1321,8 @@ button.store[data-state='action'] .store-status {
 
   /* Every selected store, side by side in a wrapping row. */
   .store-list {
+    flex: 1 0 100%;
+    margin: 0;
     display: flex;
     flex-wrap: wrap;
     gap: 0 16px;
@@ -1229,14 +1337,7 @@ button.store[data-state='action'] .store-status {
     flex: 0 1 auto;
     max-width: 100%;
     gap: 6px;
-    padding: 1px 4px;
-    font-size: 13px;
-  }
-
-  .store-list .sq {
-    width: 12px;
-    height: 12px;
-    line-height: 12px;
+    padding: 2px 4px;
   }
 
   .store-status {
@@ -1245,23 +1346,70 @@ button.store[data-state='action'] .store-status {
     text-align: left;
   }
 
-
-  #settings {
-    margin-top: 16px;
-  }
-
   #results:empty {
     display: none;
   }
 }
 
 @media (max-width: 760px) {
+  /* The label wraps: name, field and button on the first line, the count on a second one under a rule. */
+  .label {
+    flex-wrap: wrap;
+  }
+
+  .label-name {
+    padding: 0 12px;
+  }
+
+  .label-cell {
+    padding-inline: 12px;
+  }
+
+  .label-query {
+    min-height: 54px;
+  }
+
+  #search-form button[type='submit'] {
+    padding: 0 18px;
+  }
+
+  .label-count {
+    order: 1;
+    flex: 1 0 100%;
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: flex-start;
+    gap: 10px;
+    padding-block: 5px;
+    border-left: 0;
+    border-top: 1px solid var(--text);
+  }
+
+  #answered {
+    font-size: 18px;
+  }
+
+  table.sheet td.q {
+    width: 46px;
+    padding-left: 8px;
+  }
+
+  .qtag {
+    width: 38px;
+  }
+
+  table.sheet td.thumb {
+    width: 59px;
+    padding-left: 8px;
+  }
+
   td.store {
-    width: 120px;
+    width: 128px;
   }
 
   td.availability {
     width: 72px;
+    white-space: normal;
   }
 
   td.price {
@@ -1269,10 +1417,11 @@ button.store[data-state='action'] .store-status {
   }
 }
 
-/* The store wizard's panel (teach.html): one question at a time beside the store page. */
+/* ---- The store wizard's panel (teach.html): one question at a time beside the store page ---- */
+
 body.teach-panel {
   background: var(--panel);
-  border-left: 1px solid var(--line);
+  border-left: var(--frame);
 }
 
 #teach {
@@ -1290,24 +1439,25 @@ body.teach-panel {
 }
 
 #teach .step-no {
-  font-size: 12px;
+  font: 500 11px/1.3 var(--font-code);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.08em;
   color: var(--muted);
 }
 
 #teach h1.question,
 #teach p.question {
-  font-size: 17px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
   margin: 0;
 }
 
 #teach .reading {
   padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--bg);
+  border: 1px solid var(--text);
+  border-radius: var(--r);
+  background: var(--hover);
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1326,21 +1476,22 @@ body.teach-panel {
   color: var(--muted);
 }
 
+/* Something went wrong and the user has to react. */
 #teach .message {
-  color: var(--warn);
+  color: var(--bad);
+  font-weight: 700;
 }
 
 #teach .notice {
-  padding: 8px 10px;
-  border: 1px solid var(--warn);
-  border-radius: 6px;
-  color: var(--warn);
-  font-weight: 600;
+  padding: 8px 12px;
+  border: 1.5px solid var(--bad);
+  border-radius: var(--r);
+  font-weight: 700;
 }
 
 #teach .warning {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 #teach .notes {
@@ -1357,20 +1508,15 @@ body.teach-panel {
 }
 
 #teach .field-label {
-  font-size: 13px;
+  font-size: 14px;
   color: var(--muted);
 }
 
 #teach input[type='text'] {
-  font: inherit;
   padding: 7px 10px;
-  border: 1px solid var(--edge);
-  border-radius: 6px;
-}
-
-#teach input[type='text']:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  border: 1px solid var(--text);
+  border-radius: var(--r-sm);
+  background: var(--panel);
 }
 
 #teach .answers {
@@ -1381,20 +1527,32 @@ body.teach-panel {
 
 #teach .answers button {
   padding: 7px 14px;
-  border: 1px solid var(--edge);
-  border-radius: 6px;
+  border: 1px solid var(--text);
+  border-radius: var(--r-sm);
   background: var(--panel);
+  transition: background-color 0.12s;
 }
 
+#teach .answers button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+/* The answer that moves the wizard on: filled with ink. */
 #teach .answers button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--text);
   color: #fff;
-  font-weight: 600;
+  font-weight: 700;
 }
 
-#teach button:disabled {
-  opacity: 0.5;
+#teach .answers button.primary:hover:not(:disabled) {
+  background: #2a2f34;
+}
+
+#teach button:disabled,
+#teach .answers button.primary:disabled {
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--muted);
   cursor: default;
 }
 
@@ -1402,8 +1560,10 @@ body.teach-panel {
   align-self: flex-start;
   margin-top: 12px;
   border: 0;
+  border-radius: var(--r-sm);
   background: none;
   padding: 0;
   color: var(--muted);
   text-decoration: underline;
+  text-underline-offset: 2px;
 }

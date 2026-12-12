@@ -54,6 +54,14 @@ export function sortStores<T extends { id: string }>(stores: T[], statuses: Map<
     .map((entry) => entry.store);
 }
 
+/** "N z M" for the header: how many of the stores searched and came back; a dash before the first search. */
+export function answeredText(stores: { id: string }[], statuses: Map<string, StoreStatus>): string {
+  if (statuses.size === 0) return '—';
+  // Only a store that searched and came back (ok, empty) has answered; one that needs the user has not.
+  const answered = stores.filter((s) => storeState(statuses.get(s.id)) === 'done').length;
+  return `${answered} z ${stores.length}`;
+}
+
 export function renderStores(
   container: HTMLElement,
   stores: { id: string; name: string; userAdded?: boolean; supported?: boolean }[],
@@ -61,9 +69,7 @@ export function renderStores(
   /** The store the results are narrowed to, or null. */
   activeFilter: string | null = null,
 ): void {
-  // Only a store that searched and came back (ok, empty) has answered; one that needs the user has not.
-  const answered = stores.filter((s) => storeState(statuses.get(s.id)) === 'done').length;
-  const title = el('h2', 'stores-title', 'Twoje hurtownie' + (statuses.size > 0 ? ` · ${answered} z ${stores.length} odpowiedziało` : ''));
+  const title = el('h2', 'stores-title', 'Twoje hurtownie');
 
   // One slip for everything that needs the user: a row per store, however many there are.
   const rows: HTMLElement[] = [];

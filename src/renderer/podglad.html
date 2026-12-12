@@ -10,9 +10,12 @@
   <body>
     <header>
       <form id="search-form">
-        <button type="button" id="settings-toggle" class="well" title="Ustawienia" aria-label="Ustawienia" aria-controls="settings" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5" stroke-width="3" stroke-dasharray="3.34 3.34" stroke-dashoffset="1.67" /><circle cx="12" cy="12" r="6.5" stroke-width="2" /><circle cx="12" cy="12" r="2.4" stroke-width="2" /></svg></button>
-        <input id="query" type="text" placeholder="np. lcd iphone 13" autocomplete="off" spellcheck="false" autofocus />
-        <button type="submit">Szukaj</button>
+        <div class="label">
+          <span class="label-name">Wycena<br />Części</span>
+          <label class="label-cell label-query"><span class="cap">Szukana część</span><input id="query" type="text" placeholder="np. lcd iphone 13" autocomplete="off" spellcheck="false" autofocus /></label>
+          <span class="label-cell label-count"><span class="cap">Odpowiedziało</span><output id="answered">—</output></span>
+          <button type="submit">Szukaj</button>
+        </div>
         <button type="button" id="settings-link" aria-controls="settings" aria-expanded="false">Hurtownie i ustawienia</button>
       </form>
     </header>

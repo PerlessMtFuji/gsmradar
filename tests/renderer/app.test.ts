@@ -79,6 +79,18 @@ describe('main window', () => {
     expect(api.setSettings).toHaveBeenLastCalledWith({ ...settings, sort: 'price-desc', availableFirst: true });
   });
 
+  it('shows in the header how many stores answered, and a dash before the first search', async () => {
+    expect($('#answered').textContent).toBe('—');
+    $<HTMLInputElement>('#query').value = 'lcd';
+    $<HTMLFormElement>('#search-form').requestSubmit();
+    await flush();
+    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'searching' }, products: [] });
+    expect($('#answered').textContent).toBe('0 z 1');
+    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: false }, products: [product()] });
+    expect($('#answered').textContent).toBe('1 z 1');
+    expect(document.querySelector('#stores h2.stores-title')?.textContent).toBe('Twoje hurtownie');
+  });
+
   it('filters the results by a pressed toggle', async () => {
     await searchFor('lcd', [product(), product({ title: 'LCD iPhone 13 biały' })]);
     expect(document.querySelectorAll('tr.result').length).toBe(2);
@@ -215,7 +227,7 @@ describe('main window layout', () => {
   it('opens settings in place of the results and brings them back on Escape', async () => {
     await searchFor('lcd', twoOffers);
     const field = $<HTMLInputElement>('#query');
-    $('#settings-toggle').click();
+    $('#settings-link').click();
     expect($('#settings').hidden).toBe(false);
     expect([$('#toolbar').hidden, $('#results').hidden]).toEqual([true, true]);
     expect($('#settings').firstElementChild?.className).toBe('close-settings');
@@ -241,7 +253,7 @@ describe('main window layout', () => {
 
   it('keeps the settings panel as typed while a store update arrives', async () => {
     await searchFor('lcd', [product()]);
-    $('#settings-toggle').click();
+    $('#settings-link').click();
     const timeout = $<HTMLInputElement>('#settings input[name=timeout]');
     timeout.value = '33';
     push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 2, guest: false }, products: twoOffers });
@@ -255,18 +267,19 @@ describe('main window layout', () => {
   });
 
   it('moves focus to the way back when settings open, and keeps the toggles in step', () => {
-    const toggles = ['#settings-toggle', '#settings-link'].map((id) => $(id));
-    expect(toggles.map((t) => t.getAttribute('aria-controls'))).toEqual(['settings', 'settings']);
-    expect(toggles.map((t) => t.getAttribute('aria-expanded'))).toEqual(['false', 'false']);
+    expect(document.querySelector('#settings-toggle')).toBeNull();
+    const toggles = ['#settings-link'].map((id) => $(id));
+    expect(toggles.map((t) => t.getAttribute('aria-controls'))).toEqual(['settings']);
+    expect(toggles.map((t) => t.getAttribute('aria-expanded'))).toEqual(['false']);
     $('#settings-link').click();
     expect(document.activeElement).toBe($('#settings button.close-settings'));
-    expect(toggles.map((t) => t.getAttribute('aria-expanded'))).toEqual(['true', 'true']);
-    $('#settings-toggle').click();
-    expect(toggles.map((t) => t.getAttribute('aria-expanded'))).toEqual(['false', 'false']);
+    expect(toggles.map((t) => t.getAttribute('aria-expanded'))).toEqual(['true']);
+    $('#settings-link').click();
+    expect(toggles.map((t) => t.getAttribute('aria-expanded'))).toEqual(['false']);
   });
 
   it('closes the settings when a search is submitted', async () => {
-    $('#settings-toggle').click();
+    $('#settings-link').click();
     await searchFor('lcd', [product()]);
     expect($('#settings').hidden).toBe(true);
     expect($('#results').hidden).toBe(false);
@@ -537,7 +550,7 @@ describe('main window with a store added by the user', () => {
 
 describe('settings panel store management', () => {
   const own: StoreInfo = { id: 'u-nowa-pl', name: 'Nowa', userAdded: true, currency: 'PLN', supported: false, overridesSupported: false };
-  const openSettings = () => $('#settings-toggle').click();
+  const openSettings = () => $('#settings-link').click();
 
   beforeEach(async () => {
     initialStores = [{ id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN', supported: false, overridesSupported: false }, own];
@@ -651,7 +664,7 @@ describe('main window and the selection of stores', () => {
     await startWith(['gsmok', 'u-nowa-pl']);
     await searchFor('lcd', [product()]);
     push({ searchId: 1, storeId: own.id, status: { kind: 'searching' }, products: [] });
-    $('#settings-toggle').click();
+    $('#settings-link').click();
     expect($('#settings .store-count').textContent).toBe('wybrano 2 z 2');
 
     const tick = $<HTMLInputElement>('#settings input[name=store][value="gsmok"]');
@@ -679,7 +692,7 @@ describe('main window and the selection of stores', () => {
   it('asks to choose stores again once the last one is unticked', async () => {
     await startWith(['gsmok']);
     await searchFor('lcd', [product()]);
-    $('#settings-toggle').click();
+    $('#settings-link').click();
     $<HTMLInputElement>('#settings input[name=store][value="gsmok"]').click();
     await flush();
     expect($('#results .no-stores')).not.toBeNull();
@@ -691,7 +704,7 @@ describe('main window and the selection of stores', () => {
 
   it('does not redraw the panel for other fields, so typing is not interrupted', async () => {
     await startWith(['gsmok']);
-    $('#settings-toggle').click();
+    $('#settings-link').click();
     const cost = $<HTMLInputElement>('#settings input[name=shipCost][data-ship-store="gsmok"]');
     cost.value = '12';
     cost.dispatchEvent(new Event('change', { bubbles: true }));

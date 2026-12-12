@@ -46,7 +46,7 @@ export async function runSmoke(win: BrowserWindow, query: string, screenshotFile
   console.log(JSON.stringify({ storeWindows: others.map((w) => ({ title: w.getTitle(), url: w.webContents.getURL() })) }, null, 2));
   writeFileSync(screenshotFile, (await wc.capturePage()).toPNG());
 
-  await wc.executeJavaScript("document.getElementById('settings-toggle').click()");
+  await wc.executeJavaScript("document.getElementById('settings-link').click()");
   await sleep(300);
   console.log('settings panel:', await wc.executeJavaScript("(() => { const p = document.getElementById('settings'); return JSON.stringify({ hidden: p.hidden, fields: p.querySelectorAll('input').length, height: p.getBoundingClientRect().height }); })()"));
   writeFileSync(screenshotFile.replace(/.png$/, '-settings.png'), (await wc.capturePage()).toPNG());

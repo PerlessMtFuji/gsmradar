@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { renderStores, sortStores, storeNotice, storeState, type StoreState } from '../../src/renderer/storesView';
+import { answeredText, renderStores, sortStores, storeNotice, storeState, type StoreState } from '../../src/renderer/storesView';
 import type { StoreStatus } from '../../src/shared/types';
 
 const text = (node: Element | null | undefined): string => node?.textContent ?? '';
@@ -49,11 +49,17 @@ describe('renderStores', () => {
       ['new', { kind: 'searching' }],
     ]);
     renderStores(el, stores, statuses);
-    expect(text(el.querySelector('h2.stores-title'))).toBe('Twoje hurtownie · 1 z 3 odpowiedziało');
+    // The count lives in the header now; the column heading is only a name.
+    expect(text(el.querySelector('h2.stores-title'))).toBe('Twoje hurtownie');
+    expect(answeredText(stores, statuses)).toBe('1 z 3');
     // Results first, then the store still searching, the one that needs the user last.
     const buttons = [...el.querySelectorAll<HTMLElement>('ul.store-list button.store')];
     expect(buttons.map((b) => b.dataset['state'])).toEqual(['done', 'busy', 'action']);
     expect(buttons.map((b) => text(b.querySelector('.store-status')))).toEqual(['✓ 12', 'szuka…', 'zaloguj']);
+  });
+
+  it('gives a dash for the answered count before the first search', () => {
+    expect(answeredText(stores, new Map())).toBe('—');
   });
 
   it('shows names only before the first search', () => {
