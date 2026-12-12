@@ -196,6 +196,8 @@ async function search(): Promise<void> {
   productsByStore.clear();
   currentQuery = query;
   filters = NO_FILTERS;
+  // "pokaż" under the previous results switched this off for those results only.
+  onlyMatching.checked = true;
   toggled.clear();
   filtersBar.reset();
   resetThumbCache();

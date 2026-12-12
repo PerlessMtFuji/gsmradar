@@ -119,6 +119,17 @@ describe('main window', () => {
     expect(document.querySelectorAll('tr.result').length).toBe(1);
   });
 
+  it('turns "tylko pasujące" back on for every new search', async () => {
+    await searchFor('lcd', [product(), product({ title: 'Bateria iPhone 13', url: 'https://gsmok.pl/p/2' })]);
+    expect(document.querySelectorAll('tr.result').length).toBe(1);
+    $('#results button.show-hidden').click();
+    expect($<HTMLInputElement>('#only-matching').checked).toBe(false);
+    expect(document.querySelectorAll('tr.result').length).toBe(2);
+    await searchFor('lcd', [product(), product({ title: 'Bateria iPhone 13', url: 'https://gsmok.pl/p/2' })]);
+    expect($<HTMLInputElement>('#only-matching').checked).toBe(true);
+    expect(document.querySelectorAll('tr.result').length).toBe(1);
+  });
+
   it('opens the offer once from its title button, the keyboard handle of the row', async () => {
     await searchFor('lcd', [product()]);
     const offer = $<HTMLButtonElement>('tr.result td.title button.offer');

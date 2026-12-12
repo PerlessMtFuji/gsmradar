@@ -71,3 +71,10 @@ describe('withPartWords', () => {
     expect(g).toEqual(expect.arrayContaining(['lcd', 'oled', 'ekranik', 'wyświetlacz', 'ekran', 'display', 'screen']));
   });
 });
+
+describe('"usb" as the charging port', () => {
+  it('is never translated in the phrase sent to a store', () => {
+    expect(translateQuery('s23 usb', 'pl')).toBe('s23 usb');
+    expect(translateQuery('s23 usb', 'en')).toBe('s23 usb');
+  });
+});

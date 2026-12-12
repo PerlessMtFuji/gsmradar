@@ -20,6 +20,12 @@ export const PART_WORDS: readonly { pl: string[]; en: string[] }[] = [
   { pl: ['antena'], en: ['antenna'] },
 ];
 
+/**
+ * Words that stand for a dictionary entry only when titles are matched; the phrase sent to a store keeps them.
+ * "usb" is how the charging port is asked for ("s23 usb"), while shops call it by its full name.
+ */
+export const MATCH_ONLY: readonly string[][] = [['usb', 'złącze ładowania', 'gniazdo ładowania', 'charging port', 'charge connector']];
+
 interface Word {
   token: string;
   start: number;
@@ -75,14 +81,14 @@ export function translateQuery(query: string, lang: QueryLang): string {
   return out + query.slice(copied);
 }
 
-/** Lexicon użytkownika z dołożonymi grupami słownika (pl ∪ en każdej pary). */
+/** Lexicon użytkownika z dołożonymi grupami słownika (pl ∪ en każdej pary) i słowami tylko do dopasowania. */
 export function withPartWords(lexicon: Lexicon): Lexicon {
   type Group = { phrases: string[]; keys: Set<string> };
   const make = (phrases: string[]): Group => ({ phrases, keys: new Set(phrases.map((p) => tokenize(p).join(' '))) });
 
   const groups: Group[] = lexicon.synonyms.map((g) => make([...g]));
-  for (const entry of PART_WORDS) {
-    let merged = make([...entry.pl, ...entry.en]);
+  for (const phrases of [...PART_WORDS.map((entry) => [...entry.pl, ...entry.en]), ...MATCH_ONLY]) {
+    let merged = make([...phrases]);
     // Merge into one every group (user's or dictionary's) that shares a phrase.
     for (let k = groups.length - 1; k >= 0; k--) {
       const g = groups[k] as Group;

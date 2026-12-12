@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import lexicon from '../../resources/lexicon.default.json';
 import { createMatcher } from '../../src/shared/filter';
+import { withPartWords } from '../../src/shared/partWords';
 
 const m = (q: string, t: string) => createMatcher(q, lexicon)(t);
 
@@ -68,4 +69,18 @@ describe('createMatcher', () => {
   it('lets everything through for an empty query', () => {
     expect(m('', 'cokolwiek')).toBe(true);
   });
+});
+
+describe('"usb" in the query', () => {
+  const matches = createMatcher('s23 usb', withPartWords({ synonyms: [], variants: ['plus', 'ultra', 'fe'] }));
+
+  it.each(['Złącze ładowania Samsung Galaxy S23', 'Gniazdo ładowania S23', 'Charging port Galaxy S23', 'Płytka USB S23'])(
+    'matches the charging port however the title names it: %s',
+    (title) => expect(matches(title)).toBe(true),
+  );
+
+  it.each(['Złącze ładowania Galaxy S23 Ultra', 'Płytka USB Galaxy S23+', 'Bateria Galaxy S23'])(
+    'still hides another variant or another part: %s',
+    (title) => expect(matches(title)).toBe(false),
+  );
 });
