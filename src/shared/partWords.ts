@@ -23,8 +23,13 @@ export const PART_WORDS: readonly { pl: string[]; en: string[] }[] = [
 /**
  * Words that stand for a dictionary entry only when titles are matched; the phrase sent to a store keeps them.
  * "usb" is how the charging port is asked for ("s23 usb"), while shops call it by its full name.
+ * "moto" is how a Motorola is asked for ("moto edge 70"), while shops write "Motorola Edge 70" as often as
+ * "Motorola Moto Edge 70" — and the other way round for "motorola g54" against "Moto G54".
  */
-export const MATCH_ONLY: readonly string[][] = [['usb', 'złącze ładowania', 'gniazdo ładowania', 'charging port', 'charge connector']];
+export const MATCH_ONLY: readonly string[][] = [
+  ['usb', 'złącze ładowania', 'gniazdo ładowania', 'charging port', 'charge connector'],
+  ['moto', 'motorola'],
+];
 
 interface Word {
   token: string;

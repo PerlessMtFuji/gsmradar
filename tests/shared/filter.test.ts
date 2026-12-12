@@ -86,6 +86,33 @@ describe('"usb" in the query', () => {
   );
 });
 
+describe('"moto" and "motorola" in the query', () => {
+  const lex = withPartWords({ synonyms: [], variants: ['pro', 'plus', 'neo'] });
+  const moto = createMatcher('moto edge 70 fusion lcd', lex);
+  const motorola = createMatcher('motorola g54 lcd', lex);
+
+  // Titles as the stores wrote them for "moto edge 70 fusion lcd".
+  it.each([
+    'LCD MOTOROLA EDGE 70 FUSION 2026 BLACK ORYGINALNY',
+    'Oryginalny Wyświetlacz LCD + Ekran Dotykowy Motorola Edge 70 Fusion Niebieski (XT2605)',
+    'WYŚWIETLACZ LCD DO MOTOROLA EDGE 70 FUSION Z RAMKĄ CZARNY 5D68C32061 5D68C32056 ORYGINAŁ SERVICE PACK',
+    'WYŚWIETLACZ LCD DO MOTOROLA MOTO EDGE 70 FUSION BIAŁY Z RAMKĄ 5D68C32063 ORYGINAŁ SERVICE PACK',
+    'Wyświetlacz z ramką do Motorola Edge 70 Fusion Oryginał Czarny',
+    'Wyświetlacz OLED do Motorola Edge 70 Fusion Czarny',
+  ])('"moto" finds a title that says only "Motorola": %s', (title) => expect(moto(title)).toBe(true));
+
+  it('"motorola" finds a title that says only "Moto"', () => {
+    expect(motorola('Wyświetlacz LCD Moto G54')).toBe(true);
+  });
+
+  it.each([
+    'WYŚWIETLACZ LCD DO MOTOROLA MOTO EDGE 50 FUSION Z RAMKĄ NIEBIESKI ORYGINAŁ SERVICE PACK',
+    'Wyświetlacz LCD Motorola Edge 70 Pro',
+    'Bateria Motorola Edge 70 Fusion',
+    'Wyświetlacz LCD Samsung Edge 70 Fusion',
+  ])('still hides another model, variant, part or maker: %s', (title) => expect(moto(title)).toBe(false));
+});
+
 describe('createMatcher with the phone base', () => {
   const phones = buildPhoneIndex([
     ['Samsung Galaxy S23', ['SM-S911B']],
