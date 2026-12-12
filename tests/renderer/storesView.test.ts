@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { renderStores, storeNotice, storeState, type StoreState } from '../../src/renderer/storesView';
+import { renderStores, sortStores, storeNotice, storeState, type StoreState } from '../../src/renderer/storesView';
 import type { StoreStatus } from '../../src/shared/types';
 
 const text = (node: Element | null | undefined): string => node?.textContent ?? '';
@@ -50,9 +50,10 @@ describe('renderStores', () => {
     ]);
     renderStores(el, stores, statuses);
     expect(text(el.querySelector('h2.stores-title'))).toBe('Twoje hurtownie · 1 z 3 odpowiedziało');
+    // Results first, then the store still searching, the one that needs the user last.
     const buttons = [...el.querySelectorAll<HTMLElement>('ul.store-list button.store')];
-    expect(buttons.map((b) => b.dataset['state'])).toEqual(['done', 'action', 'busy']);
-    expect(buttons.map((b) => text(b.querySelector('.store-status')))).toEqual(['✓ 12', 'zaloguj', 'szuka…']);
+    expect(buttons.map((b) => b.dataset['state'])).toEqual(['done', 'busy', 'action']);
+    expect(buttons.map((b) => text(b.querySelector('.store-status')))).toEqual(['✓ 12', 'szuka…', 'zaloguj']);
   });
 
   it('shows names only before the first search', () => {
@@ -126,5 +127,83 @@ describe('renderStores', () => {
     renderStores(el, stores, statuses);
     expect(el.querySelector('img')).toBeNull();
     expect(text(el.querySelector('.store-status'))).toBe('błąd: <img src=x>');
+  });
+});
+
+describe('sortStores', () => {
+  const ids = (list: { id: string }[]) => list.map((s) => s.id);
+  const of = (...list: string[]) => list.map((id) => ({ id }));
+
+  it('puts results first, then searching, nothing found, needing the user, and never searched', () => {
+    const statuses = new Map<string, StoreStatus>([
+      ['login', { kind: 'login' }],
+      ['empty', { kind: 'empty' }],
+      ['busy', { kind: 'searching' }],
+      ['ok', { kind: 'ok', count: 3, guest: false }],
+      ['error', { kind: 'error', message: 'x' }],
+    ]);
+    expect(ids(sortStores(of('idle', 'login', 'empty', 'busy', 'ok', 'error'), statuses))).toEqual(['ok', 'busy', 'empty', 'login', 'error', 'idle']);
+  });
+
+  it('orders stores with results by the number of offers, most first', () => {
+    const statuses = new Map<string, StoreStatus>([
+      ['a', { kind: 'ok', count: 2, guest: false }],
+      ['b', { kind: 'ok', count: 40, guest: true }],
+      ['c', { kind: 'ok', count: 7, guest: false }],
+    ]);
+    expect(ids(sortStores(of('a', 'b', 'c'), statuses))).toEqual(['b', 'c', 'a']);
+  });
+
+  it('keeps the given order among equals, and leaves the given list alone', () => {
+    const given = of('x', 'y', 'z');
+    const statuses = new Map<string, StoreStatus>([
+      ['y', { kind: 'ok', count: 5, guest: false }],
+      ['z', { kind: 'ok', count: 5, guest: false }],
+    ]);
+    expect(ids(sortStores(given, statuses))).toEqual(['y', 'z', 'x']);
+    expect(ids(given)).toEqual(['x', 'y', 'z']);
+    expect(ids(sortStores(given, new Map()))).toEqual(['x', 'y', 'z']);
+  });
+});
+
+describe('renderStores: narrowing the results to one store', () => {
+  const stores = [
+    { id: 'gsmok', name: 'GSMOK' },
+    { id: 'ccs', name: 'CCS' },
+  ];
+  const statuses = new Map<string, StoreStatus>([
+    ['gsmok', { kind: 'ok', count: 12, guest: false }],
+    ['ccs', { kind: 'empty' }],
+  ]);
+  const draw = (active: string | null) => {
+    const el = document.createElement('div');
+    renderStores(el, stores, statuses, active);
+    return el;
+  };
+  const filter = (el: HTMLElement, id: string) => el.querySelector<HTMLButtonElement>(`ul.store-list button.store-filter[data-store-id="${id}"]`);
+
+  it('makes a store with results a toggle, and one without results inert', () => {
+    const el = draw(null);
+    expect(filter(el, 'gsmok')?.disabled).toBe(false);
+    expect(filter(el, 'gsmok')?.getAttribute('aria-pressed')).toBe('false');
+    expect(filter(el, 'ccs')?.disabled).toBe(true);
+    expect(filter(el, 'ccs')?.hasAttribute('aria-pressed')).toBe(false);
+  });
+
+  it('shows which store the results are narrowed to', () => {
+    expect(filter(draw('gsmok'), 'gsmok')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it("gives every store its own button for opening the store's window", () => {
+    const open = [...draw(null).querySelectorAll<HTMLButtonElement>('ul.store-list button.store-open')];
+    expect(open.map((b) => b.dataset['storeId'])).toEqual(['gsmok', 'ccs']);
+    expect(open.map((b) => b.getAttribute('aria-label'))).toEqual(['Otwórz okno: GSMOK', 'Otwórz okno: CCS']);
+    expect(open.every((b) => !b.disabled && b.type === 'button')).toBe(true);
+  });
+
+  it('marks the notice actions as openers too', () => {
+    const el = document.createElement('div');
+    renderStores(el, stores, new Map<string, StoreStatus>([['ccs', { kind: 'login' }]]), null);
+    expect(el.querySelector('.notices button.store-open')?.getAttribute('aria-label')).toBe('Zaloguj: CCS');
   });
 });

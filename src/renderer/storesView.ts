@@ -34,10 +34,32 @@ export function storeNotice(status: StoreStatus | undefined): string | null {
   return null;
 }
 
+/** Where a store stands in the list: results first, then still searching, nothing found, needing the user, never searched. */
+function rank(status: StoreStatus | undefined): number {
+  if (!status) return 4;
+  if (status.kind === 'ok') return 0;
+  const state = storeState(status);
+  return state === 'busy' ? 1 : state === 'done' ? 2 : 3;
+}
+
+/** The stores in the order of the list: by rank, stores with results by the number of offers (most first), equals as given. */
+export function sortStores<T extends { id: string }>(stores: T[], statuses: Map<string, StoreStatus>): T[] {
+  const count = (s: T): number => {
+    const status = statuses.get(s.id);
+    return status?.kind === 'ok' ? status.count : 0;
+  };
+  return stores
+    .map((store, index) => ({ store, index }))
+    .sort((a, b) => rank(statuses.get(a.store.id)) - rank(statuses.get(b.store.id)) || count(b.store) - count(a.store) || a.index - b.index)
+    .map((entry) => entry.store);
+}
+
 export function renderStores(
   container: HTMLElement,
   stores: { id: string; name: string; userAdded?: boolean; supported?: boolean }[],
   statuses: Map<string, StoreStatus>,
+  /** The store the results are narrowed to, or null. */
+  activeFilter: string | null = null,
 ): void {
   // Only a store that searched and came back (ok, empty) has answered; one that needs the user has not.
   const answered = stores.filter((s) => storeState(statuses.get(s.id)) === 'done').length;
@@ -50,7 +72,7 @@ export function renderStores(
     const notice = storeNotice(status);
     if (notice === null) continue;
     const box = el('div', 'notice');
-    const open = el('button', 'store', notice === 'zaloguj' ? 'Zaloguj' : 'Otwórz');
+    const open = el('button', 'store store-open', notice === 'zaloguj' ? 'Zaloguj' : 'Otwórz');
     open.type = 'button';
     open.dataset['storeId'] = store.id;
     open.setAttribute('aria-label', `${notice === 'zaloguj' ? 'Zaloguj' : 'Otwórz'}: ${store.name}`);
@@ -61,20 +83,31 @@ export function renderStores(
   notices.append(...rows);
 
   const list = el('ul', 'store-list');
-  for (const store of stores) {
+  for (const store of sortStores(stores, statuses)) {
     const status = statuses.get(store.id);
-    const button = el('button', 'store');
+    // The row itself narrows the results to the store; only a store with results has anything to narrow to.
+    const button = el('button', 'store store-filter');
     button.type = 'button';
     button.dataset['storeId'] = store.id;
     button.dataset['state'] = storeState(status);
+    if (status?.kind === 'ok') {
+      button.setAttribute('aria-pressed', String(activeFilter === store.id));
+      button.title = activeFilter === store.id ? 'Pokaż oferty wszystkich hurtowni' : 'Pokaż tylko oferty tej hurtowni';
+    } else {
+      button.disabled = true;
+    }
     const square = el('i', 'sq');
     square.setAttribute('aria-hidden', 'true');
     // The spaces keep the accessible name readable: "GSMOK własna ✓ 12".
     button.append(square, el('span', 'store-name', store.name));
     if (store.userAdded) button.append(' ', ownStoreMarker());
     if (status) button.append(' ', el('span', 'store-status', statusLabel(status, { supported: store.supported === true })));
+    const open = el('button', 'store-open', 'otwórz');
+    open.type = 'button';
+    open.dataset['storeId'] = store.id;
+    open.setAttribute('aria-label', `Otwórz okno: ${store.name}`);
     const item = el('li');
-    item.append(button);
+    item.append(button, open);
     list.append(item);
   }
 

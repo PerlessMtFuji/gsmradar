@@ -40,6 +40,8 @@ let settings: Settings = DEFAULT_SETTINGS;
 let lexicon: Lexicon = { synonyms: [], variants: [] };
 /** Narrows the current results only; every new search starts unfiltered. */
 let filters: Filters = NO_FILTERS;
+/** The store the results are narrowed to from the stores column, or null. */
+let storeFilter: string | null = null;
 
 let currentSearchId = 0;
 let currentQuery = '';
@@ -66,10 +68,12 @@ function focusedTarget(): (() => HTMLElement | undefined) | null {
         .find((tr) => tr.dataset['url'] === url && tr.dataset['storeId'] === storeId)
         ?.querySelector<HTMLElement>('button.offer') ?? undefined;
   }
-  if (active.matches('button.store') && storesColumn.contains(active)) {
+  if (active.matches('button.store, button.store-open') && storesColumn.contains(active)) {
     const storeId = active.dataset['storeId'];
     const within = active.closest('.notices') ? '.notices' : '.store-list';
-    return () => [...storesColumn.querySelectorAll<HTMLElement>(`${within} button.store`)].find((b) => b.dataset['storeId'] === storeId);
+    // In the list a store has two buttons: the row that narrows the results and the one that opens its window.
+    const kind = active.matches('button.store-filter') ? 'button.store-filter' : 'button.store-open';
+    return () => [...storesColumn.querySelectorAll<HTMLElement>(`${within} ${kind}`)].find((b) => b.dataset['storeId'] === storeId);
   }
   return null;
 }
@@ -78,8 +82,11 @@ function render(): void {
   const refocus = focusedTarget();
   // Only the stores the user selected exist for the window: the column, the statuses and the rows.
   const selected = selectedStores(stores, settings);
-  renderStores(storesColumn, selected, statuses);
-  const arranged = arrangeResults([...productsByStore.values()].flat(), {
+  // The results can be narrowed only to a store that has some: one that lost them, was deselected or removed lets go.
+  if (storeFilter !== null && (statuses.get(storeFilter)?.kind !== 'ok' || !selected.some((s) => s.id === storeFilter))) storeFilter = null;
+  renderStores(storesColumn, selected, statuses, storeFilter);
+  const shown = storeFilter === null ? [...productsByStore.values()].flat() : (productsByStore.get(storeFilter) ?? []);
+  const arranged = arrangeResults(shown, {
     query: currentQuery,
     lexicon,
     onlyMatching: onlyMatching.checked,
@@ -109,8 +116,21 @@ function render(): void {
     const note = emptyNote(selected);
     if (note) results.replaceChildren(note);
   }
+  if (storeFilter !== null) results.prepend(storeFilterNote(storeNames.get(storeFilter) ?? storeFilter));
   // A store update must not take the keyboard away, nor scroll the list to follow it.
   refocus?.()?.focus({ preventScroll: true });
+}
+
+/** Says the list holds one store's offers only, with the way back to all of them. */
+function storeFilterNote(name: string): HTMLElement {
+  const note = document.createElement('p');
+  note.className = 'store-filter-note';
+  const all = document.createElement('button');
+  all.type = 'button';
+  all.className = 'show-all-stores';
+  all.textContent = 'pokaż wszystkie';
+  note.append(`Tylko ${name} — `, all);
+  return note;
 }
 
 /**
@@ -196,6 +216,7 @@ async function search(): Promise<void> {
   productsByStore.clear();
   currentQuery = query;
   filters = NO_FILTERS;
+  storeFilter = null;
   // "pokaż" under the previous results switched this off for those results only.
   onlyMatching.checked = true;
   toggled.clear();
@@ -259,6 +280,11 @@ results.addEventListener('click', (event) => {
     results.querySelector<HTMLElement>(`.sec[data-quality="${quality}"] .sec-head`)?.focus();
     return;
   }
+  if (target.closest('.show-all-stores')) {
+    storeFilter = null;
+    render();
+    return;
+  }
   if (target.closest('.show-hidden')) {
     onlyMatching.checked = false;
     render();
@@ -276,8 +302,17 @@ results.addEventListener('click', (event) => {
 });
 
 storesColumn.addEventListener('click', (event) => {
-  const storeId = (event.target as HTMLElement).closest<HTMLElement>('button.store')?.dataset['storeId'];
-  if (storeId) void window.api.openStore(storeId);
+  const target = event.target as HTMLElement;
+  const open = target.closest<HTMLElement>('button.store-open')?.dataset['storeId'];
+  if (open) {
+    void window.api.openStore(open);
+    return;
+  }
+  // The row of a store with results narrows the list to it; the same row again shows every store.
+  const narrow = target.closest<HTMLElement>('button.store-filter')?.dataset['storeId'];
+  if (!narrow) return;
+  storeFilter = storeFilter === narrow ? null : narrow;
+  render();
 });
 
 for (const toggle of settingsToggles) toggle.addEventListener('click', toggleSettings);

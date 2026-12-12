@@ -760,7 +760,8 @@ td.thumb:not(.thumb-missing):hover::after {
   white-space: nowrap;
 }
 
-/* Notes under the list. */
+/* Notes above and under the list. */
+.store-filter-note,
 .hidden-note,
 .filtered-note,
 .empty-note {
@@ -776,6 +777,7 @@ td.thumb:not(.thumb-missing):hover::after {
 }
 
 button.show-hidden,
+button.show-all-stores,
 #results button.clear-filters,
 .notices .notice button.store {
   padding: 0;
@@ -868,11 +870,14 @@ button.show-hidden,
 }
 
 .store-list li {
+  display: flex;
+  align-items: flex-start;
   border-bottom: 1px solid rgba(30, 100, 140, 0.24);
 }
 
 .store-list button.store {
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -885,8 +890,39 @@ button.show-hidden,
   transition: background-color 0.12s;
 }
 
-.store-list button.store:hover {
+.store-list button.store:hover:enabled {
   background: rgba(255, 255, 255, 0.6);
+}
+
+/* A store without results has nothing to narrow the list to; it stays as readable as the others. */
+.store-list button.store:disabled {
+  color: inherit;
+  cursor: default;
+}
+
+/* The store the results are narrowed to: a pressed key. */
+.store-list button.store[aria-pressed='true'] {
+  background: var(--panel);
+  box-shadow: var(--emboss);
+}
+
+/* Opens the store's own window: always there, quieter than the row. */
+.store-list button.store-open {
+  flex: none;
+  align-self: center;
+  margin-left: 4px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  font-size: 12px;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.store-list button.store-open:hover {
+  color: var(--navy);
 }
 
 .store-name {
@@ -1193,7 +1229,7 @@ button.store[data-state='action'] .store-status {
   }
 
   .store-list button.store {
-    width: auto;
+    flex: 0 1 auto;
     max-width: 100%;
     gap: 6px;
     padding: 1px 4px;

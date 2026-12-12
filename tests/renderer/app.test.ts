@@ -157,7 +157,7 @@ describe('main window layout', () => {
 
   it("shows the stores in the side column and opens a store's window on click", async () => {
     expect($('#stores').textContent).toContain('GSMOK');
-    $('#stores button.store[data-store-id="gsmok"]').click();
+    $('#stores .store-list button.store-open[data-store-id="gsmok"]').click();
     expect(api.openStore).toHaveBeenCalledWith('gsmok');
 
     await searchFor('lcd', [product()]);
@@ -440,6 +440,76 @@ describe('main window with a store added by the user', () => {
     expect(ownRow?.querySelector('.own-store')?.textContent).toBe('własna');
   });
 
+  const filterOf = (id: string) => $<HTMLButtonElement>(`#stores .store-list button.store-filter[data-store-id="${id}"]`);
+  const note = () => document.querySelector<HTMLElement>('#results p.store-filter-note');
+
+  it('narrows the results to the clicked store and back', async () => {
+    await searchBoth();
+    filterOf('u-nowa-pl').click();
+    expect(rowStores()).toEqual(['u-nowa-pl']);
+    expect(filterOf('u-nowa-pl').getAttribute('aria-pressed')).toBe('true');
+    expect(note()?.textContent).toBe('Tylko Nowa — pokaż wszystkie');
+    expect(note()?.querySelector('button.show-all-stores')?.textContent).toBe('pokaż wszystkie');
+    expect(api.openStore).not.toHaveBeenCalled();
+    expect($('#summary').textContent).toContain('1 oferta');
+
+    // The same store again takes the filter off; so does the note's button.
+    filterOf('u-nowa-pl').click();
+    expect(rowStores().sort()).toEqual(['gsmok', 'u-nowa-pl']);
+    expect(note()).toBeNull();
+    filterOf('gsmok').click();
+    expect(rowStores()).toEqual(['gsmok']);
+    $('#results button.show-all-stores').click();
+    expect(rowStores().sort()).toEqual(['gsmok', 'u-nowa-pl']);
+  });
+
+  it('moves the filter to another store on its click', async () => {
+    await searchBoth();
+    filterOf('gsmok').click();
+    filterOf('u-nowa-pl').click();
+    expect(rowStores()).toEqual(['u-nowa-pl']);
+    expect(filterOf('gsmok').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('starts a new search without the store filter', async () => {
+    await searchBoth();
+    filterOf('u-nowa-pl').click();
+    await searchBoth();
+    expect(rowStores().sort()).toEqual(['gsmok', 'u-nowa-pl']);
+    expect(note()).toBeNull();
+  });
+
+  it('drops the filter when its store no longer has results', async () => {
+    await searchBoth();
+    filterOf('u-nowa-pl').click();
+    push({ searchId: 1, storeId: own.id, status: { kind: 'login' }, products: [] });
+    expect(rowStores()).toEqual(['gsmok']);
+    expect(note()).toBeNull();
+  });
+
+  it('drops the filter when its store is removed', async () => {
+    await searchBoth();
+    filterOf('u-nowa-pl').click();
+    changeStores([{ id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN', supported: false, overridesSupported: false }]);
+    expect(rowStores()).toEqual(['gsmok']);
+    expect(note()).toBeNull();
+  });
+
+  it("opens the store's window from its own button without narrowing the results", async () => {
+    await searchBoth();
+    $(`#stores .store-list button.store-open[data-store-id="u-nowa-pl"]`).click();
+    expect(api.openStore).toHaveBeenCalledWith('u-nowa-pl');
+    expect(rowStores().sort()).toEqual(['gsmok', 'u-nowa-pl']);
+  });
+
+  it('keeps the keyboard on the open button across a redraw', async () => {
+    await searchBoth();
+    const open = () => $<HTMLElement>('#stores .store-list button.store-open[data-store-id="gsmok"]');
+    open().focus();
+    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: false }, products: [product()] });
+    expect(document.activeElement).toBe(open());
+  });
+
   it('drops a removed store from the bar together with its status and rows', async () => {
     await searchBoth();
     expect(rowStores().sort()).toEqual(['gsmok', 'u-nowa-pl']);
@@ -601,7 +671,8 @@ describe('main window and the selection of stores', () => {
     // Ticked again, it waits for the next search without its old status.
     $<HTMLInputElement>('#settings input[name=store][value="gsmok"]').click();
     await flush();
-    expect(chips()).toEqual(['gsmok', 'u-nowa-pl']);
+    // Ticked again it has no status yet, so it stands after the store with results.
+    expect(chips()).toEqual(['u-nowa-pl', 'gsmok']);
     expect(document.querySelector<HTMLElement>('#stores ul.store-list button.store[data-store-id="gsmok"]')?.dataset['state']).toBe('idle');
   });
 
