@@ -7,11 +7,17 @@ Obsługiwane hurtownie: mar-cell.pl, gsmok.pl, magboss.pl, mobilesentrix.eu, mob
 ## Używanie
 
 1. Wpisz frazę (np. `lcd iphone 13`) i naciśnij Enter.
-2. Wyniki ze wszystkich wybranych hurtowni pojawiają się na jednej liście, od najtańszych. Pasek pod polem pokazuje stan każdej hurtowni.
-3. Kliknięcie wiersza otwiera stronę produktu w oknie tej hurtowni.
+2. Wyniki ze wszystkich wybranych hurtowni pojawiają się na jednej liście, od najtańszych. Kolumna „Twoje hurtownie” pokazuje stan każdej hurtowni — najpierw te, które coś znalazły.
+3. Kliknięcie wiersza otwiera stronę produktu w Twojej domyślnej przeglądarce — tam, gdzie zwykle jesteś zalogowany i kupujesz. Wyłączysz to w ustawieniach ⚙ („Otwieraj oferty w mojej przeglądarce”); oferta otwiera się wtedy w oknie hurtowni w programie.
+4. Kliknięcie hurtowni w kolumnie „Twoje hurtownie” zostawia na liście tylko jej oferty; ponowne kliknięcie albo „pokaż wszystkie” nad listą przywraca resztę. Przycisk „otwórz” obok nazwy otwiera okno hurtowni w programie.
+
+Oferty są podzielone na **Oryginały**, **Zamienniki** i **Używane**. Oryginałem jest oferta, która mówi to w tytule (oryginał, OEM, genuine, service pack, numer części producenta); tytuł bez takiego słowa to zamiennik.
+
+Dostępność jest sprowadzona do czterech stanów: **Dostępne**, **Ostatnie sztuki**, **Brak** i **—** (sklep nie podaje). Liczba sztuk stoi obok, gdy sklep ją pokazuje, a dokładne słowa sklepu widać po najechaniu myszką.
 
 **Tylko pasujące** ukrywa wyniki, które nie zawierają wszystkich słów frazy (z synonimami: `lcd` = `wyświetlacz` = `ekran`…)
-albo dotyczą innego wariantu modelu (`iphone 13` nie pokaże `13 Pro Max`). Pod listą widać, ile wyników ukryto.
+albo dotyczą innego wariantu modelu (`iphone 13` nie pokaże `13 Pro Max`, `s23 usb` nie pokaże `S23 Ultra`). Pod listą widać, ile wyników ukryto.
+„Pokaż” przy tej liczbie wyłącza przełącznik do następnego wyszukiwania. `usb` w frazie znaczy złącze ładowania, jakkolwiek sklep je nazwie.
 
 Ceny w złotówkach są przeliczane do jednego trybu (netto albo brutto, do wyboru w ustawieniach ⚙), żeby dało się je porównać.
 Cena ze znakiem `≈` została przeliczona; oryginał ze sklepu widać po najechaniu myszką.
@@ -21,8 +27,8 @@ Sklepy zagraniczne (mobilesentrix, mobileparts) szukają po angielsku — dla ni
 
 ## Logowanie do hurtowni
 
-Kliknij nazwę hurtowni na pasku, a w jej oknie wybierz z menu **Strona logowania** i zaloguj się jak w zwykłej przeglądarce.
-Program nie zna Twoich haseł — pamięta tylko sesję, tak jak przeglądarka. **Wyczyść sesję** w menu wylogowuje.
+Kliknij „otwórz” przy hurtowni w kolumnie „Twoje hurtownie” (albo „Zaloguj” w komunikacie nad listą hurtowni), a w jej oknie wybierz z menu **Strona logowania** i zaloguj się jak w zwykłej przeglądarce.
+Program nie zna Twoich haseł — pamięta tylko sesję, tak jak przeglądarka. Logowanie w programie jest potrzebne tylko po to, żeby lista pokazywała Twoje ceny; kupować możesz w swojej przeglądarce. **Wyczyść sesję** w menu wylogowuje.
 
 Stany na pasku: `zaloguj` (sesja wygasła), `wymaga weryfikacji` (sklep pokazał captchę — kliknij i rozwiąż ją w oknie),
 `błąd: nie rozpoznano strony` (sklep zmienił wygląd, wtyczka wymaga poprawki).

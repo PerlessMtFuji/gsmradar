@@ -567,24 +567,20 @@ td.store .store-name {
   color: var(--navy);
 }
 
-/* Availability: one of four levels, told apart by colour and weight as well as by the word. */
+/* Availability: one of four levels, told apart by ink and weight (green and red keep their single meanings). */
 .stock {
   font-weight: 600;
+  color: var(--navy);
 }
 
-.stock-available {
-  color: var(--ok);
-}
-
+/* Last pieces: the heaviest, with the broken line that means "not whole" elsewhere in the window. */
 .stock-last {
-  color: var(--warn);
-  font-weight: 700;
+  font-weight: 800;
+  border-bottom: 2px dashed var(--navy);
 }
 
-.stock-out {
-  color: var(--bad);
-}
-
+/* Out of stock and "the shop does not say" step back to the secondary text. */
+.stock-out,
 .stock-unknown {
   font-weight: 400;
   color: var(--muted);
