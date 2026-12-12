@@ -1,7 +1,7 @@
 import { normalize } from './text';
 import type { ColorFamily, Quality } from './types';
 
-const USED = /\b(?:demont\w*|odnowion\w*|refurbished|wymienion\w* szyb\w*|grade [abc]|outlet|assembled)\b/;
+const USED = /\b(?:uzywan\w*|used|pulled|demont\w*|odnowion\w*|refurbished|wymienion\w* szyb\w*|grade [abc]|outlet|assembled)\b/;
 // Features of replacements that pass for the word "original".
 const FAKE_ORIGINAL = /\b(?:oryginaln\w* notch|org material|non oem|oem quality)\b/;
 const ORIGINAL = /\b(?:oryg\w*|ory|org|ori|original\w*|genuine|oem|service pack)\b/;

@@ -55,6 +55,10 @@ const quality: [string, Quality][] = [
   ['LCD OEM quality', 'zamiennik'],
   ['non OEM', 'zamiennik'],
   ['Oryginalny wyświetlacz demontaż', 'uzywany'],
+  ['Oryginalna Płytka USB Samsung Galaxy S23 używana', 'uzywany'],
+  ['Bateria iPhone 13 używany oryginał', 'uzywany'],
+  ['OLED Assembly For iPhone 13 (Used) Genuine', 'uzywany'],
+  ['Display iPhone 13 (Pulled) Original', 'uzywany'],
 ];
 
 const colors: [string, ColorFamily[]][] = [

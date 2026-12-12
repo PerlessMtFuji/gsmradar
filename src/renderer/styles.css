@@ -875,8 +875,10 @@ button.show-all-stores,
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
+  /* A long status goes under the name instead of breaking the name mid-word. */
+  flex-wrap: wrap;
   align-items: flex-start;
-  gap: 10px;
+  gap: 2px 10px;
   padding: 7px 4px;
   border: 0;
   border-radius: 4px;
@@ -923,7 +925,8 @@ button.show-all-stores,
 
 .store-name {
   flex: 0 1 auto;
-  min-width: 0;
+  /* The name keeps its words whole beside the square; only a name wider than the row breaks. */
+  max-width: calc(100% - 24px);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -934,8 +937,7 @@ button.show-all-stores,
 }
 
 .store-status {
-  flex: 1 1 0;
-  min-width: 5.5em;
+  flex: 1 1 5.5em;
   text-align: right;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
