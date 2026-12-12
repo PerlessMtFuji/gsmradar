@@ -177,32 +177,28 @@ describe('main window layout', () => {
     expect(document.querySelectorAll('tr.result').length).toBe(2);
   });
 
-  it('shows the ruler once two comparable offers arrived', async () => {
-    expect($('#ruler').hidden).toBe(true);
-    await searchFor('lcd', [product()]);
-    expect($('#ruler').hidden).toBe(true);
-    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 2, guest: false }, products: twoOffers });
-    expect($('#ruler').hidden).toBe(false);
-    expect(document.querySelectorAll('#ruler .ruler .mark').length).toBe(2);
+  it('has no price ruler', async () => {
+    await searchFor('lcd', twoOffers);
+    expect(document.querySelector('#ruler')).toBeNull();
   });
 
-  it('explains "≈" under the ruler only while a shown price is converted', async () => {
+  it('explains "≈" in the summary only while a shown price is converted', async () => {
     // The stores give netto and the comparison is brutto: every price is converted.
     await searchFor('lcd', twoOffers);
-    expect($('#ruler .ruler-key').textContent).toContain('≈ przeliczone z netto');
+    expect($('#summary').textContent).toBe('2 oferty · ceny brutto · ≈ przeliczone z netto');
     $<HTMLInputElement>('#settings-link').click();
     $<HTMLInputElement>('#settings input[name=compareVat][value=netto]').click();
     await flush();
     $('#settings .close-settings').click();
-    expect($('#ruler .ruler-key').textContent).not.toContain('≈');
+    expect($('#summary').textContent).toBe('2 oferty · ceny netto');
   });
 
   it('summarises the offer count and VAT mode', async () => {
     expect($('#summary').textContent).toBe('');
     await searchFor('lcd', [product()]);
-    expect($('#summary').textContent).toBe('1 oferta · ceny brutto');
+    expect($('#summary').textContent).toBe('1 oferta · ceny brutto · ≈ przeliczone z netto');
     push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 2, guest: false }, products: twoOffers });
-    expect($('#summary').textContent).toBe('2 oferty · ceny brutto');
+    expect($('#summary').textContent).toBe('2 oferty · ceny brutto · ≈ przeliczone z netto');
   });
 
   it('opens settings in place of the results and brings them back on Escape', async () => {
@@ -210,12 +206,12 @@ describe('main window layout', () => {
     const field = $<HTMLInputElement>('#query');
     $('#settings-toggle').click();
     expect($('#settings').hidden).toBe(false);
-    expect([$('#toolbar').hidden, $('#ruler').hidden, $('#results').hidden]).toEqual([true, true, true]);
+    expect([$('#toolbar').hidden, $('#results').hidden]).toEqual([true, true]);
     expect($('#settings').firstElementChild?.className).toBe('close-settings');
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect($('#settings').hidden).toBe(true);
-    expect([$('#toolbar').hidden, $('#ruler').hidden, $('#results').hidden]).toEqual([false, false, false]);
+    expect([$('#toolbar').hidden, $('#results').hidden]).toEqual([false, false]);
     expect(document.activeElement).toBe(field);
 
     // Escape changes nothing while the panel is closed; the other openers and closers work too.
@@ -241,11 +237,10 @@ describe('main window layout', () => {
     expect($('#settings input[name=timeout]')).toBe(timeout);
     expect(timeout.value).toBe('33');
     expect($('#settings').hidden).toBe(false);
-    expect([$('#toolbar').hidden, $('#ruler').hidden, $('#results').hidden]).toEqual([true, true, true]);
+    expect([$('#toolbar').hidden, $('#results').hidden]).toEqual([true, true]);
 
     $('#settings button.close-settings').click();
     expect(document.querySelectorAll('#results tr.result').length).toBe(2);
-    expect($('#ruler').hidden).toBe(false);
   });
 
   it('moves focus to the way back when settings open, and keeps the toggles in step', () => {
@@ -265,12 +260,6 @@ describe('main window layout', () => {
     expect($('#settings').hidden).toBe(true);
     expect($('#results').hidden).toBe(false);
     expect(document.querySelectorAll('tr.result').length).toBe(1);
-  });
-
-  it('keeps the ruler hidden after settings were opened and closed before any search', () => {
-    $('#settings-toggle').click();
-    $('#settings-toggle').click();
-    expect($('#ruler').hidden).toBe(true);
   });
 
   it('shows the toolbar only when there are results to narrow', async () => {

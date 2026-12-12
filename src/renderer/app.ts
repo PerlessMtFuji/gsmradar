@@ -1,13 +1,11 @@
 import type { Api, StoreInfo } from '../shared/api';
 import { arrangeResults, NO_FILTERS, type Filters, type ResultSection } from '../shared/arrange';
-import { priceScale, scaleMarks } from '../shared/priceScale';
 import { enableStore, selectedStores } from '../shared/settings';
 import { effectiveShipping } from '../shared/shipping';
 import { DEFAULT_SETTINGS, type Lexicon, type Product, type Quality, type Settings, type SortKey, type StoreStatus } from '../shared/types';
 import { createFilterBar } from './filtersView';
 import { readSettings, renderSettings } from './settingsView';
 import { observeThumbs, resetThumbCache } from './thumbs';
-import { renderRuler } from './rulerView';
 import { renderStores, storeState } from './storesView';
 import { offersText, renderResults, sectionOpen } from './view';
 
@@ -29,7 +27,6 @@ const filtersBar = createFilterBar($('filters'), (next) => {
   render();
 });
 const results = $('results');
-const ruler = $('ruler');
 const toolbar = $('toolbar');
 const summary = $('summary');
 const storesColumn = $('stores');
@@ -96,11 +93,14 @@ function render(): void {
   const shippingByStore = new Map(stores.map((s) => [s.id, effectiveShipping(s.shipping, settings.shippingOverrides[s.id], s.currency)]));
   sections = arranged.sections;
   const anyConverted = sections.some((s) => s.groups.some((g) => g.rows.some((r) => r.converted)));
-  renderRuler(ruler, priceScale(scaleMarks(sections)), storeNames, settings.compareVat, anyConverted);
   renderResults(results, arranged, storeNames, settings.compareVat, ownStores, shippingByStore, toggled);
   observeThumbs(results);
+  // A price is converted when the store gave it in the other VAT mode than the one compared; "≈" marks it.
+  const legend = anyConverted ? ` · ≈ przeliczone z ${settings.compareVat === 'brutto' ? 'netto' : 'brutto'}` : '';
   summary.textContent =
-    currentQuery === '' || selected.length === 0 ? '' : `${offersText(sections.reduce((sum, s) => sum + s.count, 0))} · ceny ${settings.compareVat}`;
+    currentQuery === '' || selected.length === 0
+      ? ''
+      : `${offersText(sections.reduce((sum, s) => sum + s.count, 0))} · ceny ${settings.compareVat}${legend}`;
   // The toolbar narrows and sorts results: without a search or without stores it has nothing to act on.
   // The open settings panel keeps it hidden too.
   toolbar.hidden = !settingsPanel.hidden || currentQuery === '' || selected.length === 0;
@@ -109,8 +109,6 @@ function render(): void {
     const note = emptyNote(selected);
     if (note) results.replaceChildren(note);
   }
-  // The results stay current under the open settings panel, which keeps the ruler out of sight.
-  if (!settingsPanel.hidden) ruler.hidden = true;
   // A store update must not take the keyboard away, nor scroll the list to follow it.
   refocus?.()?.focus({ preventScroll: true });
 }
@@ -157,10 +155,9 @@ function pruneUnselected(): void {
   }
 }
 
-/** The settings panel takes the place of the toolbar, the ruler and the results. */
+/** The settings panel takes the place of the toolbar and the results. */
 function openSettings(): void {
   toolbar.hidden = true;
-  ruler.hidden = true;
   results.hidden = true;
   settingsPanel.hidden = false;
   syncSettingsToggles();
@@ -177,7 +174,7 @@ function closeSettings(): void {
   settingsPanel.hidden = true;
   syncSettingsToggles();
   results.hidden = false;
-  // Draws the toolbar and the ruler again as the current results want them.
+  // Draws the toolbar again as the current results want them.
   render();
   queryInput.focus();
 }
