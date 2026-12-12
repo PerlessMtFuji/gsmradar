@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import lexicon from '../../resources/lexicon.default.json';
 import { createMatcher } from '../../src/shared/filter';
+import { buildPhoneIndex } from '../../src/shared/phones';
 import { withPartWords } from '../../src/shared/partWords';
 
 const m = (q: string, t: string) => createMatcher(q, lexicon)(t);
@@ -83,4 +84,86 @@ describe('"usb" in the query', () => {
     'still hides another variant or another part: %s',
     (title) => expect(matches(title)).toBe(false),
   );
+});
+
+describe('createMatcher with the phone base', () => {
+  const phones = buildPhoneIndex([
+    ['Samsung Galaxy S23', ['SM-S911B']],
+    ['Samsung Galaxy S23+', ['SM-S916B']],
+    ['Samsung Galaxy S22 5G', []],
+    ['Samsung Galaxy A14', ['SM-A145F']],
+    ['Samsung Galaxy A14 5G', ['SM-A146B']],
+    ['Samsung Galaxy A52', ['SM-A525F']],
+    ['Oppo A52', ['CPH2061']],
+  ]);
+  const full = withPartWords(lexicon);
+  const mp = (q: string, t: string, lex = full) => createMatcher(q, lex, phones)(t);
+
+  it('reads a model code in the title as the model it names', () => {
+    expect(mp('s23 usb', 'Złącze ładowania SM-S911B')).toBe(true);
+  });
+  it('hides a code naming another variant of the model', () => {
+    expect(mp('s23 usb', 'Złącze ładowania SM-S916B')).toBe(false);
+  });
+  it('keeps a code naming the variant asked for', () => {
+    expect(mp('s23 plus usb', 'Złącze ładowania SM-S916B')).toBe(true);
+  });
+  it('keeps a title whose codes name several models when one fits', () => {
+    expect(mp('s23 usb', 'Złącze ładowania SM-S911B / SM-S916B')).toBe(true);
+  });
+  it('ignores 5G on a model that has no separate 5G version', () => {
+    expect(mp('s23 usb', 'Złącze ładowania S23 5G')).toBe(true);
+  });
+  it('still hides another variant next to a false 5G', () => {
+    expect(mp('s23 usb', 'Złącze ładowania S23 Ultra 5G')).toBe(false);
+  });
+  it('does not require a false 5G from the query in the title', () => {
+    expect(mp('s23 5g usb', 'Złącze ładowania S23')).toBe(true);
+  });
+  it('ignores 5G that is part of the only known name of the model', () => {
+    expect(mp('s22 bateria', 'Bateria Galaxy S22 5G')).toBe(true);
+  });
+  it('keeps 5G as a variant when the model exists with and without it', () => {
+    expect(mp('a14 bateria', 'Bateria A14 5G')).toBe(false);
+  });
+  it('hides a code naming the 5G version of a model paired with a plain one', () => {
+    expect(mp('a14 bateria', 'Bateria SM-A146B')).toBe(false);
+  });
+  it('keeps a code naming the 5G version asked for', () => {
+    expect(mp('a14 5g bateria', 'Bateria SM-A146B')).toBe(true);
+  });
+  it('keeps codes of every phone sharing the model word: Oppo', () => {
+    expect(mp('a52 bateria', 'Bateria CPH2061')).toBe(true);
+  });
+  it('keeps codes of every phone sharing the model word: Samsung', () => {
+    expect(mp('a52 bateria', 'Bateria SM-A525F')).toBe(true);
+  });
+  it('finds the maker word of the query in the name a code adds', () => {
+    expect(mp('oppo a52 bateria', 'Bateria CPH2061')).toBe(true);
+  });
+  it('hides a code naming another maker than the query', () => {
+    expect(mp('oppo a52 bateria', 'Bateria SM-A525F')).toBe(false);
+  });
+  it('lets a title with a code through a query without a model word', () => {
+    expect(mp('bateria', 'Bateria SM-S916B')).toBe(true);
+  });
+  it('keeps 5G as a variant for a model the base does not know', () => {
+    expect(mp('x99 bateria', 'Bateria X99 5G')).toBe(false);
+  });
+  it('changes nothing when the user removed 5g and 4g from the variants', () => {
+    const noNetwork = withPartWords({ ...lexicon, variants: lexicon.variants.filter((v) => v !== '5g' && v !== '4g') });
+    expect(mp('s23 usb', 'Złącze ładowania S23 5G', noNetwork)).toBe(true);
+  });
+  it('does not make lte a variant', () => {
+    expect(mp('s23 usb', 'Złącze ładowania S23 LTE')).toBe(true);
+  });
+  it('behaves as without the base where the base has nothing to say', () => {
+    for (const [q, t] of [
+      ['a14 bateria', 'Bateria A14 5G'],
+      ['x99 bateria', 'Bateria X99 5G'],
+      ['bateria', 'Bateria SM-S916B'],
+    ] as const) {
+      expect(mp(q, t)).toBe(createMatcher(q, full)(t));
+    }
+  });
 });

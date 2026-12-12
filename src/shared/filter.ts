@@ -1,3 +1,4 @@
+import { NETWORK_WORDS, NO_PHONES, type PhoneIndex } from './phones';
 import { tokenize } from './text';
 import type { Lexicon } from './types';
 
@@ -42,9 +43,15 @@ function queryTerms(query: string[], groups: Phrase[][]): Phrase[][] {
  * Builds a predicate telling whether a product title is what the query asks for:
  * every query term (or a synonym) must appear as whole words, and the title must
  * name the same model variant (pro/max/mini/…) as the query — no more, no less —
- * in at least one of the models it lists.
+ * in at least one of the models it lists. With a phone base, model codes in the title
+ * count as the models they name, and 5G/4G/LTE are no variant where the base knows no
+ * separate phone with them.
  */
-export function createMatcher(query: string, lexicon: Lexicon): (title: string) => boolean {
+export function createMatcher(
+  query: string,
+  lexicon: Lexicon,
+  phones: PhoneIndex = NO_PHONES,
+): (title: string) => boolean {
   const q = tokenize(query);
   if (q.length === 0) return () => true;
 
@@ -53,15 +60,34 @@ export function createMatcher(query: string, lexicon: Lexicon): (title: string) 
   const terms = queryTerms(q, groups);
   const queryVariants = new Set(q.filter((t) => variants.has(t)));
   const modelTokens = q.filter((t) => /\d/.test(t) && !variants.has(t));
+  const forQuery = phones.forQuery(q, modelTokens, variants);
 
-  const sameVariants = (segment: string[]): boolean => {
-    const found = new Set(segment.filter((t) => variants.has(t)));
-    return found.size === queryVariants.size && [...found].every((v) => queryVariants.has(v));
+  // When the base says the network words are false for a title, they are skipped as variants on both sides,
+  // and a query term that is such a word need not be in the title.
+  const network = new Set(NETWORK_WORDS);
+  const networkVariant = (t: string) => network.has(t) && variants.has(t);
+  const termsWithoutNetwork = terms.filter(
+    (alternatives) => !alternatives.some((p) => p.length === 1 && networkVariant(p[0] as string)),
+  );
+  const queryVariantsWithoutNetwork = new Set([...queryVariants].filter((t) => !network.has(t)));
+
+  const sameVariants = (segment: string[], skipNetwork: boolean): boolean => {
+    const wanted = skipNetwork ? queryVariantsWithoutNetwork : queryVariants;
+    const found = new Set(segment.filter((t) => variants.has(t) && !(skipNetwork && network.has(t))));
+    return found.size === wanted.size && [...found].every((v) => wanted.has(v));
   };
 
   return (title: string) => {
     const all = tokenize(title);
-    if (!terms.every((alternatives) => alternatives.some((p) => containsPhrase(all, p)))) return false;
+    // Names of the phones whose codes the title carries, as if the shop had written them out.
+    const extra = phones.namesInTitle(all);
+    const withExtra = extra.length === 0 ? all : [...all, ...extra.flat()];
+    const falseNetwork = forQuery.falseNetwork(withExtra);
+    const pieces = [all, ...extra];
+    const required = falseNetwork ? termsWithoutNetwork : terms;
+    if (!required.every((alternatives) => alternatives.some((p) => pieces.some((words) => containsPhrase(words, p))))) {
+      return false;
+    }
 
     // Without a model in the query ("bateria") there is nothing for a variant to belong to.
     if (modelTokens.length === 0) return true;
@@ -78,8 +104,10 @@ export function createMatcher(query: string, lexicon: Lexicon): (title: string) 
         segments.push(segment);
       }
     }
+    // After the loop, so a name is never read as more variants of the piece before it.
+    segments.push(...extra);
     let candidates = segments.filter((s) => modelTokens.every((t) => s.includes(t)));
-    if (candidates.length === 0) candidates = [all];
-    return candidates.some(sameVariants);
+    if (candidates.length === 0) candidates = [withExtra];
+    return candidates.some((s) => sameVariants(s, falseNetwork));
   };
 }
