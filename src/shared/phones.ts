@@ -5,14 +5,41 @@ export type PhoneEntry = [name: string, codes: string[]];
 /** Words that name a network generation; a phone may or may not exist in a version with each. */
 export const NETWORK_WORDS: readonly string[] = ['5g', '4g', 'lte'];
 
+/** Name words that make a separate entry in the base but not a separate part: "Nokia 215 Dual SIM". */
+const SAME_PART: ReadonlySet<string> = new Set(['dual', 'sim', 'duos', 'ds', 'nfc', 'global']);
+
+/** What a title may say next to a model without naming another phone: "Reno4 z ramką", "A52 2 szt". */
+const SAYS_NOTHING = /^(?:[aiouwz]|\d{1,3})$/;
+
+/** How far from the model's number a word still belongs to the phone's name. */
+const NAME_REACH = 3;
+
+/** A word a longer name adds, and whether it stands after the model's number in that name ("neo") or before ("note"). */
+interface Added {
+  word: string;
+  after: boolean;
+}
+
 export interface QueryPhones {
   /** Czy przy tym tytule słowa sieci są fałszywym wariantem. `titleTokens` to słowa tytułu razem z dopisanymi nazwami. */
   falseNetwork(titleTokens: string[]): boolean;
+  /**
+   * Whether the query word `word` may be missing from this title: every phone the query can mean has it
+   * ("samsung", "galaxy" for "samsung galaxy s23"), and the title's own words point at those phones only.
+   */
+  optional(word: string, titleTokens: string[]): boolean;
+  /**
+   * Whether this piece of a title names a more specific phone than the query does, where the base knows both:
+   * "Edge 50 Neo" for "edge 50". With no phone of exactly the asked name in the base, nothing is another phone.
+   */
+  otherPhone(segmentTokens: string[]): boolean;
 }
 
 export interface PhoneIndex {
   /** Słowa nazw wpisów wskazanych przez kody w tytule; jeden element na wpis, bez powtórzeń. */
   namesInTitle(titleTokens: string[]): string[][];
+  /** "reno10" → "reno", "10": a name word glued to the number after it is written apart, as most shops do. */
+  splitGlued(tokens: string[]): string[];
   /** `modelTokens`: słowa zapytania z cyfrą, niebędące wariantami; `variants`: słowa-warianty użytkownika. */
   forQuery(queryTokens: string[], modelTokens: string[], variants: ReadonlySet<string>): QueryPhones;
 }
@@ -81,6 +108,23 @@ export function buildPhoneIndex(entries: PhoneEntry[]): PhoneIndex {
   }
   const inPair = nameTokens.map((tokens) => (spellings.get(baseKey(tokens))?.size ?? 0) >= 2);
 
+  // Words a number may be glued to: every word of a name, and what stands before the number in "reno10".
+  const GLUED = /^([a-z]{3,})(\d[a-z0-9]*)$/;
+  const gluable = new Set<string>();
+  for (const tokens of nameTokens) {
+    for (const t of tokens) {
+      if (t.length >= 3 && /^[a-z]+$/.test(t)) gluable.add(t);
+      const glued = GLUED.exec(t);
+      if (glued?.[1]) gluable.add(glued[1]);
+    }
+  }
+  const splitGlued = (tokens: string[]): string[] =>
+    tokens.flatMap((t) => {
+      const glued = GLUED.exec(t);
+      return glued?.[1] && glued[2] && gluable.has(glued[1]) ? [glued[1], glued[2]] : [t];
+    });
+  const splitNames = nameTokens.map(splitGlued);
+
   const makers = new Set(nameTokens.map((tokens) => tokens[0]).filter((t): t is string => t !== undefined));
 
   return {
@@ -92,8 +136,10 @@ export function buildPhoneIndex(entries: PhoneEntry[]): PhoneIndex {
       return [...found].map((i) => nameTokens[i] ?? []);
     },
 
+    splitGlued,
+
     forQuery(queryTokens, modelTokens, variants) {
-      const never: QueryPhones = { falseNetwork: () => false };
+      const never: QueryPhones = { falseNetwork: () => false, optional: () => false, otherPhone: () => false };
       if (modelTokens.length === 0) return never;
 
       // Step 1: entries naming every model word, on its own or glued to the query word before it ("note" + "20").
@@ -140,10 +186,75 @@ export function buildPhoneIndex(entries: PhoneEntry[]): PhoneIndex {
 
       const afterQuery = narrow(matching, queryTokens);
       if (afterQuery === null) return never;
+
+      // What a longer name adds to a shorter one among the phones the query can mean: "neo" of "Edge 50 Neo"
+      // over "Edge 50". Words the query has itself, variant and network words (judged elsewhere) and words
+      // that do not change the part do not count. Worked out on first use; a query as wide as "5" is left alone.
+      let additions: Added[][] | undefined;
+      const findAdditions = (): Added[][] => {
+        if (afterQuery.length > 600) return [];
+        const asked = new Set(queryTokens);
+        const named = afterQuery.map((i) => (splitNames[i] ?? []).filter((w) => !network.has(w)));
+        const sets = named.map((tokens) => new Set(tokens));
+        const found = new Map<string, Added[]>();
+        named.forEach((tokens, k) => {
+          const longer = sets[k] as Set<string>;
+          const number = tokens.findIndex((w) => models.has(w));
+          for (const shorter of sets) {
+            if (shorter.size >= longer.size || ![...shorter].every((w) => longer.has(w))) continue;
+            const added = [...longer].filter((w) => !shorter.has(w));
+            if (added.some((w) => asked.has(w))) continue;
+            const telling = added.filter((w) => !variants.has(w) && !SAME_PART.has(w));
+            if (telling.length === 0 || telling.every((w) => SAYS_NOTHING.test(w))) continue;
+            const withSide = telling.map((word) => ({ word, after: tokens.indexOf(word) > number }));
+            found.set(withSide.map((x) => `${x.word}${x.after ? '>' : '<'}`).join(' '), withSide);
+          }
+        });
+        return [...found.values()];
+      };
+
       return {
         falseNetwork(titleTokens) {
           const kept = narrow(afterQuery, titleTokens);
-          return kept !== null && kept.length > 0 && kept.every((i) => !inPair[i]);
+          if (kept === null || kept.length === 0) return false;
+          // Of the phones left, the ones the query and the title name in full, and of those the most exactly
+          // named: "Honor 400 5G" is the Honor 400, whatever pair the Honor 400 Smart has. Words all of them
+          // share (maker, series) and network words say nothing about which one it is.
+          const said = new Set([...queryTokens, ...titleTokens]);
+          const shared = (w: string) => kept.every((i) => splitNames[i]?.includes(w));
+          const score = (i: number): number => {
+            const own = (splitNames[i] ?? []).filter((w) => !network.has(w) && !shared(w));
+            return own.every((w) => said.has(w)) ? own.length : -1;
+          };
+          const scores = kept.map(score);
+          const best = Math.max(...scores);
+          const named = best < 0 ? kept : kept.filter((_, k) => scores[k] === best);
+          return named.every((i) => !inPair[i]);
+        },
+        otherPhone(segmentTokens) {
+          additions ??= findAdditions();
+          if (additions.length === 0) return false;
+          // A word counts only where the name would have it: close to the model's number and on the same
+          // side of it. "Taśma power Moto G10" is not the "Moto G10 Power".
+          const numbers = segmentTokens.flatMap((t, at) => (models.has(t) ? [at] : []));
+          const says = ({ word, after }: Added): boolean =>
+            segmentTokens.some(
+              (t, at) =>
+                t === word &&
+                numbers.some((n) => (after ? at > n && at - n <= NAME_REACH : at < n && n - at <= NAME_REACH)),
+            );
+          return additions.some((words) => words.every(says));
+        },
+        optional(word, titleTokens) {
+          if (models.has(word) || variants.has(word)) return false;
+          if (!afterQuery.every((i) => has.get(i)?.has(word))) return false;
+          // The title must point, by its own words, at phones the query means and at no other: "Galaxy A14"
+          // is not the "acer iconia a14", "Xiaomi 13" is not the "redmi note 13", and a bare "A52" could be
+          // Samsung's or Oppo's.
+          const named = narrow(matching, titleTokens);
+          if (named === null) return false;
+          const asked = new Set(afterQuery);
+          return named.every((i) => asked.has(i));
         },
       };
     },

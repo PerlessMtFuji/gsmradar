@@ -201,3 +201,165 @@ describe('createMatcher with the phone base', () => {
     }
   });
 });
+
+describe('spellings the phone base explains', () => {
+  const phones = buildPhoneIndex([
+    ['Samsung Galaxy S23', ['SM-S911B']],
+    ['Samsung Galaxy S23+', ['SM-S916B']],
+    ['Samsung Galaxy A52', ['SM-A525F']],
+    ['Samsung Galaxy Note20', []],
+    ['Samsung Galaxy Note20 5G', []],
+    ['Samsung Galaxy Note20 Ultra', []],
+    ['Samsung Galaxy Z Flip5', []],
+    ['Oppo A52', ['CPH2061']],
+    ['Oppo Reno10', []],
+    ['Oppo Reno10 Pro', []],
+    ['Oppo Reno5 4G', []],
+    ['Oppo Reno5 5G', []],
+    ['Oppo Reno5 Pro 5G', []],
+    ['Xiaomi 13', []],
+    ['Xiaomi Redmi Note 13', []],
+    ['Xiaomi Redmi Note 13 4G', []],
+    ['Xiaomi Poco X6 Pro', []],
+    ['Google Pixel 8', []],
+    ['Nokia 105', []],
+    ['Honor 400', []],
+    ['Honor 400 Pro', []],
+    ['Honor 400 Smart', []],
+    ['Honor 400 Smart 4G', []],
+    ['Honor Magic5 Lite', []],
+    ['Huawei Mate 20', []],
+    ['Huawei Mate 20 X', []],
+    ['Huawei Mate 20 X (5G)', []],
+    ['Realme 12', []],
+    ['Realme 12 4G', []],
+    ['Realme 12 Pro+', []],
+  ]);
+  const full = withPartWords(lexicon);
+  const mp = (q: string, t: string) => createMatcher(`${q} lcd`, full, phones)(`Wyświetlacz LCD ${t}`);
+
+  it.each([
+    ['samsung s23', 'Galaxy S23'],
+    ['galaxy s23', 'Samsung S23'],
+    ['samsung galaxy s23', 'S23'],
+    ['xiaomi redmi note 13', 'Redmi Note 13'],
+    ['xiaomi poco x6 pro', 'Poco X6 Pro'],
+    ['google pixel 8', 'Pixel 8'],
+    ['samsung a52', 'Galaxy A52'],
+  ])('a maker or series word of the query may be missing from the title: %s → %s', (q, t) => expect(mp(q, t)).toBe(true));
+
+  it.each([
+    ['samsung a52', 'Oppo A52'],
+    ['oppo a52', 'Galaxy A52'],
+    ['samsung a52', 'A52'],
+    ['samsung s23', 'Nokia S23'],
+    ['redmi note 13', 'Xiaomi 13'],
+    ['samsung s23', 'Galaxy S23+'],
+    ['samsung s23', 'Galaxy S24'],
+  ])('but not when the title names another phone: %s → %s', (q, t) => expect(mp(q, t)).toBe(false));
+
+  it('never lets a part word go missing', () => {
+    expect(createMatcher('samsung s23 lcd', full, phones)('Bateria Samsung Galaxy S23')).toBe(false);
+  });
+
+  it.each([
+    ['reno 10', 'Oppo Reno10'],
+    ['reno10', 'Oppo Reno 10'],
+    ['reno 10 pro', 'Oppo Reno10 Pro'],
+    ['z flip 5', 'Samsung Galaxy Z Flip5'],
+    ['z flip5', 'Samsung Galaxy Z Flip 5'],
+    ['note 20', 'Samsung Galaxy Note20'],
+    ['note20 ultra', 'Samsung Galaxy Note 20 Ultra'],
+    ['magic 5 lite', 'Honor Magic5 Lite'],
+  ])('a name written together or apart is the same name: %s → %s', (q, t) => expect(mp(q, t)).toBe(true));
+
+  it.each([
+    ['reno 10', 'Oppo Reno10 Pro'],
+    ['note 20', 'Samsung Galaxy Note20 5G'],
+    ['reno 10', 'Oppo Reno5 5G'],
+  ])('and still another phone when it is one: %s → %s', (q, t) => expect(mp(q, t)).toBe(false));
+
+  it.each([
+    ['honor 400', 'Honor 400 5G'],
+    ['honor 400 pro', 'Honor 400 Pro 5G'],
+    ['mate 20', 'Huawei Mate 20 5G'],
+    ['realme 12 pro+', 'Realme 12 Pro Plus 5G'],
+    ['reno5 pro', 'Oppo Reno5 Pro 5G'],
+    ['s23', 'Samsung Galaxy S23 5G'],
+  ])('a 4G/5G pair of a neighbouring model does not make 5G a variant: %s → %s', (q, t) => expect(mp(q, t)).toBe(true));
+
+  it.each([
+    ['honor 400 smart', 'Honor 400 Smart 4G'],
+    ['mate 20 x', 'Huawei Mate 20 X 5G'],
+    ['realme 12', 'Realme 12 4G'],
+    ['redmi note 13', 'Xiaomi Redmi Note 13 4G'],
+  ])('the model’s own pair still does: %s → %s', (q, t) => expect(mp(q, t)).toBe(false));
+});
+
+describe('"red magic" and "pocophone"', () => {
+  const lex = withPartWords({ synonyms: [], variants: ['pro'] });
+  it('are the same names as "redmagic" and "poco"', () => {
+    expect(createMatcher('redmagic 9 pro lcd', lex)('LCD Nubia Red Magic 9 Pro')).toBe(true);
+    expect(createMatcher('red magic 9 pro lcd', lex)('LCD Nubia RedMagic 9 Pro')).toBe(true);
+    expect(createMatcher('poco f1 lcd', lex)('LCD Xiaomi Pocophone F1')).toBe(true);
+    expect(createMatcher('pocophone f1 lcd', lex)('LCD Xiaomi Poco F1')).toBe(true);
+  });
+});
+
+describe('a more specific phone the base knows next to the one asked for', () => {
+  const phones = buildPhoneIndex([
+    ['Motorola Edge 50', []],
+    ['Motorola Edge 50 Neo', []],
+    ['Motorola Edge 50 Fusion', []],
+    ['Motorola Edge 50 Pro', []],
+    ['Motorola Moto G10', []],
+    ['Motorola Moto G10 Power', []],
+    ['Motorola Edge 70 Fusion', []],
+    ['Motorola Edge 70 Neo', []],
+    ['Xiaomi 13', []],
+    ['Xiaomi Redmi 13', []],
+    ['Xiaomi Redmi Note 13', []],
+    ['Google Pixel 3', []],
+    ['Google Pixel 3 XL', []],
+    ['Nokia 215', []],
+    ['Nokia 215 Dual SIM', []],
+    ['Honor 8S', []],
+    ['Honor 8S 2020', []],
+    ['Oppo Reno4', []],
+    ['Oppo Reno4 Z', []],
+    ['Xiaomi Poco X3', []],
+    ['Xiaomi Poco X3 NFC', []],
+  ]);
+  const full = withPartWords(lexicon);
+  const mp = (q: string, t: string) => createMatcher(q, full, phones)(t);
+
+  it.each([
+    ['moto edge 50 usb', 'Złącze ładowania Motorola Edge 50 Neo'],
+    ['moto edge 50 usb', 'Płytka USB Motorola Moto Edge 50 Fusion XT2429'],
+    ['moto g10 lcd', 'Wyświetlacz LCD Motorola G10 Power'],
+    ['redmi 13 lcd', 'Wyświetlacz LCD Xiaomi Redmi Note 13'],
+    ['xiaomi 13 lcd', 'Wyświetlacz LCD Xiaomi Redmi 13'],
+    ['pixel 3 lcd', 'LCD Google Pixel 3 XL'],
+    ['honor 8s lcd', 'LCD Honor 8S 2020'],
+  ])('is hidden: %s → %s', (q, t) => expect(mp(q, t)).toBe(false));
+
+  it.each([
+    ['moto edge 50 usb', 'Złącze ładowania Motorola Edge 50'],
+    ['moto edge 50 usb', 'Płytka USB Motorola Edge 50 5G XT2407 2024 czarna'],
+    ['moto edge 50 neo usb', 'Złącze ładowania Motorola Edge 50 Neo'],
+    ['moto edge 50 usb', 'Złącze ładowania Motorola Edge 50 / Edge 50 Neo / Edge 50 Fusion'],
+    ['moto edge 50 neo usb', 'Złącze ładowania Motorola Edge 50 / Edge 50 Neo'],
+    ['nokia 215 lcd', 'LCD Nokia 215 Dual SIM'],
+    ['redmi note 13 lcd', 'Wyświetlacz LCD Xiaomi Redmi Note 13'],
+    ['reno4 lcd', 'Wyświetlacz LCD Oppo Reno4 z ramką'],
+    ['moto g10 flex', 'Taśma power Motorola Moto G10'],
+    ['moto g10 lcd', 'Wyświetlacz LCD Motorola Moto G10 czarny oryginał z ramką, pasuje też do G10 Power'],
+    ['poco x3 antena', 'Antena NFC Xiaomi Poco X3'],
+    ['poco x3 lcd', 'Wyświetlacz LCD Xiaomi Poco X3 NFC'],
+  ])('the phone asked for stays: %s → %s', (q, t) => expect(mp(q, t)).toBe(true));
+
+  it('a vague query, with no phone of exactly that name in the base, hides nothing', () => {
+    expect(mp('moto edge 70 lcd', 'LCD Motorola Edge 70 Fusion')).toBe(true);
+    expect(mp('moto edge 70 lcd', 'LCD Motorola Edge 70 Neo')).toBe(true);
+  });
+});

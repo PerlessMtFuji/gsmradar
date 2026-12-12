@@ -25,10 +25,13 @@ export const PART_WORDS: readonly { pl: string[]; en: string[] }[] = [
  * "usb" is how the charging port is asked for ("s23 usb"), while shops call it by its full name.
  * "moto" is how a Motorola is asked for ("moto edge 70"), while shops write "Motorola Edge 70" as often as
  * "Motorola Moto Edge 70" — and the other way round for "motorola g54" against "Moto G54".
+ * "RedMagic" and "Pocophone" are one name each that shops also write as "Red Magic" and "Poco".
  */
 export const MATCH_ONLY: readonly string[][] = [
   ['usb', 'złącze ładowania', 'gniazdo ładowania', 'charging port', 'charge connector'],
   ['moto', 'motorola'],
+  ['redmagic', 'red magic'],
+  ['poco', 'pocophone'],
 ];
 
 interface Word {
