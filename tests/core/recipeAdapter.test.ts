@@ -261,6 +261,11 @@ describe('adapterFromRecipe', () => {
     expect(plain).not.toHaveProperty('queryLang');
   });
 
+  it('carries a pinned page language, and none when the recipe has none', () => {
+    expect(adapterFromRecipe({ ...recipe, pageLang: 'en' }).pageLang).toBe('en');
+    expect(adapterFromRecipe(recipe)).not.toHaveProperty('pageLang');
+  });
+
   it('does not treat $ in the query as a replacement pattern', () => {
     expect(adapterFromRecipe(recipe).startSearch("a$&b")).toEqual({ kind: 'url', url: 'https://x.pl/s?q=a%24%26b' });
   });

@@ -2,11 +2,20 @@ import { BrowserWindow, session } from 'electron';
 import { JSDOM } from 'jsdom';
 import type { SearchStart } from '../core/adapter';
 import { describeLoadError } from '../core/loadError';
+import { acceptLanguage, storeIdOfPartition, storePartition } from '../core/pageLang';
 import type { PageDriver } from '../core/runner';
+import type { PageLang } from '../shared/types';
 
-export const storePartition = (storeId: string): string => `persist:store-${storeId}`;
+export { storePartition };
 
 const preparedPartitions = new Set<string>();
+
+let pageLangOf: (storeId: string) => PageLang | undefined = () => undefined;
+
+/** Tells the sessions which language each store's pages are asked for. Call before any store session is prepared. */
+export function setPageLangResolver(resolve: (storeId: string) => PageLang | undefined): void {
+  pageLangOf = resolve;
+}
 
 /** Stores see a plain Chromium user agent; some reject browsers they do not know. */
 export function prepareStoreSession(storeId: string): Electron.Session {
@@ -17,7 +26,10 @@ export function prepareStoreSession(storeId: string): Electron.Session {
 export function prepareSession(partition: string): Electron.Session {
   const ses = session.fromPartition(partition);
   if (!preparedPartitions.has(partition)) {
-    ses.setUserAgent(ses.getUserAgent().replace(/\s(Electron|wycena-czesci)\/\S+/gi, ''));
+    // The language is the store's own and fixed, never the system's; a session that is no store's asks for Polish.
+    const storeId = storeIdOfPartition(partition);
+    const lang = storeId === null ? undefined : pageLangOf(storeId);
+    ses.setUserAgent(ses.getUserAgent().replace(/\s(Electron|wycena-czesci)\/\S+/gi, ''), acceptLanguage(lang));
     // Shop pages get no camera, microphone, location, notifications or anything else that asks.
     ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     ses.setPermissionCheckHandler(() => false);

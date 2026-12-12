@@ -1,5 +1,5 @@
 import type { QueryLang, ShippingInfo } from '../shared/shipping';
-import type { Currency, Product, VatMode } from '../shared/types';
+import type { Currency, PageLang, Product, VatMode } from '../shared/types';
 
 /** How to get a store to show search results for a query. */
 export type SearchStart =
@@ -46,6 +46,8 @@ export interface StoreAdapter {
   shipping?: ShippingInfo;
   /** Language of the words the store's search understands; absent = not known. */
   queryLang?: QueryLang;
+  /** Language the store's pages are asked for; absent = Polish. Set to 'en' for a store read from its English pages. */
+  pageLang?: PageLang;
   startSearch(query: string): SearchStart;
   /** Pure: reads products out of a results page. URLs must be absolute. */
   extract(doc: Document, pageUrl: string): Product[];

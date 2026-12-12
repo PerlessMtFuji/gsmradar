@@ -89,6 +89,13 @@ describe('sanitizeRecipes', () => {
       const broken = { ...recipe(), shipping: { ...shipping, sourceUrl: 'https://inny.pl/' } };
       expect(sanitizeRecipes([broken], usable)).toEqual([recipe()]);
     });
+    it('keeps a pinned page language and drops one it does not know', () => {
+      const pinned = { ...recipe(), pageLang: 'en' as const };
+      expect(sanitizeRecipes([pinned], usable)).toEqual([pinned]);
+      const [r] = sanitizeRecipes([{ ...recipe(), pageLang: 'de' }], usable);
+      expect(r).toEqual(recipe());
+      expect(r).not.toHaveProperty('pageLang');
+    });
     it('drops an unknown queryLang but keeps the store', () => {
       const [r] = sanitizeRecipes([{ ...recipe(), queryLang: 'de' }], usable);
       expect(r).toEqual(recipe());

@@ -1,6 +1,8 @@
 import type { ShippingOverride } from './shipping';
 export type Currency = 'PLN' | 'EUR' | 'USD' | 'GBP';
 export type VatMode = 'netto' | 'brutto' | 'nieznane';
+/** The language a store's pages are asked for. */
+export type PageLang = 'pl' | 'en';
 
 export interface ParsedPrice {
   amount: number | null;

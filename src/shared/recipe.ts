@@ -1,5 +1,5 @@
 import type { QueryLang, ShippingInfo } from './shipping';
-import type { Currency, VatMode } from './types';
+import type { Currency, PageLang, VatMode } from './types';
 
 /** The longest text (address, selector, ...) a saved recipe may hold; longer entries are skipped when loading. */
 export const MAX_RECIPE_TEXT = 500;
@@ -48,4 +48,6 @@ export interface StoreRecipe {
   priceRate: number;
   shipping?: ShippingInfo;
   queryLang?: QueryLang;
+  /** Language the store's pages are asked for; absent = Polish. */
+  pageLang?: PageLang;
 }

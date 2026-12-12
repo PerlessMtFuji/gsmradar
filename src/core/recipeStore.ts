@@ -1,6 +1,6 @@
 import { type FieldRead, type ImageRead, MAX_RECIPE_TEXT, type RecipeFields, type RecipeLogin, type RecipeSearch, type StoreRecipe } from '../shared/recipe';
 import { type QueryLang, sanitizeShipping } from '../shared/shipping';
-import type { Currency, VatMode } from '../shared/types';
+import type { Currency, PageLang, VatMode } from '../shared/types';
 import type { StoreAdapter } from './adapter';
 import { isStoreUrl } from './diagnostics';
 import { adapterFromRecipe } from './recipeAdapter';
@@ -132,6 +132,7 @@ function sanitizeRecipe(raw: unknown, isSelector: (s: string) => boolean): Store
   // Optional extras: a bad one is left out, it never costs the store.
   const shipping = sanitizeShipping(r.shipping, homeUrl);
   const queryLang = r.queryLang === 'pl' || r.queryLang === 'en' || r.queryLang === 'both' ? (r.queryLang as QueryLang) : undefined;
+  const pageLang = r.pageLang === 'pl' || r.pageLang === 'en' ? (r.pageLang as PageLang) : undefined;
 
   return {
     version: 1,
@@ -150,6 +151,7 @@ function sanitizeRecipe(raw: unknown, isSelector: (s: string) => boolean): Store
     priceRate: r.priceRate as number,
     ...(shipping ? { shipping } : {}),
     ...(queryLang ? { queryLang } : {}),
+    ...(pageLang ? { pageLang } : {}),
   };
 }
 
@@ -213,14 +215,15 @@ export function createStoreRegistry(deps: {
   const builtInIds = new Set(deps.builtIn.map((a) => a.id));
   const supported = (deps.supported ?? []).filter((r, i, list) => !builtInIds.has(r.id) && list.findIndex((o) => o.id === r.id) === i);
   const supportedRecipe = (id: string): StoreRecipe | undefined => supported.find((r) => r.id === id);
-  // Shipping terms and search language are facts about the shop, not about the page layout the user re-taught:
+  // Shipping terms, search language and page language are facts about the shop, not about the page layout the user re-taught:
   // a user recipe over a supported one keeps them unless it has its own.
   const withShopFacts = (r: StoreRecipe): StoreRecipe => {
     const s = supportedRecipe(r.id);
     if (!s) return r;
     const shipping = r.shipping ?? s.shipping;
     const queryLang = r.queryLang ?? s.queryLang;
-    return { ...r, ...(shipping ? { shipping } : {}), ...(queryLang ? { queryLang } : {}) };
+    const pageLang = r.pageLang ?? s.pageLang;
+    return { ...r, ...(shipping ? { shipping } : {}), ...(queryLang ? { queryLang } : {}), ...(pageLang ? { pageLang } : {}) };
   };
   const userRecipe = (id: string): StoreRecipe | undefined => {
     const r = builtInIds.has(id) ? undefined : recipes.find((o) => o.id === id);

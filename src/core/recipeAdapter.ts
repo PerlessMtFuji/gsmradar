@@ -91,6 +91,7 @@ export function adapterFromRecipe(r: StoreRecipe, o: { userAdded?: boolean } = {
     expectedPriceRate: r.priceRate,
     ...(r.shipping ? { shipping: r.shipping } : {}),
     ...(r.queryLang ? { queryLang: r.queryLang } : {}),
+    ...(r.pageLang ? { pageLang: r.pageLang } : {}),
     startSearch: (query) =>
       search.kind === 'url'
         ? { kind: 'url', url: search.template.replace('{query}', () => encodeURIComponent(query)) }

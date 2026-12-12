@@ -13,7 +13,7 @@ import { dropStore, enableStore, sanitizeSettings } from '../shared/settings';
 import type { Settings, StoreStatus } from '../shared/types';
 import { supportedRaw } from '../stores/supported';
 import { runCapture } from './capture';
-import { createElectronDriver, parseHtml } from './electronDriver';
+import { createElectronDriver, parseHtml, setPageLangResolver } from './electronDriver';
 import { runOnboard } from './onboardRun';
 import { removeStore } from './removeStore';
 import { createSearchSession } from './searchSession';
@@ -275,6 +275,8 @@ async function main(): Promise<void> {
     smokeAt !== -1
       ? createStoreRegistry({ builtIn: adapters, load: () => [], save: () => {} })
       : createStoreRegistry({ builtIn: adapters, supported: sanitizeSupported(supportedRaw, isSelector), load: loadRecipes, save: saveRecipes, isSelector });
+
+  setPageLangResolver((storeId) => registry.find(storeId)?.pageLang);
 
   // Development only: our pages come from the dev server through this session's disk cache. A damaged entry
   // there (left by an unclean exit) fails one script silently and leaves the page blank, so start without it.
