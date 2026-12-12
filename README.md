@@ -118,4 +118,18 @@ dostępność), produkt niedostępny, jeśli sklep go oznacza, i warunki dostawy
 `npx electron . --smoke "lcd iphone 13" zrzut.png` (po `npm run build`) wykonuje wyszukanie w prawdziwym oknie,
 wypisuje stany hurtowni i zapisuje zrzut ekranu.
 
+### Baza modeli telefonów
+
+Baza modeli telefonów (`resources/phones.json`, pary nazwa + kody modeli) to odchudzona kopia zewnętrznej bazy
+`phones_full_data.json`. Program jej nie pobiera ani nie czyta źródła; robi to tylko skrypt aktualizacji:
+
+```
+npm run update-phones                    # źródło: F:\Szklodo\data\phones_full_data.json
+npm run update-phones -- sciezka.json    # inne źródło
+```
+
+Skrypt wypisuje liczbę wpisów, liczbę wpisów z kodami oraz nazwy dodane i usunięte względem poprzedniego pliku. Przy
+błędzie (brak pliku, zły kształt) kończy się kodem 1 i nie zmienia `resources/phones.json`. Po aktualizacji obejrzyj
+`git diff resources/phones.json`, uruchom `npm test` i zacommituj plik.
+
 Co wiadomo o poszczególnych sklepach: `docs/stores.md`. Projekt i plan: `docs/superpowers/`.
