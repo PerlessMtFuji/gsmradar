@@ -184,9 +184,11 @@ describe('renderStores: narrowing the results to one store', () => {
 
   it('makes a store with results a toggle, and one without results inert', () => {
     const el = draw(null);
-    expect(filter(el, 'gsmok')?.disabled).toBe(false);
+    expect(filter(el, 'gsmok')?.hasAttribute('aria-disabled')).toBe(false);
     expect(filter(el, 'gsmok')?.getAttribute('aria-pressed')).toBe('false');
-    expect(filter(el, 'ccs')?.disabled).toBe(true);
+    // Inert, but still reachable from the keyboard: its status ("brak wyników", an error) is read from it.
+    expect(filter(el, 'ccs')?.getAttribute('aria-disabled')).toBe('true');
+    expect(filter(el, 'ccs')?.disabled).toBe(false);
     expect(filter(el, 'ccs')?.hasAttribute('aria-pressed')).toBe(false);
   });
 

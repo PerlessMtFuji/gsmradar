@@ -11,10 +11,11 @@ export function storeIdOfPartition(partition: string): string | null {
 }
 
 /**
- * The Accept-Language a store's pages are asked with. It is fixed per store and never follows the system:
+ * The languages a store's pages are asked for, as Electron's `setUserAgent` takes them: an ordered list of
+ * codes without q-values, which Electron adds itself ("pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7" on the wire). It is fixed per store and never follows the system:
  * shops pick their language, currency and addresses from it (magboss.pl sends an English browser to /en/
  * with prices in EUR), and a store must read the same on every computer. Polish unless pinned to English.
  */
 export function acceptLanguage(lang: PageLang | undefined): string {
-  return lang === 'en' ? 'en-US,en;q=0.9' : 'pl-PL,pl;q=0.9,en;q=0.5';
+  return lang === 'en' ? 'en-US,en' : 'pl-PL,pl,en-US,en';
 }

@@ -699,3 +699,15 @@ describe('main window and the selection of stores', () => {
     expect($('#settings input[name=shipCost][data-ship-store="gsmok"]')).toBe(cost);
   });
 });
+
+describe('a store without results in the stores column', () => {
+  beforeEach(start);
+
+  it('does not narrow the list when its row is clicked', async () => {
+    await searchFor('lcd', [product()]);
+    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'empty' }, products: [] });
+    $('#stores .store-list button.store-filter[data-store-id="gsmok"]').click();
+    expect(document.querySelector('.store-filter-note')).toBeNull();
+    expect(api.openStore).not.toHaveBeenCalled();
+  });
+});

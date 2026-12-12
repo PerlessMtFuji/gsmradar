@@ -94,7 +94,8 @@ export function renderStores(
       button.setAttribute('aria-pressed', String(activeFilter === store.id));
       button.title = activeFilter === store.id ? 'Pokaż oferty wszystkich hurtowni' : 'Pokaż tylko oferty tej hurtowni';
     } else {
-      button.disabled = true;
+      // Not `disabled`: the row carries the store's status, and the keyboard must still reach it.
+      button.setAttribute('aria-disabled', 'true');
     }
     const square = el('i', 'sq');
     square.setAttribute('aria-hidden', 'true');

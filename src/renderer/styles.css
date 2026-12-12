@@ -888,13 +888,12 @@ button.show-all-stores,
   transition: background-color 0.12s;
 }
 
-.store-list button.store:hover:enabled {
+.store-list button.store:hover:not([aria-disabled='true']) {
   background: rgba(255, 255, 255, 0.6);
 }
 
 /* A store without results has nothing to narrow the list to; it stays as readable as the others. */
-.store-list button.store:disabled {
-  color: inherit;
+.store-list button.store[aria-disabled='true'] {
   cursor: default;
 }
 

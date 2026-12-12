@@ -3,9 +3,11 @@ import { acceptLanguage, storeIdOfPartition } from '../../src/core/pageLang';
 
 describe('acceptLanguage', () => {
   it('asks for Polish unless the store is pinned to English, whatever the system language', () => {
-    expect(acceptLanguage('pl')).toBe('pl-PL,pl;q=0.9,en;q=0.5');
-    expect(acceptLanguage(undefined)).toBe('pl-PL,pl;q=0.9,en;q=0.5');
-    expect(acceptLanguage('en')).toBe('en-US,en;q=0.9');
+    expect(acceptLanguage('pl')).toBe('pl-PL,pl,en-US,en');
+    expect(acceptLanguage(undefined)).toBe('pl-PL,pl,en-US,en');
+    expect(acceptLanguage('en')).toBe('en-US,en');
+    // Electron adds the q-values itself: a list that already carries them goes out with each one doubled.
+    expect(acceptLanguage('pl') + acceptLanguage('en')).not.toContain(';q=');
   });
 });
 

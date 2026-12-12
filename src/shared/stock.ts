@@ -13,8 +13,8 @@ const LEADING_LABEL = /^(?:dost[eę]pno[sś][cć]|stan(?: magazynowy)?|availabil
 const LABEL_NOUN = /dost[eę]pno[sś][cć]\p{L}*/giu;
 const QUANTITY = /^(\d+)\s*(?:szt\.?|pcs\.?|pc\.?)?$/i;
 /** A count in labelled text: "Dostępność: 5 szt.", "Stan: 0", "Na stanie 3 pcs"; "Dostępność: 48 godzin" is a lead time, not a count. */
-const COUNTED = /(\d+)\s*(?:szt|pcs|pc)\b/i;
-const LABELLED = /(?:dost[eę]pno[sś][cć]|stan|ilo[sś][cć]|na stanie|w magazynie|magazyn|stock|qty|quantity)\s*:?\s*(\d+)\b(?!\s*(?:h\b|godz|dni|dzie|tyg|hours?\b|days?\b|weeks?\b))/i;
+const COUNTED = /(\d+)\s*(?:szt\w*|pcs|pc)(?![\p{L}\d])/iu;
+const LABELLED = /(?:dost[eę]pno[sś][cć]|stan|ilo[sś][cć]|na stanie|w magazynie|magazyn|stock|qty|quantity)\s*:?\s*(\d+)\b(?!\s*(?:[-–/:]|h\b|godz|dni|dzie|tyg|hours?\b|days?\b|weeks?\b))/i;
 
 /** Reads a shop's availability wording: true = in stock, false = not, null = the text does not say. */
 export function stockFromText(text: string): boolean | null {
@@ -44,7 +44,7 @@ export const STOCK_LABELS: Record<StockLevel, string> = {
 };
 
 /** Wording for "in stock, but not much of it": last pieces, limited or low quantity. */
-const LAST = /ostatni|ograniczon|ma[lł]o\b|niewiel|na wyczerpaniu|low stock|\blast\b|\bfew\b|\blimited\b/i;
+const LAST = /ostatni\w*\s+(?:szt|egz)|(?<!nie)ograniczon|(?<![\p{L}])ma[lł]o\b|niewiel|na wyczerpaniu|low stock|\blast\s+(?:pieces?|items?|units?|one|\d)|\bfew\s+(?:left|pieces|items|units|in stock)|only\s+\d+\s+left|\blimited\s+(?:stock|quantity|availability)/iu;
 
 /**
  * The level and, when the shop gives one, the number of pieces. The shop's own in-stock flag wins over

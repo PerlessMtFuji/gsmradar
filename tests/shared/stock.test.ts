@@ -53,3 +53,23 @@ it('keeps the count the shop gives, and takes neither a lead time nor a price un
 it('names the four levels', () => {
   expect(STOCK_LABELS).toEqual({ available: 'Dostępne', last: 'Ostatnie sztuki', out: 'Brak', unknown: '—' });
 });
+
+// A number that is not a count of pieces is never shown as one: lead-time ranges, warehouse numbers.
+it.each(['Dostępność: 1-3 dni', 'Stan: 2-3 dni robocze', 'Magazyn 2: dostępny', 'Dostępność: 24/48 h', 'Stan: 2–5 dni'])(
+  'takes no count from "%s"',
+  (text) => expect(stockLevel(true, text).count).toBeNull(),
+);
+
+it('reads "sztuk" as pieces', () => {
+  expect(stockLevel(true, 'Dostępne 5 sztuk')).toEqual({ level: 'available', count: 5 });
+});
+
+// "Last pieces" wording only: a word that merely contains it, a lead time or a date is not a low stock.
+it.each([
+  [true, 'Ilość nieograniczona', 'available'], [true, 'Niemało na stanie', 'available'],
+  [true, 'Ostatnia dostawa: 10.12', 'available'], [true, 'Last update 2 days ago', 'available'],
+  [null, 'Available in a few days', 'available'], [true, 'Unlimited', 'available'],
+  [true, 'Ostatnia sztuka', 'last'], [true, 'Ostatni egzemplarz', 'last'], [true, 'Na wyczerpaniu', 'last'],
+  [true, 'Last pieces', 'last'], [true, 'Only 2 left', 'last'], [true, 'Few left', 'last'], [true, 'Limited stock', 'last'],
+  [true, 'Niewielka ilość', 'last'],
+] as const)('low-stock wording: %s, "%s" → %s', (inStock, text, level) => expect(stockLevel(inStock, text).level).toBe(level));

@@ -309,7 +309,7 @@ storesColumn.addEventListener('click', (event) => {
     return;
   }
   // The row of a store with results narrows the list to it; the same row again shows every store.
-  const narrow = target.closest<HTMLElement>('button.store-filter')?.dataset['storeId'];
+  const narrow = target.closest<HTMLElement>('button.store-filter:not([aria-disabled="true"])')?.dataset['storeId'];
   if (!narrow) return;
   storeFilter = storeFilter === narrow ? null : narrow;
   render();

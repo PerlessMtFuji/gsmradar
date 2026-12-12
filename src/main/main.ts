@@ -56,7 +56,8 @@ function createMainWindow(): BrowserWindow {
 function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: { smoke: boolean }): void {
   let settings = loadSettings();
   // The smoke check searches every store it runs on, whatever the user selected; the selection on disk stays.
-  if (opts.smoke) settings = { ...settings, enabledStores: registry.all().map((a) => a.id) };
+  // Its clicked offer must open in the store's own window, never in the developer's browser.
+  if (opts.smoke) settings = { ...settings, enabledStores: registry.all().map((a) => a.id), openOffersInBrowser: false };
   const teachDeps = { registry, getSettings: () => settings };
   const homeUrlOf = (storeId: string): string => registry.find(storeId)?.homeUrl ?? '';
 
@@ -140,7 +141,7 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: {
     if (typeof url === 'string') {
       // Product links come from shop pages; only ever follow them to the shop itself.
       const destination = offerDestination(adapter.homeUrl, url, settings.openOffersInBrowser);
-      if (destination === 'browser') void shell.openExternal(url);
+      if (destination === 'browser') void shell.openExternal(new URL(url).href);
       else if (destination === 'window') openStoreWindow(adapter, url);
       return;
     }
