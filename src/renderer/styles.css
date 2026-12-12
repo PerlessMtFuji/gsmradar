@@ -561,6 +561,35 @@ td.availability {
   width: 140px;
 }
 
+/* The store is what the row is compared by after the price: it reads as a name, not as a note. */
+td.store .store-name {
+  font-weight: 700;
+  color: var(--navy);
+}
+
+/* Availability: one of four levels, told apart by colour and weight as well as by the word. */
+.stock {
+  font-weight: 600;
+}
+
+.stock-available {
+  color: var(--ok);
+}
+
+.stock-last {
+  color: var(--warn);
+  font-weight: 700;
+}
+
+.stock-out {
+  color: var(--bad);
+}
+
+.stock-unknown {
+  font-weight: 400;
+  color: var(--muted);
+}
+
 td.price {
   width: 216px;
   text-align: right;
@@ -644,7 +673,12 @@ tr.out-of-stock span.ship {
   color: var(--muted);
 }
 
+tr.out-of-stock td.store .store-name {
+  color: inherit;
+}
+
 tr.out-of-stock td.title,
+tr.out-of-stock td.store .store-name,
 tr.out-of-stock td.price .amount {
   font-weight: 400;
 }

@@ -1,5 +1,6 @@
 import type { Arranged, ResultSection, Row } from '../shared/arrange';
 import { shippingBadge, type ShippingInfo } from '../shared/shipping';
+import { STOCK_LABELS, stockLevel } from '../shared/stock';
 import type { Quality } from '../shared/types';
 
 // Shop data is only ever written through textContent / dataset — never as markup.
@@ -26,9 +27,12 @@ function priceParts(row: Row, groupKey: string, compareVat: 'netto' | 'brutto'):
 /** The quiet marker of a store the user added themselves. */
 export const ownStoreMarker = (): HTMLSpanElement => el('span', 'own-store', 'własna');
 
-function availabilityText(row: Row): string {
-  if (row.availabilityText) return row.availabilityText;
-  return row.inStock === true ? 'jest' : row.inStock === false ? 'brak' : '—';
+/** Availability as one of four levels (plus the count, when the shop gives it); the shop's own wording goes to the tooltip. */
+function availability(row: Row): HTMLSpanElement {
+  const { level, count } = stockLevel(row.inStock, row.availabilityText);
+  const node = el('span', `stock stock-${level}`, STOCK_LABELS[level] + (count === null ? '' : ` · ${count} szt.`));
+  if (row.availabilityText) node.title = row.availabilityText;
+  return node;
 }
 
 export const SECTION_TITLES: Record<Quality, string> = {
@@ -106,7 +110,8 @@ function renderTable(
         thumb.classList.add('thumb-missing');
       }
 
-      const store = el('td', 'store', storeNames.get(row.storeId) ?? row.storeId);
+      const store = el('td', 'store');
+      store.append(el('span', 'store-name', storeNames.get(row.storeId) ?? row.storeId));
       if (ownStores.has(row.storeId)) store.append(' ', ownStoreMarker());
 
       // The title is the row's keyboard handle: a real button, so Enter and Space open the offer like a click on the row.
@@ -115,7 +120,10 @@ function renderTable(
       const title = el('td', 'title');
       title.append(offer);
 
-      tr.append(thumb, title, store, el('td', 'availability', availabilityText(row)), price);
+      const stock = el('td', 'availability');
+      stock.append(availability(row));
+
+      tr.append(thumb, title, store, stock, price);
       tbody.append(tr);
     }
   }

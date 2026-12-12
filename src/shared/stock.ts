@@ -32,3 +32,30 @@ export function stockFromText(text: string): boolean | null {
   if (IN.test(value)) return true;
   return null;
 }
+
+/** What the list shows for availability: one of four levels, whatever wording the shop used. */
+export type StockLevel = 'available' | 'last' | 'out' | 'unknown';
+
+export const STOCK_LABELS: Record<StockLevel, string> = {
+  available: 'Dostępne',
+  last: 'Ostatnie sztuki',
+  out: 'Brak',
+  unknown: '—',
+};
+
+/** Wording for "in stock, but not much of it": last pieces, limited or low quantity. */
+const LAST = /ostatni|ograniczon|ma[lł]o\b|niewiel|na wyczerpaniu|low stock|\blast\b|\bfew\b|\blimited\b/i;
+
+/**
+ * The level and, when the shop gives one, the number of pieces. The shop's own in-stock flag wins over
+ * its wording; without a flag the wording decides. An out-of-stock offer has no count.
+ */
+export function stockLevel(inStock: boolean | null, text: string): { level: StockLevel; count: number | null } {
+  const t = text.replace(PER_UNIT, ' ').replace(/\s+/g, ' ').trim();
+  const known = inStock ?? stockFromText(text);
+  if (known === false) return { level: 'out', count: null };
+  const found = QUANTITY.exec(t) ?? COUNTED.exec(t) ?? LABELLED.exec(t);
+  const count = found && Number(found[1]) > 0 ? Number(found[1]) : null;
+  if (LAST.test(t)) return { level: 'last', count };
+  return { level: known === true ? 'available' : 'unknown', count };
+}

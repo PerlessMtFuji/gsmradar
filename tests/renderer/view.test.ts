@@ -56,7 +56,7 @@ describe('renderResults', () => {
 
   it('shows store name, title, price with VAT mode and availability', () => {
     const cells = [...render([group('pln', '', [row()])]).querySelectorAll('tbody tr.result td')].map(text);
-    expect(cells).toEqual(['', 'LCD iPhone 13', 'GSMOK', 'Dostępny', '129,00 zł netto']);
+    expect(cells).toEqual(['', 'LCD iPhone 13', 'GSMOK', 'Dostępne', '129,00 zł netto']);
   });
 
   it('marks each row with where it leads', () => {
@@ -110,9 +110,34 @@ describe('renderResults', () => {
     expect(el.querySelector('td.price span.vat')).toBeNull();
   });
 
-  it('falls back to a stock word when the shop gives no availability text', () => {
-    const el = render([group('pln', '', [row({ availabilityText: '', inStock: false }), row({ availabilityText: '', inStock: null })])]);
-    expect([...el.querySelectorAll('td.availability')].map(text)).toEqual(['brak', '—']);
+  it('shows availability as one of four levels, with the count when the shop gives it', () => {
+    const el = render([
+      group('pln', '', [
+        row({ availabilityText: 'Dużo na stanie' }),
+        row({ availabilityText: 'Dostępność: 5 szt.' }),
+        row({ availabilityText: 'Ostatnie szt.' }),
+        row({ availabilityText: '', inStock: false }),
+        row({ availabilityText: '', inStock: null }),
+      ]),
+    ]);
+    const cells = [...el.querySelectorAll('td.availability > span.stock')];
+    expect(cells.map(text)).toEqual(['Dostępne', 'Dostępne · 5 szt.', 'Ostatnie sztuki', 'Brak', '—']);
+    expect(cells.map((c) => c.className)).toEqual([
+      'stock stock-available', 'stock stock-available', 'stock stock-last', 'stock stock-out', 'stock stock-unknown',
+    ]);
+  });
+
+  it("keeps the shop's own availability wording in the tooltip, as text", () => {
+    const el = render([group('pln', '', [row({ availabilityText: 'Dużo na <b>stanie</b>' }), row({ availabilityText: '', inStock: null })])]);
+    const [worded, silent] = [...el.querySelectorAll<HTMLElement>('td.availability > span.stock')];
+    expect(worded?.title).toBe('Dużo na <b>stanie</b>');
+    expect(worded?.querySelector('b')).toBeNull();
+    expect(silent?.hasAttribute('title')).toBe(false);
+  });
+
+  it('wraps the store name so it can stand apart from the title', () => {
+    const el = render([group('pln', '', [row()])]);
+    expect(text(el.querySelector('td.store > span.store-name'))).toBe('GSMOK');
   });
 
   it('offers to show hidden results', () => {
@@ -177,7 +202,7 @@ describe('renderResults', () => {
     const [builtIn, user] = [...el.querySelectorAll('tr.result td.store')];
     expect(builtIn?.querySelector('.own-store')).toBeNull();
     expect(user?.querySelector('.own-store')?.textContent).toBe('własna');
-    expect(user?.firstChild?.textContent).toBe('Nowa');
+    expect(user?.querySelector('.store-name')?.textContent).toBe('Nowa');
   });
 });
 

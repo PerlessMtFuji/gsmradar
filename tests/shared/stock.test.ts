@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { stockFromText } from '../../src/shared/stock';
+import { STOCK_LABELS, stockFromText, stockLevel } from '../../src/shared/stock';
 
 it.each([
   ['Brak', false], ['Produkt niedostępny', false], ['Wyprzedane', false], ['Out of stock', false],
@@ -31,3 +31,25 @@ it.each([
   ['Dostępność: 48 godzin', null], ['Dostępność Zapytaj', null], ['Stan magazynowy: Wkrótce', null],
   ['Sprawdź dostępność', null], ['Stan: na stanie', true], ['Stock: available', true],
 ])('labelled value: %s → %s', (text, expected) => expect(stockFromText(text)).toBe(expected));
+
+// One of four levels for the list, whatever wording the shop used.
+it.each([
+  [true, 'Dużo na stanie', 'available'], [true, 'jest', 'available'], [true, '', 'available'], [null, 'dostępne', 'available'],
+  [true, 'Ostatnie sztuki', 'last'], [true, 'Ostatnie szt.', 'last'], [true, 'Ilość ograniczona', 'last'],
+  [true, 'Mało na stanie', 'last'], [null, 'low stock', 'last'],
+  // What the shop's own flag says wins over the wording; a negation is never "available".
+  [false, 'Ostatnie sztuki', 'out'], [false, '', 'out'], [null, 'Nie ma na stanie', 'out'], [null, 'niedostępny', 'out'],
+  [null, '', 'unknown'], [null, 'Dostępność: 48 godzin', 'unknown'],
+] as const)('level: %s, "%s" → %s', (inStock, text, level) => expect(stockLevel(inStock, text).level).toBe(level));
+
+it('keeps the count the shop gives, and takes neither a lead time nor a price unit for one', () => {
+  expect(stockLevel(true, 'Dostępność: 5 szt.')).toEqual({ level: 'available', count: 5 });
+  expect(stockLevel(true, '12 szt.').count).toBe(12);
+  expect(stockLevel(true, '48 godzin').count).toBeNull();
+  expect(stockLevel(true, 'Dostępny /1szt.').count).toBeNull();
+  expect(stockLevel(false, '0 szt.')).toEqual({ level: 'out', count: null });
+});
+
+it('names the four levels', () => {
+  expect(STOCK_LABELS).toEqual({ available: 'Dostępne', last: 'Ostatnie sztuki', out: 'Brak', unknown: '—' });
+});
