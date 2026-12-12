@@ -1,5 +1,6 @@
 import { classifyQuality, COLOR_FAMILIES, detectColors } from './classify';
 import { createMatcher } from './filter';
+import { PHONES } from './phonesData';
 import { withPartWords } from './partWords';
 import { convertVat } from './price';
 import { tokenize } from './text';
@@ -69,7 +70,7 @@ const stockRank = (inStock: boolean | null): number => (inStock === true ? 0 : i
  * split into sections by quality (oryginal, zamiennik, uzywany).
  */
 export function arrangeResults(products: Product[], o: ArrangeOptions): Arranged {
-  const matches = createMatcher(o.query, withPartWords(o.lexicon));
+  const matches = createMatcher(o.query, withPartWords(o.lexicon), PHONES);
   const kept = o.onlyMatching ? products.filter((p) => matches(p.title)) : products;
   const notMatching = products.length - kept.length;
 

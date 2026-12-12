@@ -4,6 +4,7 @@
 // recipe, and made-up shipping data is worse than none: everything not read on the page is left out.
 import { createMatcher } from '../shared/filter';
 import { withPartWords } from '../shared/partWords';
+import { PHONES } from '../shared/phonesData';
 import { labelledVat, parsePrice } from '../shared/price';
 import { MAX_RECIPE_TEXT, type StoreRecipe } from '../shared/recipe';
 import type { QueryLang, ShippingInfo, ShippingMethod } from '../shared/shipping';
@@ -290,13 +291,13 @@ export function sameResultList(a: readonly { url: string; title: string }[], b: 
 
 /** At least one card named as the query asks (part words in either language). */
 function findsAsked(page: OnboardPage, run: CardRun): boolean {
-  const matches = createMatcher(page.query, NO_LEXICON);
+  const matches = createMatcher(page.query, NO_LEXICON, PHONES);
   return run.products.some((p) => matches(p.title));
 }
 
 /** At least half of the cards named as the query asks (part words in either language). */
 function namedAsAsked(page: OnboardPage, run: CardRun): boolean {
-  const matches = createMatcher(page.query, NO_LEXICON);
+  const matches = createMatcher(page.query, NO_LEXICON, PHONES);
   return run.products.filter((p) => matches(p.title)).length * 2 >= run.products.length;
 }
 

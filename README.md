@@ -18,6 +18,7 @@ Dostępność jest sprowadzona do czterech stanów: **Dostępne**, **Ostatnie sz
 **Tylko pasujące** ukrywa wyniki, które nie zawierają wszystkich słów frazy (z synonimami: `lcd` = `wyświetlacz` = `ekran`…)
 albo dotyczą innego wariantu modelu (`iphone 13` nie pokaże `13 Pro Max`, `s23 usb` nie pokaże `S23 Ultra`). Pod listą widać, ile wyników ukryto.
 „Pokaż” przy tej liczbie wyłącza przełącznik do następnego wyszukiwania. `usb` w frazie znaczy złącze ładowania, jakkolwiek sklep je nazwie.
+Filtr zna też kody modeli z tytułu: oferta z samym `SM-S911B` pasuje do `s23`, a z `SM-S916B` już nie. „5G”, „4G” i „LTE” liczą się jako osobny wariant tylko tam, gdzie baza zna telefon z takim sufiksem i bez niego (`s22 5G` pasuje do `s22`, `a14 5G` nie pasuje do `a14`). Kody są głównie Samsunga; dla modelu, którego baza nie zna, filtr działa jak dawniej.
 
 Ceny w złotówkach są przeliczane do jednego trybu (netto albo brutto, do wyboru w ustawieniach ⚙), żeby dało się je porównać.
 Cena ze znakiem `≈` została przeliczona; oryginał ze sklepu widać po najechaniu myszką.
