@@ -15,7 +15,7 @@
 
 import type { Api, StoreInfo } from '../shared/api';
 import type { ShippingInfo } from '../shared/shipping';
-import { DEFAULT_SETTINGS, type Currency, type Product, type Settings, type StoreStatus, type StoreUpdate, type VatMode } from '../shared/types';
+import { DEFAULT_SETTINGS, type Currency, type Lexicon, type Product, type Settings, type StoreStatus, type StoreUpdate, type VatMode } from '../shared/types';
 
 const params = new URLSearchParams(location.search);
 const instant = params.has('szukaj');
@@ -51,6 +51,16 @@ const STORES: StoreInfo[] = [
   store('lcdpartner', 'lcdpartner.com'),
   store('nieuzywana', 'nieuzywana-hurtownia.pl'),
 ];
+
+const startLexicon = (): Lexicon => ({
+  synonyms: [
+    ['lcd', 'wyświetlacz', 'ekran', 'display', 'screen', 'oled'],
+    ['bateria', 'akumulator', 'battery'],
+    ['klapka', 'obudowa tylna', 'back cover', 'tylna klapka'],
+  ],
+  variants: ['pro', 'max', 'mini', 'plus', 'ultra', 'fe', 'lite', 'se', '5g', '4g'],
+});
+let lexicon = startLexicon();
 
 let settings: Settings = {
   ...DEFAULT_SETTINGS,
@@ -196,10 +206,17 @@ const api: Api = {
     settings = next;
     return Promise.resolve(settings);
   },
-  getLexicon: () => Promise.resolve({ synonyms: [['lcd', 'wyświetlacz', 'ekran', 'display']], variants: [] }),
+  getLexicon: () => Promise.resolve(lexicon),
+  setLexicon(next) {
+    lexicon = next;
+    return Promise.resolve(lexicon);
+  },
+  resetLexicon() {
+    lexicon = startLexicon();
+    return Promise.resolve(lexicon);
+  },
   openStore: done,
   clearSession: done,
-  openLexiconFile: done,
   addStore: done,
   reteachStore: done,
   removeStore: done,

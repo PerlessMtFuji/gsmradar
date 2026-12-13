@@ -31,6 +31,13 @@ describe('renderSettings', () => {
     expect(el.querySelector('fieldset legend')?.textContent).toBe('Hurtownie do przeszukiwania');
     expect(el.querySelector('.store-count')?.textContent).toBe('wybrano 1 z 2');
   });
+  it('offers to tick every store, or to untick them all once all are ticked', () => {
+    const el = document.createElement('section');
+    renderSettings(el, stores, settings);
+    expect(el.querySelector('button.toggle-all-stores')?.textContent).toBe('Zaznacz wszystkie');
+    renderSettings(el, stores, { ...settings, enabledStores: ['gsmok', 'marcell'] });
+    expect(el.querySelector('button.toggle-all-stores')?.textContent).toBe('Odznacz wszystkie');
+  });
   it('ticks no store when the user has selected none', () => {
     const el = document.createElement('section');
     renderSettings(el, stores, DEFAULT_SETTINGS);
@@ -49,8 +56,13 @@ describe('renderSettings', () => {
   it('selects the compared VAT mode', () => {
     expect(panel().querySelector<HTMLInputElement>('input[name=compareVat]:checked')?.value).toBe('brutto');
   });
-  it('offers to edit synonyms', () => {
-    expect(panel().querySelector('button.edit-lexicon')?.textContent).toBe('Edytuj synonimy');
+  it('ends with the synonym editor when given the lexicon', () => {
+    const el = document.createElement('section');
+    renderSettings(el, stores, settings, { synonyms: [['lcd', 'ekran']], variants: ['pro'] });
+    const legends = [...el.querySelectorAll('fieldset.lexicon legend')].map((l) => l.textContent);
+    expect(legends).toEqual(['Synonimy', 'Warianty modelu']);
+    expect(el.lastElementChild?.matches('fieldset.lexicon')).toBe(true);
+    expect(el.querySelector('button.edit-lexicon')).toBeNull();
   });
 });
 

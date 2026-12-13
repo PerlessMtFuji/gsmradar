@@ -147,6 +147,10 @@ describe('sanitizeLexicon', () => {
     expect(sanitizeLexicon(null, fallback)).toEqual(fallback);
     expect(sanitizeLexicon({ synonyms: [['a', 1]], variants: [] }, fallback)).toEqual(fallback);
   });
+  it('trims phrases and drops empty phrases and groups', () => {
+    const raw = { synonyms: [['  lcd ', 'tylna   klapka', ''], ['  ', '!!']], variants: [' pro', ''] };
+    expect(sanitizeLexicon(raw, fallback)).toEqual({ synonyms: [['lcd', 'tylna klapka']], variants: ['pro'] });
+  });
 });
 
 describe('store selection', () => {

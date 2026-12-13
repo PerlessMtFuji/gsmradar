@@ -17,7 +17,7 @@ import { createElectronDriver, parseHtml, setPageLangResolver } from './electron
 import { runOnboard } from './onboardRun';
 import { removeStore } from './removeStore';
 import { createSearchSession } from './searchSession';
-import { isSelector, lexiconPath, loadLexicon, loadRecipes, loadSettings, saveRecipes, saveSettings } from './settings';
+import { isSelector, loadLexicon, loadRecipes, loadSettings, resetLexicon, saveLexicon, saveRecipes, saveSettings } from './settings';
 import { runSmoke } from './smoke';
 import { clearStoreSession, closeStoreWindow, logTimeout, openStoreWindow, revealSearchWindow } from './storeWindows';
 import { closeTeachWindowFor, openTeachWindow } from './teachWindow';
@@ -131,7 +131,8 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: {
     return (settings = opts.smoke ? clean : saveSettings(clean));
   });
   ipcMain.handle(CHANNELS.getLexicon, () => loadLexicon());
-  ipcMain.handle(CHANNELS.openLexiconFile, async () => void (await shell.openPath(lexiconPath())));
+  ipcMain.handle(CHANNELS.setLexicon, (_e, l: unknown) => saveLexicon(l));
+  ipcMain.handle(CHANNELS.resetLexicon, () => resetLexicon());
   ipcMain.handle(CHANNELS.clearSession, (_e, storeId: unknown) => {
     if (typeof storeId === 'string' && registry.find(storeId)) return clearStoreSession(storeId);
   });

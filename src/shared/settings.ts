@@ -1,3 +1,4 @@
+import { cleanPhrase } from './lexicon';
 import type { ShippingOverride } from './shipping';
 import { DEFAULT_SETTINGS, SORT_KEYS, type Lexicon, type Settings, type SortKey } from './types';
 
@@ -65,10 +66,14 @@ export function dropStore(settings: Settings, id: string): Settings {
   return { ...settings, enabledStores: settings.enabledStores.filter((s) => s !== id) };
 }
 
-/** The lexicon file is edited by hand, so a broken one must not take the program down. */
+/**
+ * The lexicon as stored or sent by the editor; a malformed one gives `fallback` (the same object), so a broken
+ * file never takes the program down. Phrases lose outer and doubled spaces; empty phrases and groups are dropped.
+ */
 export function sanitizeLexicon(raw: unknown, fallback: Lexicon): Lexicon {
   const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const synonyms = r['synonyms'];
   if (!Array.isArray(synonyms) || !synonyms.every(isStringArray) || !isStringArray(r['variants'])) return fallback;
-  return { synonyms, variants: r['variants'] };
+  const clean = (list: string[]): string[] => list.map(cleanPhrase).filter((p) => p !== '');
+  return { synonyms: synonyms.map(clean).filter((g) => g.length > 0), variants: clean(r['variants']) };
 }

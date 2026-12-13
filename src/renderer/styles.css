@@ -171,18 +171,6 @@ header {
   outline-offset: 2px;
 }
 
-.label-name {
-  flex: none;
-  display: flex;
-  align-items: center;
-  padding: 0 18px;
-  background: var(--text);
-  color: #fff;
-  font: 800 15px/1.05 var(--font-head);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-
 .label-cell {
   display: flex;
   flex-direction: column;
@@ -191,7 +179,7 @@ header {
   border-left: 1px solid var(--text);
 }
 
-.label-name + .label-cell {
+.label-cell:first-child {
   border-left: 0;
 }
 
@@ -1094,13 +1082,24 @@ button.store[data-state='action'] .store-status {
   letter-spacing: 0.05em;
 }
 
-.store-count {
+#settings .store-head {
   clear: both;
-  margin: 0;
-  padding: 7px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 14px;
   border-bottom: 1px solid var(--line);
+}
+
+.store-count {
+  margin: 0;
   font-size: 14px;
   color: var(--muted);
+}
+
+#settings button.toggle-all-stores {
+  padding: 3px 10px;
+  font-size: 14px;
 }
 
 /* Each entry is a row of the sheet. */
@@ -1184,6 +1183,125 @@ button.store[data-state='action'] .store-status {
 
 #settings button.add-store:hover {
   background: #2a2f34;
+}
+
+/* ---- Synonyms: each group a row of the sheet, its phrases as framed tags, a field to add one more ---- */
+
+#settings .lex-note {
+  clear: both;
+  margin: 0;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  color: var(--muted);
+}
+
+#settings .lex-group {
+  clear: both;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+#settings .lex-group:last-child {
+  border-bottom: 0;
+}
+
+#settings .lex-group:not(.lex-new, .lex-reset):hover {
+  background: var(--hover);
+}
+
+#settings .lex-chips {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+#settings .lex-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  border: 1px solid var(--text);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+#settings .lex-word {
+  padding: 3px 4px 3px 9px;
+}
+
+#settings button.lex-remove {
+  align-self: stretch;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0 2px 2px 0;
+  background: none;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1;
+}
+
+#settings button.lex-remove:hover {
+  background: var(--text);
+  color: #fff;
+}
+
+#settings .lex-adder {
+  display: inline-flex;
+  align-items: stretch;
+}
+
+#settings input.lex-input {
+  width: 150px;
+  min-height: 30px;
+  padding: 3px 9px;
+  border-style: dashed;
+  border-radius: var(--r-sm) 0 0 var(--r-sm);
+  font-size: 14px;
+}
+
+#settings input.lex-input:focus {
+  border-style: solid;
+}
+
+#settings button.lex-add {
+  margin-left: -1px;
+  padding: 3px 10px;
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  font-size: 14px;
+}
+
+#settings .lex-new input.lex-input {
+  width: 320px;
+  max-width: 60vw;
+}
+
+#settings button.lex-remove-group {
+  flex: none;
+  padding: 3px 10px;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+#settings button.lex-remove-group:hover {
+  border-color: var(--text);
+  background: var(--panel);
+  color: var(--text);
+}
+
+#settings button.lex-reset-button {
+  font-size: 14px;
 }
 
 /* ---- Size and view of the results: a slider and a choice of two, beside the sort order ---- */
@@ -1482,10 +1600,6 @@ table.sheet.ghost {
     --gap: 26px;
   }
 
-  .label-name {
-    padding: 0 14px;
-  }
-
   .label-cell {
     padding-inline: 14px;
   }
@@ -1639,13 +1753,9 @@ table.sheet.ghost {
 }
 
 @media (max-width: 760px) {
-  /* The label wraps: name, field and button on the first line, the count on a second one under a rule. */
+  /* The label wraps: field and button on the first line, the count on a second one under a rule. */
   .label {
     flex-wrap: wrap;
-  }
-
-  .label-name {
-    padding: 0 12px;
   }
 
   .label-cell {

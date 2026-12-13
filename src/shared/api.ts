@@ -30,7 +30,10 @@ export interface Api {
   /** Opens the store's own window, on `url` when given (product page) or where it makes sense for its state. */
   openStore(storeId: string, url?: string): Promise<void>;
   clearSession(storeId: string): Promise<void>;
-  openLexiconFile(): Promise<void>;
+  /** Saves the user's synonyms and variants; resolves to what was saved (a malformed lexicon leaves the saved one). */
+  setLexicon(l: Lexicon): Promise<Lexicon>;
+  /** Puts back the synonyms and variants the program comes with. */
+  resetLexicon(): Promise<Lexicon>;
   /** Opens the store wizard for a new store. */
   addStore(): Promise<void>;
   /** Opens the store wizard to teach a store the user added again, keeping its login. */
@@ -49,7 +52,8 @@ export const CHANNELS = {
   getLexicon: 'get-lexicon',
   openStore: 'open-store',
   clearSession: 'clear-session',
-  openLexiconFile: 'open-lexicon-file',
+  setLexicon: 'set-lexicon',
+  resetLexicon: 'reset-lexicon',
   addStore: 'add-store',
   reteachStore: 'reteach-store',
   removeStore: 'remove-store',

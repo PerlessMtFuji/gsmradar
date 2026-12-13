@@ -39,7 +39,8 @@ async function start(): Promise<void> {
     getLexicon: vi.fn(async () => ({ synonyms: [], variants: [] })),
     openStore: vi.fn(async () => undefined),
     clearSession: vi.fn(async () => undefined),
-    openLexiconFile: vi.fn(async () => undefined),
+    setLexicon: vi.fn(async (l) => l),
+    resetLexicon: vi.fn(async () => ({ synonyms: [], variants: [] })),
     addStore: vi.fn(async () => undefined),
     reteachStore: vi.fn(async () => undefined),
     removeStore: vi.fn(async () => undefined),
@@ -659,6 +660,20 @@ describe('main window and the selection of stores', () => {
     await searchFor('lcd', [product()]);
     expect(chips()).toEqual(['u-nowa-pl']);
     expect(rowStores()).toEqual([]);
+  });
+
+  it('unticks every store with one button, and ticks them all again', async () => {
+    await startWith(['gsmok', 'u-nowa-pl']);
+    $('#settings-link').click();
+    $('#settings .toggle-all-stores').click();
+    await flush();
+    expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ enabledStores: [] }));
+    expect($('#settings .store-count').textContent).toBe('wybrano 0 z 2');
+    expect($('#settings .toggle-all-stores').textContent).toBe('Zaznacz wszystkie');
+    $('#settings .toggle-all-stores').click();
+    await flush();
+    expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ enabledStores: ['gsmok', 'u-nowa-pl'] }));
+    expect(document.activeElement).toBe($('#settings .toggle-all-stores'));
   });
 
   it('drops a store unticked in the settings at once: rows, chip, shipping fields, and late answers', async () => {

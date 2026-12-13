@@ -53,14 +53,27 @@ export function saveRecipes(r: StoreRecipe[]): void {
   writeJson(dataFile('stores.json'), r);
 }
 
-/** Path of the user-editable lexicon; created from the built-in one on first use. */
-export function lexiconPath(): string {
+/** Path of the user's lexicon; created from the built-in one on first use. */
+function lexiconPath(): string {
   const path = dataFile('lexicon.json');
   if (!existsSync(path)) writeJson(path, defaultLexicon);
   return path;
 }
 
-/** Read fresh on every call so hand edits take effect on the next search. */
+/** Read fresh on every call, so a change takes effect on the next search. */
 export function loadLexicon(): Lexicon {
   return sanitizeLexicon(readJson(lexiconPath()), defaultLexicon);
+}
+
+/** Saves the lexicon from the editor; anything malformed leaves the saved one as it is. */
+export function saveLexicon(raw: unknown): Lexicon {
+  const current = loadLexicon();
+  const clean = sanitizeLexicon(raw, current);
+  if (clean !== current) writeJson(lexiconPath(), clean);
+  return clean;
+}
+
+export function resetLexicon(): Lexicon {
+  writeJson(lexiconPath(), defaultLexicon);
+  return loadLexicon();
 }

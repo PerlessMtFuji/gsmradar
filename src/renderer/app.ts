@@ -5,6 +5,8 @@ import { effectiveShipping } from '../shared/shipping';
 import { DEFAULT_SETTINGS, type Lexicon, type Product, type Quality, type ResultView, type Settings, type SortKey, type StoreStatus } from '../shared/types';
 import { createFilterBar } from './filtersView';
 import { play, snapshot } from './motion';
+import { addGroup, addSynonym, addVariant, removeGroup, removeSynonym, removeVariant } from '../shared/lexicon';
+import { lexiconAdd, lexiconClick, type LexiconEdit } from './lexiconView';
 import { readSettings, renderSettings } from './settingsView';
 import { observeThumbs, resetThumbCache } from './thumbs';
 import { answeredText, renderStores, storeState } from './storesView';
@@ -202,7 +204,7 @@ function openSettings(): void {
   results.hidden = true;
   settingsPanel.hidden = false;
   syncSettingsToggles();
-  renderSettings(settingsPanel, stores, settings);
+  renderSettings(settingsPanel, stores, settings, lexicon);
   // The button that opened the panel may be the one now hidden ("Wybierz hurtownie").
   settingsPanel.querySelector<HTMLElement>('.close-settings')?.focus();
 }
@@ -366,12 +368,14 @@ document.addEventListener('keydown', (event) => {
 // Every change is saved at once; the VAT mode re-sorts the list that is already on screen.
 settingsPanel.addEventListener('change', async (event) => {
   const changed = event.target;
+  // The synonym editor saves on its own buttons and Enter, not when a half-typed word loses focus.
+  if (changed instanceof HTMLElement && changed.closest('.lexicon')) return;
   const storeId = changed instanceof HTMLInputElement && changed.name === 'store' ? changed.value : undefined;
   settings = await window.api.setSettings(readSettings(settingsPanel, settings));
   pruneUnselected();
   // A changed selection changes the count and the shipping fields; other fields leave the panel as typed.
   if (storeId !== undefined && !settingsPanel.hidden) {
-    renderSettings(settingsPanel, stores, settings);
+    renderSettings(settingsPanel, stores, settings, lexicon);
     [...settingsPanel.querySelectorAll<HTMLInputElement>('input[name=store]')].find((box) => box.value === storeId)?.focus();
   }
   render();
@@ -379,8 +383,10 @@ settingsPanel.addEventListener('change', async (event) => {
 
 settingsPanel.addEventListener('click', (event) => {
   const target = event.target as HTMLElement;
-  if (target.closest('.close-settings')) closeSettings();
-  else if (target.closest('.edit-lexicon')) void window.api.openLexiconFile();
+  const edit = lexiconClick(target);
+  if (edit) void editLexicon(edit);
+  else if (target.closest('.toggle-all-stores')) void toggleAllStores();
+  else if (target.closest('.close-settings')) closeSettings();
   else if (target.closest('.add-store')) void window.api.addStore();
   else {
     const reteach = target.closest<HTMLElement>('button.reteach-store')?.dataset['storeId'];
@@ -389,6 +395,79 @@ settingsPanel.addEventListener('click', (event) => {
     else if (remove) void window.api.removeStore(remove);
   }
 });
+
+/** Ticks every store, or none when all are ticked; saved and applied like a single tick. */
+async function toggleAllStores(): Promise<void> {
+  const boxes = [...settingsPanel.querySelectorAll<HTMLInputElement>('input[name=store]')];
+  const tick = !boxes.every((b) => b.checked);
+  for (const box of boxes) box.checked = tick;
+  settings = await window.api.setSettings(readSettings(settingsPanel, settings));
+  pruneUnselected();
+  if (!settingsPanel.hidden) {
+    renderSettings(settingsPanel, stores, settings, lexicon);
+    settingsPanel.querySelector<HTMLElement>('.toggle-all-stores')?.focus({ preventScroll: true });
+  }
+  render();
+}
+
+settingsPanel.addEventListener('keydown', (event) => {
+  const field = event.target;
+  if (event.key !== 'Enter' || !(field instanceof HTMLInputElement) || !field.classList.contains('lex-input')) return;
+  event.preventDefault();
+  const edit = lexiconAdd(field);
+  if (edit) void editLexicon(edit);
+});
+
+function applyEdit(l: Lexicon, edit: LexiconEdit): Lexicon {
+  switch (edit.type) {
+    case 'add-synonym':
+      return addSynonym(l, edit.group, edit.text);
+    case 'remove-synonym':
+      return removeSynonym(l, edit.group, edit.index);
+    case 'add-group':
+      return addGroup(l, edit.text);
+    case 'remove-group':
+      return removeGroup(l, edit.group);
+    case 'add-variant':
+      return addVariant(l, edit.text);
+    case 'remove-variant':
+      return removeVariant(l, edit.index);
+    case 'reset':
+      return l;
+  }
+}
+
+/** Where the keyboard goes after an edit redraws the editor: the field that adds to the same place. */
+function focusAfter(edit: LexiconEdit, groups: number): void {
+  const field = (selector: string): HTMLInputElement | null => settingsPanel.querySelector<HTMLInputElement>(selector);
+  let next: HTMLElement | null = null;
+  if (edit.type === 'add-synonym' || edit.type === 'remove-synonym') {
+    next = field(`.lex-input[data-group="${edit.group}"]`) ?? field('.lex-input[data-add="group"]');
+  } else if (edit.type === 'add-group') next = field(`.lex-input[data-group="${groups - 1}"]`);
+  else if (edit.type === 'remove-group') next = field('.lex-input[data-add="group"]');
+  else if (edit.type === 'reset') next = settingsPanel.querySelector('.lex-reset-button');
+  else next = field('.lex-input[data-add="variant"]');
+  next?.focus({ preventScroll: true });
+}
+
+/** Every edit is saved at once and counts from the next search, like the rest of the settings. */
+async function editLexicon(edit: LexiconEdit): Promise<void> {
+  if (edit.type === 'reset') {
+    if (!window.confirm('Przywrócić synonimy i warianty, z którymi program przychodzi? Twoje zmiany przepadną.')) return;
+    lexicon = await window.api.resetLexicon();
+  } else {
+    const next = applyEdit(lexicon, edit);
+    if (next === lexicon) return;
+    lexicon = await window.api.setLexicon(next);
+  }
+  if (settingsPanel.hidden) return;
+  // Redrawn in place: whatever scrolls (the column, or the page in a narrow window) stays where it was.
+  const scrollers = [settingsPanel, $('main-col'), document.scrollingElement].filter((e): e is Element => e !== null);
+  const kept = scrollers.map((e) => e.scrollTop);
+  renderSettings(settingsPanel, stores, settings, lexicon);
+  scrollers.forEach((e, i) => (e.scrollTop = kept[i] ?? 0));
+  focusAfter(edit, lexicon.synonyms.length);
+}
 
 function setStores(next: StoreInfo[]): void {
   stores = next;
@@ -409,7 +488,7 @@ function storesChanged(next: StoreInfo[]): void {
   // the copy here follows.
   settings = { ...settings, enabledStores: settings.enabledStores.filter((id) => storeNames.has(id)) };
   for (const store of added) settings = enableStore(settings, store.id);
-  if (!settingsPanel.hidden) renderSettings(settingsPanel, stores, settings);
+  if (!settingsPanel.hidden) renderSettings(settingsPanel, stores, settings, lexicon);
   render();
 }
 

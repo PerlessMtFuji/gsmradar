@@ -2,7 +2,8 @@ import type { StoreInfo } from '../shared/api';
 import { sanitizeSettings, selectedStores } from '../shared/settings';
 import { convertVat } from '../shared/price';
 import type { ShippingInfo, ShippingOverride } from '../shared/shipping';
-import type { Settings } from '../shared/types';
+import type { Lexicon, Settings } from '../shared/types';
+import { renderLexicon } from './lexiconView';
 
 function fieldset(legend: string): HTMLFieldSetElement {
   const set = document.createElement('fieldset');
@@ -121,14 +122,21 @@ function readShipping(container: HTMLElement, base: Settings['shippingOverrides'
   return out;
 }
 
-export function renderSettings(container: HTMLElement, stores: StoreInfo[], settings: Settings): void {
+/** The whole panel; with a lexicon, its synonym editor at the end. */
+export function renderSettings(container: HTMLElement, stores: StoreInfo[], settings: Settings, lexicon?: Lexicon): void {
   // Nothing is ticked for the user: a store is searched only once they tick it here.
   const selected = selectedStores(stores, settings);
   const storeSet = fieldset('Hurtownie do przeszukiwania');
   const count = document.createElement('p');
   count.className = 'store-count';
   count.textContent = `wybrano ${selected.length} z ${stores.length}`;
-  storeSet.append(count);
+  // One click ticks every store, or, when all are ticked already, none.
+  const all = stores.length > 0 && selected.length === stores.length;
+  const head = document.createElement('div');
+  head.className = 'store-head';
+  head.append(count);
+  if (stores.length > 0) head.append(button('toggle-all-stores', all ? 'Odznacz wszystkie' : 'Zaznacz wszystkie'));
+  storeSet.append(head);
   for (const store of stores) storeSet.append(storeEntry(store, selected.includes(store)));
   storeSet.append(button('add-store', 'Dodaj hurtownię'));
 
@@ -139,12 +147,18 @@ export function renderSettings(container: HTMLElement, stores: StoreInfo[], sett
 
   const otherSet = fieldset('Pozostałe');
   const timeout = input('number', { name: 'timeout', min: '5', max: '60', value: String(Math.round(settings.timeoutMs / 1000)) });
-  const lexicon = button('edit-lexicon', 'Edytuj synonimy');
   const inBrowser = input('checkbox', { name: 'openOffersInBrowser', checked: settings.openOffersInBrowser });
-  otherSet.append(labelled(inBrowser, 'Otwieraj oferty w mojej przeglądarce'), labelled(timeout, 'Limit czasu na hurtownię (s):', true), lexicon);
+  otherSet.append(labelled(inBrowser, 'Otwieraj oferty w mojej przeglądarce'), labelled(timeout, 'Limit czasu na hurtownię (s):', true));
 
   // Shipping is asked only for the selected stores; entries typed for the others stay saved.
-  container.replaceChildren(button('close-settings', 'Wróć do wyników'), storeSet, ...(selected.length > 0 ? [shippingFieldset(selected, settings)] : []), vatSet, otherSet);
+  container.replaceChildren(
+    button('close-settings', 'Wróć do wyników'),
+    storeSet,
+    ...(selected.length > 0 ? [shippingFieldset(selected, settings)] : []),
+    vatSet,
+    otherSet,
+    ...(lexicon ? renderLexicon(lexicon) : []),
+  );
 }
 
 /** Reads the panel back into valid settings (fields the panel does not show come from `base`); out-of-range or empty values fall to the nearest valid one. */
