@@ -81,10 +81,16 @@ function focusedTarget(): (() => HTMLElement | undefined) | null {
   return null;
 }
 
+/** The width, as it would be at the normal size, under which an enlarged list no longer fits its columns side by side. */
+const STACK_BELOW = 900;
+
 /** The size and the layout of the offers: one number the stylesheet multiplies by, and the view's name. */
 function applyLook(): void {
   results.style.setProperty('--k', String(settings.resultScale / 100));
   results.dataset['view'] = settings.resultView;
+  // An enlarged list in a window that has no room for all its columns puts store and availability under the title.
+  const k = settings.resultScale / 100;
+  results.toggleAttribute('data-stack', k > 1 && results.clientWidth / k < STACK_BELOW);
   for (const [view, button] of Object.entries(viewButtons)) button.setAttribute('aria-pressed', String(view === settings.resultView));
 }
 
@@ -290,6 +296,8 @@ scaleInput.addEventListener('change', async () => {
   settings = await window.api.setSettings({ ...settings, resultScale: clampScale(Number(scaleInput.value)) });
   applyLook();
 });
+
+window.addEventListener('resize', applyLook);
 
 for (const [view, button] of Object.entries(viewButtons) as [ResultView, HTMLElement][]) {
   button.addEventListener('click', async () => {

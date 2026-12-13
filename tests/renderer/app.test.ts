@@ -756,6 +756,33 @@ describe('size and view of the results', () => {
     expect(k()).toBe('1.5');
   });
 
+  it('puts store and availability under the title when an enlarged list has no room for its columns', async () => {
+    await start();
+    const results = $('#results');
+    const slider = $<HTMLInputElement>('#scale');
+    const width = (px: number) => Object.defineProperty(results, 'clientWidth', { configurable: true, value: px });
+    const drag = (to: number) => {
+      slider.value = String(to);
+      slider.dispatchEvent(new Event('input'));
+    };
+    width(1000);
+    drag(100);
+    expect(results.hasAttribute('data-stack')).toBe(false);
+    drag(110);
+    expect(results.hasAttribute('data-stack')).toBe(false);
+    drag(120);
+    expect(results.hasAttribute('data-stack')).toBe(true);
+    // The normal size never stacks, however narrow the window.
+    width(600);
+    drag(100);
+    expect(results.hasAttribute('data-stack')).toBe(false);
+    width(1000);
+    drag(160);
+    width(1900);
+    window.dispatchEvent(new Event('resize'));
+    expect(results.hasAttribute('data-stack')).toBe(false);
+  });
+
   it('switches between list and grid and remembers the choice', async () => {
     await start();
     await searchFor('lcd', [product()]);

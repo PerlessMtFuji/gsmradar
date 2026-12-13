@@ -1290,6 +1290,71 @@ table.sheet.ghost {
   pointer-events: none;
 }
 
+/* ---- Enlarged list in a window too narrow for all its columns: store and availability go under the title ---- */
+
+#results[data-view='list'][data-stack] table.sheet:not(.ghost),
+#results[data-view='list'][data-stack] table.sheet tbody {
+  display: block;
+}
+
+#results[data-view='list'][data-stack] tr.result {
+  display: grid;
+  grid-template-columns: auto auto auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'q thumb title title price'
+    'q thumb store stock price';
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+}
+
+#results[data-view='list'][data-stack] tr.result:last-child {
+  border-bottom: 0;
+}
+
+#results[data-view='list'][data-stack] tr.result td {
+  display: block;
+  width: auto;
+  border: 0;
+}
+
+#results[data-view='list'][data-stack] tr.result td.q {
+  grid-area: q;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  padding-right: 7px;
+}
+
+#results[data-view='list'][data-stack] tr.result td.thumb {
+  grid-area: thumb;
+}
+
+#results[data-view='list'][data-stack] tr.result td.title {
+  grid-area: title;
+  padding-bottom: 0;
+}
+
+#results[data-view='list'][data-stack] tr.result td.store {
+  grid-area: store;
+  padding-top: 2px;
+  padding-right: 14px;
+}
+
+#results[data-view='list'][data-stack] tr.result td.availability {
+  grid-area: stock;
+  padding-top: 2px;
+}
+
+#results[data-view='list'][data-stack] tr.result td.price {
+  grid-area: price;
+  padding-right: 14px;
+}
+
+#results[data-view='list'][data-stack] tr.group-heading,
+#results[data-view='list'][data-stack] tr.group-heading td {
+  display: block;
+}
+
 /* ---- Grid view: the same rows, each laid out as a card ---- */
 
 #results[data-view='grid'] table.sheet:not(.ghost) {
@@ -1385,6 +1450,8 @@ table.sheet.ghost {
 
 #results[data-view='grid'] td.price .amount {
   justify-content: flex-start;
+  flex-wrap: wrap;
+  white-space: nowrap;
 }
 
 #results[data-view='grid'] td.price .vat,
