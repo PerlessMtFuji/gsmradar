@@ -489,7 +489,7 @@ input[type='radio'] {
 
 .sec {
   /* Room to the right of every amount for "brutto" / "netto". */
-  --vat-slot: 48px;
+  --vat-slot: calc(48px * var(--k));
   margin-bottom: 12px;
   border: var(--frame);
   border-radius: var(--r);
@@ -607,18 +607,18 @@ tr.result:hover td {
 
 /* The quality tag: in every row, so it is there when the section heading has scrolled away. */
 table.sheet td.q {
-  width: 54px;
+  width: calc(40px * var(--k) + 14px);
   padding-left: 14px;
   padding-right: 0;
 }
 
 .qtag {
   display: block;
-  width: 40px;
-  padding: 4px 0;
+  width: calc(40px * var(--k));
+  padding: calc(4px * var(--k)) 0;
   border: 1.5px solid var(--text);
   border-radius: var(--r-sm);
-  font: 500 11px/1 var(--font-code);
+  font: 500 calc(11px * var(--k)) / 1 var(--font-code);
   letter-spacing: 0.04em;
   text-align: center;
 }
@@ -639,7 +639,7 @@ tr.cheapest td.q {
 }
 
 td.title {
-  font-size: 16px;
+  font-size: calc(16px * var(--k));
   overflow-wrap: anywhere;
 }
 
@@ -658,17 +658,17 @@ button.offer {
 
 td.store,
 td.availability {
-  font-size: 14px;
+  font-size: calc(14px * var(--k));
   color: var(--muted);
 }
 
 td.store {
-  width: 170px;
+  width: calc(170px * var(--k));
   overflow-wrap: anywhere;
 }
 
 td.availability {
-  width: 138px;
+  width: calc(138px * var(--k));
   white-space: nowrap;
 }
 
@@ -691,7 +691,7 @@ td.availability {
 }
 
 td.price {
-  width: 216px;
+  width: calc(216px * var(--k));
   text-align: right;
   white-space: nowrap;
   line-height: 1.25;
@@ -703,9 +703,9 @@ td.price .amount {
   align-items: baseline;
   justify-content: flex-end;
   max-width: 100%;
-  font-size: 20px;
+  font-size: calc(20px * var(--k));
   font-weight: 800;
-  line-height: 25px;
+  line-height: calc(25px * var(--k));
 }
 
 td.price .vat,
@@ -721,7 +721,7 @@ td.price .amount:not(:has(.vat))::after {
 td.price .vat {
   padding-left: 5px;
   text-align: left;
-  font: 500 11px/1.05 var(--font-code);
+  font: 500 calc(11px * var(--k)) / 1.05 var(--font-code);
   color: var(--muted);
   white-space: normal;
   overflow-wrap: anywhere;
@@ -729,7 +729,7 @@ td.price .vat {
 
 /* The shop's own words where no amount could be read. */
 td.price .amount.unread {
-  font-size: 14px;
+  font-size: calc(14px * var(--k));
   font-weight: 500;
   line-height: 1.25;
   white-space: normal;
@@ -740,8 +740,8 @@ td.price .amount.unread {
 span.ship {
   display: block;
   padding-right: var(--vat-slot);
-  font-size: 14px;
-  line-height: 18px;
+  font-size: calc(14px * var(--k));
+  line-height: calc(18px * var(--k));
   color: var(--muted);
 }
 
@@ -754,7 +754,7 @@ td.price br {
 td.price:not(:has(.ship))::after {
   content: '';
   display: block;
-  height: 18px;
+  height: calc(18px * var(--k));
 }
 
 /* Free shipping: green and bold, and it says so. */
@@ -783,15 +783,15 @@ tr.group-heading td {
 
 table.sheet td.thumb {
   position: relative;
-  width: 65px;
+  width: calc(44px * var(--k) + 21px);
   padding-left: 14px;
 }
 
 td.thumb img,
 td.thumb.thumb-missing::before {
   display: block;
-  width: 44px;
-  height: 44px;
+  width: calc(44px * var(--k));
+  height: calc(44px * var(--k));
   border-radius: var(--r-sm);
   background: #eceef0;
 }
@@ -809,7 +809,7 @@ td.thumb.thumb-missing img {
 }
 
 /* Larger preview over the table on hover: a framed sheet like the others. */
-td.thumb:not(.thumb-missing):hover img {
+#results:not([data-view='grid']) td.thumb:not(.thumb-missing):hover img {
   position: absolute;
   top: 0;
   left: 100%;
@@ -823,11 +823,11 @@ td.thumb:not(.thumb-missing):hover img {
 }
 
 /* Keeps the row height while the picture is lifted out as a preview. */
-td.thumb:not(.thumb-missing):hover::after {
+#results:not([data-view='grid']) td.thumb:not(.thumb-missing):hover::after {
   content: '';
   display: block;
-  width: 44px;
-  height: 44px;
+  width: calc(44px * var(--k));
+  height: calc(44px * var(--k));
 }
 
 /* A store the user added: a quiet outline, not a coloured badge. */
@@ -836,7 +836,7 @@ td.thumb:not(.thumb-missing):hover::after {
   padding: 1px 5px;
   border: 1px solid currentColor;
   border-radius: var(--r-sm);
-  font: 500 11px/1.3 var(--font-code);
+  font: 500 calc(11px * var(--k, 1)) / 1.3 var(--font-code);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--muted);
@@ -1186,6 +1186,226 @@ button.store[data-state='action'] .store-status {
   background: #2a2f34;
 }
 
+/* ---- Size and view of the results: a slider and a choice of two, beside the sort order ---- */
+
+/* The offers' size: every measure of a row is multiplied by --k (app.ts sets it from the slider). */
+#results {
+  --k: 1;
+  /* Fading copies of removed rows are laid out against the list. */
+  position: relative;
+}
+
+.scale {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 4px;
+}
+
+.scale-a {
+  font-weight: 700;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.scale-small {
+  font-size: 12px;
+}
+
+.scale-big {
+  font-size: 19px;
+}
+
+#toolbar input[type='range'] {
+  appearance: none;
+  width: 120px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+#toolbar input[type='range']:hover {
+  background: none;
+}
+
+#toolbar input[type='range']::-webkit-slider-runnable-track {
+  height: 2px;
+  background: var(--text);
+}
+
+#toolbar input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 20px;
+  margin-top: -9px;
+  border: 1.5px solid var(--text);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+}
+
+#toolbar input[type='range']:hover::-webkit-slider-thumb {
+  background: var(--hover);
+}
+
+#toolbar input[type='range']:active::-webkit-slider-thumb {
+  background: var(--text);
+}
+
+/* One of two: joined buttons, the chosen one filled. No tick — it is a choice, not a switch. */
+.view-switch {
+  display: inline-flex;
+}
+
+#toolbar .view-switch button {
+  padding-inline: 12px;
+  border-radius: 0;
+}
+
+#toolbar .view-switch button::before {
+  content: none;
+}
+
+#toolbar .view-switch button:first-child {
+  border-radius: var(--r-sm) 0 0 var(--r-sm);
+}
+
+#toolbar .view-switch button:last-child {
+  margin-left: -1px;
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+}
+
+#toolbar .view-switch button:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
+/* A removed row's copy, fading where the row was (motion.ts). */
+table.sheet.ghost {
+  position: absolute;
+  z-index: 1;
+  background: var(--panel);
+  pointer-events: none;
+}
+
+/* ---- Grid view: the same rows, each laid out as a card ---- */
+
+#results[data-view='grid'] table.sheet:not(.ghost) {
+  display: block;
+}
+
+#results[data-view='grid'] table.sheet tbody {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(calc(176px * var(--k)), 1fr));
+  /* Hairlines between the cards only: the ones at the right and bottom edges are cut off. */
+  overflow: hidden;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 3.5px 3.5px;
+}
+
+#results[data-view='grid'] table.sheet.ghost tbody {
+  border-top: 0;
+}
+
+#results[data-view='grid'] tr.result {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0 -1px -1px 0;
+  padding: 12px 14px 12px 16px;
+  border: solid var(--line);
+  border-width: 0 1px 1px 0;
+  transition: background-color 0.12s;
+}
+
+#results[data-view='grid'] tr.result:hover {
+  background: var(--hover);
+}
+
+#results[data-view='grid'] tr.result td {
+  display: block;
+  width: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  white-space: normal;
+}
+
+/* The quality tag sits on the picture's corner. */
+#results[data-view='grid'] tr.result td.q {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  z-index: 1;
+}
+
+#results[data-view='grid'] .qtag:not([data-quality='oryginal']) {
+  background: var(--panel);
+}
+
+#results[data-view='grid'] tr.cheapest td.q {
+  box-shadow: none;
+}
+
+#results[data-view='grid'] tr.cheapest {
+  box-shadow: inset 5px 0 0 var(--accent);
+}
+
+#results[data-view='grid'] tr.result td.thumb {
+  margin-bottom: 10px;
+}
+
+#results[data-view='grid'] td.thumb img,
+#results[data-view='grid'] td.thumb.thumb-missing::before {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+#results[data-view='grid'] tr.result td.title {
+  flex: 1;
+  margin-bottom: 8px;
+}
+
+/* Long titles stop at four lines, so one offer does not stretch its whole row of cards. */
+#results[data-view='grid'] button.offer {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+
+#results[data-view='grid'] tr.result td.price {
+  margin-top: 8px;
+}
+
+#results[data-view='grid'] td.price .amount {
+  justify-content: flex-start;
+}
+
+#results[data-view='grid'] td.price .vat,
+#results[data-view='grid'] td.price .amount:not(:has(.vat))::after {
+  width: auto;
+}
+
+#results[data-view='grid'] span.ship {
+  padding-right: 0;
+}
+
+#results[data-view='grid'] tr.group-heading {
+  grid-column: 1 / -1;
+  display: block;
+  border-bottom: 1px solid var(--line);
+}
+
+#results[data-view='grid'] tr.group-heading td {
+  display: block;
+}
+
 /* ---- The default window (1200 wide) and others just past the single-column limit: the fixed columns give way to the title ---- */
 
 @media (min-width: 1100px) and (max-width: 1349px) {
@@ -1223,25 +1443,25 @@ button.store[data-state='action'] .store-status {
   }
 
   table.sheet td.q {
-    width: 50px;
+    width: calc(40px * var(--k) + 10px);
     padding-left: 10px;
   }
 
   table.sheet td.thumb {
-    width: 61px;
+    width: calc(44px * var(--k) + 17px);
     padding-left: 10px;
   }
 
   td.store {
-    width: 122px;
+    width: calc(122px * var(--k));
   }
 
   td.availability {
-    width: 138px;
+    width: calc(138px * var(--k));
   }
 
   td.price {
-    width: 186px;
+    width: calc(186px * var(--k));
   }
 }
 
@@ -1390,30 +1610,30 @@ button.store[data-state='action'] .store-status {
   }
 
   table.sheet td.q {
-    width: 46px;
+    width: calc(38px * var(--k) + 8px);
     padding-left: 8px;
   }
 
   .qtag {
-    width: 38px;
+    width: calc(38px * var(--k));
   }
 
   table.sheet td.thumb {
-    width: 59px;
+    width: calc(44px * var(--k) + 15px);
     padding-left: 8px;
   }
 
   td.store {
-    width: 128px;
+    width: calc(128px * var(--k));
   }
 
   td.availability {
-    width: 72px;
+    width: calc(72px * var(--k));
     white-space: normal;
   }
 
   td.price {
-    width: 150px;
+    width: calc(150px * var(--k));
   }
 }
 

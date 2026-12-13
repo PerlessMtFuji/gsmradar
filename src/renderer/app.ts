@@ -1,9 +1,10 @@
 import type { Api, StoreInfo } from '../shared/api';
 import { arrangeResults, NO_FILTERS, type Filters, type ResultSection } from '../shared/arrange';
-import { enableStore, selectedStores } from '../shared/settings';
+import { clampScale, enableStore, selectedStores } from '../shared/settings';
 import { effectiveShipping } from '../shared/shipping';
-import { DEFAULT_SETTINGS, type Lexicon, type Product, type Quality, type Settings, type SortKey, type StoreStatus } from '../shared/types';
+import { DEFAULT_SETTINGS, type Lexicon, type Product, type Quality, type ResultView, type Settings, type SortKey, type StoreStatus } from '../shared/types';
 import { createFilterBar } from './filtersView';
+import { play, snapshot } from './motion';
 import { readSettings, renderSettings } from './settingsView';
 import { observeThumbs, resetThumbCache } from './thumbs';
 import { answeredText, renderStores, storeState } from './storesView';
@@ -22,6 +23,8 @@ const queryInput = $<HTMLInputElement>('query');
 const onlyMatching = $<HTMLInputElement>('only-matching');
 const availableFirst = $<HTMLInputElement>('available-first');
 const sortSelect = $<HTMLSelectElement>('sort');
+const scaleInput = $<HTMLInputElement>('scale');
+const viewButtons: Record<ResultView, HTMLElement> = { list: $('view-list'), grid: $('view-grid') };
 const filtersBar = createFilterBar($('filters'), (next) => {
   filters = next;
   render();
@@ -78,6 +81,13 @@ function focusedTarget(): (() => HTMLElement | undefined) | null {
   return null;
 }
 
+/** The size and the layout of the offers: one number the stylesheet multiplies by, and the view's name. */
+function applyLook(): void {
+  results.style.setProperty('--k', String(settings.resultScale / 100));
+  results.dataset['view'] = settings.resultView;
+  for (const [view, button] of Object.entries(viewButtons)) button.setAttribute('aria-pressed', String(view === settings.resultView));
+}
+
 function render(): void {
   const refocus = focusedTarget();
   // Only the stores the user selected exist for the window: the column, the statuses and the rows.
@@ -101,6 +111,9 @@ function render(): void {
   const shippingByStore = new Map(stores.map((s) => [s.id, effectiveShipping(s.shipping, settings.shippingOverrides[s.id], s.currency)]));
   sections = arranged.sections;
   const anyConverted = sections.some((s) => s.groups.some((g) => g.rows.some((r) => r.converted)));
+  // Where the offers are now, so they can move to their new places instead of jumping.
+  const before = snapshot(results);
+  applyLook();
   renderResults(results, arranged, storeNames, settings.compareVat, ownStores, shippingByStore, toggled);
   observeThumbs(results);
   // A price is converted when the store gave it in the other VAT mode than the one compared; "≈" marks it.
@@ -118,6 +131,7 @@ function render(): void {
     if (note) results.replaceChildren(note);
   }
   if (storeFilter !== null) results.prepend(storeFilterNote(storeNames.get(storeFilter) ?? storeFilter));
+  play(results, before);
   // A store update must not take the keyboard away, nor scroll the list to follow it.
   refocus?.()?.focus({ preventScroll: true });
 }
@@ -267,6 +281,26 @@ async function saveSort(): Promise<void> {
 sortSelect.addEventListener('change', () => void saveSort());
 availableFirst.addEventListener('change', () => void saveSort());
 
+// The size follows the slider as it moves, so the effect shows on the results at once; it is saved when the slider is let go.
+scaleInput.addEventListener('input', () => {
+  settings = { ...settings, resultScale: clampScale(Number(scaleInput.value)) };
+  applyLook();
+});
+scaleInput.addEventListener('change', async () => {
+  settings = await window.api.setSettings({ ...settings, resultScale: clampScale(Number(scaleInput.value)) });
+  applyLook();
+});
+
+for (const [view, button] of Object.entries(viewButtons) as [ResultView, HTMLElement][]) {
+  button.addEventListener('click', async () => {
+    if (settings.resultView === view) return;
+    settings = { ...settings, resultView: view };
+    // Drawn before it is saved: the offers move to their new places at the click.
+    render();
+    settings = await window.api.setSettings(settings);
+  });
+}
+
 results.addEventListener('click', (event) => {
   const target = event.target as HTMLElement;
   if (target.closest('.choose-stores')) {
@@ -380,6 +414,7 @@ async function init(): Promise<void> {
   ]);
   setStores(initial);
   sortSelect.value = settings.sort;
+  scaleInput.value = String(settings.resultScale);
   availableFirst.checked = settings.availableFirst;
   window.api.onStoreUpdate(apply);
   window.api.onStoresChanged(storesChanged);

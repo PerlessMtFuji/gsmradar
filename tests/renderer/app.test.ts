@@ -328,7 +328,8 @@ describe('main window layout', () => {
     before.focus();
     push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 3, guest: false }, products: [product({ title: 'LCD iPhone 13 zielony', url: 'https://gsmok.pl/p/3' }), product(), second] });
     expect(document.activeElement).toBe(offerOf('https://gsmok.pl/p/2'));
-    expect(document.activeElement).not.toBe(before);
+    // An offer that did not change keeps its row, so the button is the one that was focused.
+    expect(document.activeElement).toBe(before);
   });
 
   it('keeps the keyboard on a store button and on a notice action across a redraw', async () => {
@@ -722,5 +723,53 @@ describe('a store without results in the stores column', () => {
     $('#stores .store-list button.store-filter[data-store-id="gsmok"]').click();
     expect(document.querySelector('.store-filter-note')).toBeNull();
     expect(api.openStore).not.toHaveBeenCalled();
+  });
+});
+
+describe('size and view of the results', () => {
+  const k = () => $('#results').style.getPropertyValue('--k');
+
+  it('starts with the remembered size and view', async () => {
+    settings = { ...settings, resultScale: 130, resultView: 'grid' };
+    await start();
+    expect($<HTMLInputElement>('#scale').value).toBe('130');
+    expect(k()).toBe('1.3');
+    expect($('#results').dataset['view']).toBe('grid');
+    expect($('#view-grid').getAttribute('aria-pressed')).toBe('true');
+    expect($('#view-list').getAttribute('aria-pressed')).toBe('false');
+    settings = { ...settings, resultScale: 100, resultView: 'list' };
+  });
+
+  it('resizes the results while the slider is dragged and remembers the size when it is let go', async () => {
+    await start();
+    const slider = $<HTMLInputElement>('#scale');
+    expect(k()).toBe('1');
+    slider.value = '150';
+    slider.dispatchEvent(new Event('input'));
+    expect(k()).toBe('1.5');
+    expect(api.setSettings).not.toHaveBeenCalled();
+    slider.dispatchEvent(new Event('change'));
+    await flush();
+    expect(api.setSettings).toHaveBeenLastCalledWith({ ...settings, resultScale: 150 });
+    // A store answering later does not put the old size back.
+    await searchFor('lcd', [product()]);
+    expect(k()).toBe('1.5');
+  });
+
+  it('switches between list and grid and remembers the choice', async () => {
+    await start();
+    await searchFor('lcd', [product()]);
+    expect($('#results').dataset['view']).toBe('list');
+    $('#view-grid').click();
+    await flush();
+    expect($('#results').dataset['view']).toBe('grid');
+    expect($('#view-grid').getAttribute('aria-pressed')).toBe('true');
+    expect(api.setSettings).toHaveBeenLastCalledWith({ ...settings, resultView: 'grid' });
+    // The offers are the same rows, laid out differently.
+    expect(document.querySelectorAll('#results tr.result')).toHaveLength(1);
+    $('#view-list').click();
+    await flush();
+    expect($('#results').dataset['view']).toBe('list');
+    expect(api.setSettings).toHaveBeenLastCalledWith({ ...settings, resultView: 'list' });
   });
 });
