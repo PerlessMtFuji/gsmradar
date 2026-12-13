@@ -72,7 +72,19 @@ describe('sanitizeSettings', () => {
       availableFirst: true,
       shippingOverrides: {},
       openOffersInBrowser: true,
+      resultScale: 100,
+      resultView: 'list',
     });
+  });
+  it('keeps the result size within 80–160 % in steps of 10, and the view one of list and grid', () => {
+    expect(sanitizeSettings({})).toMatchObject({ resultScale: 100, resultView: 'list' });
+    expect(sanitizeSettings({ resultScale: 130, resultView: 'grid' })).toMatchObject({ resultScale: 130, resultView: 'grid' });
+    expect(sanitizeSettings({ resultScale: 1000 }).resultScale).toBe(160);
+    expect(sanitizeSettings({ resultScale: 5 }).resultScale).toBe(80);
+    expect(sanitizeSettings({ resultScale: 85 }).resultScale).toBe(90);
+    expect(sanitizeSettings({ resultScale: 'x' }).resultScale).toBe(100);
+    expect(sanitizeSettings({ resultScale: Number.NaN }).resultScale).toBe(100);
+    expect(sanitizeSettings({ resultView: 'kafle' }).resultView).toBe('list');
   });
   it('selects no store on its own, and ignores the old list of switched-off stores', () => {
     expect(DEFAULT_SETTINGS.enabledStores).toEqual([]);

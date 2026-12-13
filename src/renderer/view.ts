@@ -60,12 +60,97 @@ export function sectionOpen(quality: Quality, sections: ResultSection[], toggled
   return !sections.some((s) => s.quality === 'oryginal' || s.quality === 'zamiennik');
 }
 
+/** How each offer row was drawn, so the next drawing can tell an unchanged offer and keep its row. */
+const drawnAs = new WeakMap<HTMLElement, string>();
+
+const rowKey = (storeId: string | undefined, url: string | undefined): string => `${storeId ?? ''} ${url ?? ''}`;
+
+/** The offer rows now in the container, by offer; fading copies (table.ghost) are not offers. */
+function rowsInPlace(container: HTMLElement): Map<string, HTMLTableRowElement[]> {
+  const rows = new Map<string, HTMLTableRowElement[]>();
+  for (const tr of container.querySelectorAll<HTMLTableRowElement>('table.sheet:not(.ghost) tr.result')) {
+    const key = rowKey(tr.dataset['storeId'], tr.dataset['url']);
+    const same = rows.get(key);
+    if (same) same.push(tr);
+    else rows.set(key, [tr]);
+  }
+  return rows;
+}
+
+function renderRow(
+  row: Row,
+  group: ResultSection['groups'][number],
+  section: ResultSection,
+  storeNames: Map<string, string>,
+  compareVat: 'netto' | 'brutto',
+  ownStores: ReadonlySet<string>,
+  shippingByStore: ReadonlyMap<string, ShippingInfo | null>,
+): HTMLTableRowElement {
+  const tr = el('tr', 'result');
+  tr.dataset['storeId'] = row.storeId;
+  tr.dataset['url'] = row.url;
+  if (row.inStock === false) tr.classList.add('out-of-stock');
+  // The offer the heading's "od …" price comes from; ties all carry the mark.
+  if (section.from !== null && group.key === 'pln' && row.inStock !== false && row.displayAmount === section.from) {
+    tr.classList.add('cheapest');
+  }
+
+  const tag = el('span', 'qtag', QUALITY_TAGS[section.quality]);
+  tag.dataset['quality'] = section.quality;
+  tag.title = QUALITY_NAMES[section.quality];
+  const quality = el('td', 'q');
+  quality.append(tag);
+
+  // <span class="amount">489,00 zł <span class="vat">brutto</span></span>; shop text shown in place of an amount is "unread".
+  const parts = priceParts(row, group.key, compareVat);
+  const amount = el('span', row.displayAmount === null ? 'amount unread' : 'amount', parts.amount);
+  if (parts.note) amount.append(' ', el('span', 'vat', parts.note));
+  const price = el('td', 'price');
+  price.append(amount);
+  if (row.converted) price.title = row.price.text;
+  const ship = shippingBadge(row.price, shippingByStore.get(row.storeId) ?? null, compareVat);
+  if (ship) {
+    const badge = el('span', `ship ship-${ship.kind}`, ship.text);
+    badge.title = ship.tooltip;
+    price.append(el('br'), badge);
+  }
+
+  const thumb = el('td', 'thumb');
+  if (row.imageUrl) {
+    const img = el('img');
+    img.dataset['thumb'] = row.imageUrl;
+    img.width = 48;
+    img.height = 48;
+    img.alt = '';
+    thumb.append(img);
+  } else {
+    thumb.classList.add('thumb-missing');
+  }
+
+  const store = el('td', 'store');
+  store.append(el('span', 'store-name', storeNames.get(row.storeId) ?? row.storeId));
+  if (ownStores.has(row.storeId)) store.append(' ', ownStoreMarker());
+
+  // The title is the row's keyboard handle: a real button, so Enter and Space open the offer like a click on the row.
+  const offer = el('button', 'offer', row.title);
+  offer.type = 'button';
+  const title = el('td', 'title');
+  title.append(offer);
+
+  const stock = el('td', 'availability');
+  stock.append(availability(row));
+
+  tr.append(quality, thumb, title, store, stock, price);
+  return tr;
+}
+
 function renderTable(
   section: ResultSection,
   storeNames: Map<string, string>,
   compareVat: 'netto' | 'brutto',
   ownStores: ReadonlySet<string>,
   shippingByStore: ReadonlyMap<string, ShippingInfo | null>,
+  inPlace: Map<string, HTMLTableRowElement[]>,
 ): HTMLTableElement {
   const table = el('table', 'sheet');
   const head = el('tr');
@@ -83,61 +168,13 @@ function renderTable(
       tbody.append(heading);
     }
     for (const row of group.rows) {
-      const tr = el('tr', 'result');
-      tr.dataset['storeId'] = row.storeId;
-      tr.dataset['url'] = row.url;
-      if (row.inStock === false) tr.classList.add('out-of-stock');
-      // The offer the heading's "od …" price comes from; ties all carry the mark.
-      if (section.from !== null && group.key === 'pln' && row.inStock !== false && row.displayAmount === section.from) {
-        tr.classList.add('cheapest');
-      }
-
-      const tag = el('span', 'qtag', QUALITY_TAGS[section.quality]);
-      tag.dataset['quality'] = section.quality;
-      tag.title = QUALITY_NAMES[section.quality];
-      const quality = el('td', 'q');
-      quality.append(tag);
-
-      // <span class="amount">489,00 zł <span class="vat">brutto</span></span>; shop text shown in place of an amount is "unread".
-      const parts = priceParts(row, group.key, compareVat);
-      const amount = el('span', row.displayAmount === null ? 'amount unread' : 'amount', parts.amount);
-      if (parts.note) amount.append(' ', el('span', 'vat', parts.note));
-      const price = el('td', 'price');
-      price.append(amount);
-      if (row.converted) price.title = row.price.text;
-      const ship = shippingBadge(row.price, shippingByStore.get(row.storeId) ?? null, compareVat);
-      if (ship) {
-        const badge = el('span', `ship ship-${ship.kind}`, ship.text);
-        badge.title = ship.tooltip;
-        price.append(el('br'), badge);
-      }
-
-      const thumb = el('td', 'thumb');
-      if (row.imageUrl) {
-        const img = el('img');
-        img.dataset['thumb'] = row.imageUrl;
-        img.width = 48;
-        img.height = 48;
-        img.alt = '';
-        thumb.append(img);
-      } else {
-        thumb.classList.add('thumb-missing');
-      }
-
-      const store = el('td', 'store');
-      store.append(el('span', 'store-name', storeNames.get(row.storeId) ?? row.storeId));
-      if (ownStores.has(row.storeId)) store.append(' ', ownStoreMarker());
-
-      // The title is the row's keyboard handle: a real button, so Enter and Space open the offer like a click on the row.
-      const offer = el('button', 'offer', row.title);
-      offer.type = 'button';
-      const title = el('td', 'title');
-      title.append(offer);
-
-      const stock = el('td', 'availability');
-      stock.append(availability(row));
-
-      tr.append(quality, thumb, title, store, stock, price);
+      const fresh = renderRow(row, group, section, storeNames, compareVat, ownStores, shippingByStore);
+      const drawn = fresh.outerHTML;
+      // The same offer drawn the same way keeps its row: its picture stays loaded and it can move instead of blinking.
+      const candidates = inPlace.get(rowKey(row.storeId, row.url));
+      const at = candidates?.findIndex((tr) => drawnAs.get(tr) === drawn) ?? -1;
+      const tr = at >= 0 ? (candidates as HTMLTableRowElement[]).splice(at, 1)[0]! : fresh;
+      drawnAs.set(tr, drawn);
       tbody.append(tr);
     }
   }
@@ -157,6 +194,7 @@ export function renderResults(
   /** The user's own open/closed choice per section for this search. */
   toggled: ReadonlyMap<Quality, boolean> = new Map(),
 ): void {
+  const inPlace = rowsInPlace(container);
   container.replaceChildren();
 
   for (const section of arranged.sections) {
@@ -179,7 +217,7 @@ export function renderResults(
     }
     sec.append(head);
 
-    if (open) sec.append(renderTable(section, storeNames, compareVat, ownStores, shippingByStore));
+    if (open) sec.append(renderTable(section, storeNames, compareVat, ownStores, shippingByStore, inPlace));
     container.append(sec);
   }
 

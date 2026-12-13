@@ -367,3 +367,64 @@ describe('renderResults sections', () => {
     expect([...el.children].map((c) => c.tagName + '.' + c.className)).toEqual(['SECTION.sec', 'P.hidden-note', 'P.filtered-note']);
   });
 });
+
+describe('renderResults drawn again over the same container', () => {
+  const again = (el: HTMLElement, rows: Row[]) =>
+    renderResults(el, arranged([section('zamiennik', [group('pln', '', rows)])]), names, 'netto');
+  const rowsOf = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>('tr.result')];
+  const a = row({ url: 'https://gsmok.pl/p/1', title: 'A' });
+  const b = row({ url: 'https://gsmok.pl/p/2', title: 'B' });
+
+  it('keeps the row of an offer that did not change, with its loaded picture', () => {
+    const el = document.createElement('div');
+    again(el, [row({ imageUrl: 'thumb://x/1.jpg' }), b]);
+    const before = rowsOf(el);
+    before[0]!.querySelector('img')!.src = 'thumb://x/1.jpg';
+    again(el, [row({ imageUrl: 'thumb://x/1.jpg' }), b]);
+    const after = rowsOf(el);
+    expect(after).toHaveLength(2);
+    expect(after[0]).toBe(before[0]);
+    expect(after[1]).toBe(before[1]);
+    expect(after[0]!.querySelector('img')!.getAttribute('src')).toBe('thumb://x/1.jpg');
+  });
+
+  it('keeps the rows when only their order changes', () => {
+    const el = document.createElement('div');
+    again(el, [a, b]);
+    const [first, second] = rowsOf(el);
+    again(el, [b, a]);
+    expect(rowsOf(el)).toEqual([second, first]);
+    expect(rowsOf(el)[0]).toBe(second);
+  });
+
+  it('draws a new row for an offer whose content changed', () => {
+    const el = document.createElement('div');
+    again(el, [a, b]);
+    const [first, second] = rowsOf(el);
+    again(el, [a, { ...b, displayAmount: 99, price: { ...b.price, amount: 99 } }]);
+    expect(rowsOf(el)[0]).toBe(first);
+    expect(rowsOf(el)[1]).not.toBe(second);
+    expect(text(rowsOf(el)[1]!.querySelector('td.price'))).toContain('99,00');
+  });
+
+  it('gives two offers with the same store and address a row each', () => {
+    const el = document.createElement('div');
+    again(el, [a, a]);
+    again(el, [a, a]);
+    const rows = rowsOf(el);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).not.toBe(rows[1]);
+  });
+
+  it('does not take a fading copy for the offer itself', () => {
+    const el = document.createElement('div');
+    again(el, [a]);
+    const ghost = document.createElement('table');
+    ghost.className = 'sheet ghost';
+    ghost.append(rowsOf(el)[0]!.cloneNode(true));
+    el.append(ghost);
+    const real = rowsOf(el)[0];
+    again(el, [a]);
+    expect(rowsOf(el)).toEqual([real]);
+  });
+});

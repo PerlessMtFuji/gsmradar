@@ -3,6 +3,15 @@ import { DEFAULT_SETTINGS, SORT_KEYS, type Lexicon, type Settings, type SortKey 
 
 export const MIN_TIMEOUT_MS = 5000;
 export const MAX_TIMEOUT_MS = 60000;
+export const MIN_SCALE = 80;
+export const MAX_SCALE = 160;
+export const SCALE_STEP = 10;
+
+/** A result size within its range, on a step of the slider; anything that is not a number is the default. */
+export function clampScale(raw: unknown): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return DEFAULT_SETTINGS.resultScale;
+  return Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.round(raw / SCALE_STEP) * SCALE_STEP));
+}
 
 const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
 
@@ -34,6 +43,8 @@ export function sanitizeSettings(raw: unknown): Settings {
     availableFirst: typeof r['availableFirst'] === 'boolean' ? r['availableFirst'] : DEFAULT_SETTINGS.availableFirst,
     shippingOverrides: sanitizeOverrides(r['shippingOverrides']),
     openOffersInBrowser: typeof r['openOffersInBrowser'] === 'boolean' ? r['openOffersInBrowser'] : DEFAULT_SETTINGS.openOffersInBrowser,
+    resultScale: clampScale(r['resultScale']),
+    resultView: r['resultView'] === 'grid' || r['resultView'] === 'list' ? r['resultView'] : DEFAULT_SETTINGS.resultView,
   };
 }
 

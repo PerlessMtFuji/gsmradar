@@ -43,6 +43,8 @@ export interface Lexicon {
 export type SortKey = 'price-asc' | 'price-desc' | 'store' | 'title';
 export const SORT_KEYS: readonly SortKey[] = ['price-asc', 'price-desc', 'store', 'title'];
 
+export type ResultView = 'list' | 'grid';
+
 export interface Settings {
   /** The stores the user chose to search. A store is never searched unless it is here: nothing is selected for the user. */
   enabledStores: string[];
@@ -54,6 +56,9 @@ export interface Settings {
   shippingOverrides: Record<string, ShippingOverride>;
   /** A clicked offer opens in the user's default browser (where they are logged in to buy) instead of the store's window. */
   openOffersInBrowser: boolean;
+  /** The size of the offers in the results, in percent: text and pictures alike. */
+  resultScale: number;
+  resultView: ResultView;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -64,6 +69,8 @@ export const DEFAULT_SETTINGS: Settings = {
   availableFirst: true,
   shippingOverrides: {},
   openOffersInBrowser: true,
+  resultScale: 100,
+  resultView: 'list',
 };
 
 export interface StoreUpdate {
