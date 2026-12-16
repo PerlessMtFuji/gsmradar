@@ -20,7 +20,8 @@ export const ccsonline: StoreAdapter = {
   homeUrl: 'https://ccsonline.biz.pl/',
   loginUrl: 'https://ccsonline.biz.pl/logowanie',
   defaultCurrency: 'PLN',
-  // Cards carry no netto/brutto label; the page's own settings say "display_prices_tax_incl": true.
+  // Cards carry no netto/brutto label; the page's own settings say "display_prices_tax_incl": true,
+  // and the user confirmed it on 2026-12-16 (the shop shows brutto with netto under it).
   defaultVatMode: 'brutto',
   requiresLogin: true,
   queryLang: 'pl',

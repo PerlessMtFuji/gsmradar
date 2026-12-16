@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readSettings, renderSettings } from '../../src/renderer/settingsView';
+import { openList, readSettings, renderSettings, toggleList } from '../../src/renderer/settingsView';
 import type { StoreInfo } from '../../src/shared/api';
 import type { ShippingInfo } from '../../src/shared/shipping';
 import { DEFAULT_SETTINGS, type Settings } from '../../src/shared/types';
@@ -174,10 +174,9 @@ describe('readSettings', () => {
   it('keeps the remembered sort, which the panel does not show', () => {
     const el = panel();
     el.querySelector<HTMLInputElement>('input[name=compareVat][value=netto]')!.checked = true;
-    const read = readSettings(el, { ...DEFAULT_SETTINGS, sort: 'title', availableFirst: false });
+    const read = readSettings(el, { ...DEFAULT_SETTINGS, sort: 'title' });
     expect(read.compareVat).toBe('netto');
     expect(read.sort).toBe('title');
-    expect(read.availableFirst).toBe(false);
   });
 });
 
@@ -314,5 +313,57 @@ describe('where offers open', () => {
     expect(readSettings(el, settings).openOffersInBrowser).toBe(false);
     box(el).checked = true;
     expect(readSettings(el, settings).openOffersInBrowser).toBe(true);
+  });
+});
+
+describe('long lists in the settings', () => {
+  const many: StoreInfo[] = Array.from({ length: 12 }, (_, i) => ({ ...stores[0]!, id: `s${i}`, name: `Hurt ${i}` }));
+  const all: Settings = { ...settings, enabledStores: many.map((s) => s.id) };
+  const draw = (list = many, s = all) => {
+    const el = document.createElement('section');
+    renderSettings(el, list, s);
+    return el;
+  };
+  const shown = (el: HTMLElement, name: string) => el.querySelectorAll(`[data-list=${name}] > [data-entry]:not([hidden])`).length;
+  const more = (el: HTMLElement, name: string) => el.querySelector<HTMLButtonElement>(`[data-list=${name}] > .list-more`);
+
+  it('shows the first six stores and shipping rows, and the rest on demand', () => {
+    const el = draw();
+    expect([shown(el, 'stores'), shown(el, 'shipping')]).toEqual([6, 6]);
+    expect(more(el, 'stores')?.textContent).toBe('Pokaż wszystkie (12)');
+    toggleList(more(el, 'stores')!);
+    expect([shown(el, 'stores'), shown(el, 'shipping')]).toEqual([12, 6]);
+    expect(more(el, 'stores')?.textContent).toBe('Zwiń listę');
+    toggleList(more(el, 'stores')!);
+    expect(shown(el, 'stores')).toBe(6);
+  });
+  it('saves the folded stores and shipping rows too', () => {
+    const withShipping: Settings = { ...all, shippingOverrides: { s11: { freeFrom: 100, cost: 12, setAt: '2026-12-01' } } };
+    expect(readSettings(draw(many, withShipping), withShipping)).toEqual(withShipping);
+  });
+  it('stays unfolded when the panel is drawn again', () => {
+    const el = draw();
+    openList(el, 'stores');
+    renderSettings(el, many, all);
+    expect([shown(el, 'stores'), shown(el, 'shipping')]).toEqual([12, 6]);
+  });
+  it('does not fold a list only a little longer', () => {
+    const el = draw(many.slice(0, 7));
+    expect(more(el, 'stores')).toBeNull();
+    expect(shown(el, 'stores')).toBe(7);
+  });
+});
+
+describe('switches of the filtering', () => {
+  it('reads them back, and keeps the saved ones the panel does not show', () => {
+    const el = document.createElement('section');
+    const s: Settings = { ...settings, rawResults: true, useSynonyms: false, useVariants: false };
+    renderSettings(el, stores, s);
+    expect(readSettings(el, s)).toEqual(s);
+    renderSettings(el, stores, s, { synonyms: [], variants: [] });
+    expect(readSettings(el, s)).toEqual(s);
+    el.querySelector<HTMLInputElement>('input[name=useSynonyms]')!.checked = true;
+    el.querySelector<HTMLInputElement>('input[name=rawResults]')!.checked = false;
+    expect(readSettings(el, s)).toMatchObject({ useSynonyms: true, useVariants: false, rawResults: false });
   });
 });

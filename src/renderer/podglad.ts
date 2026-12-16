@@ -9,6 +9,7 @@
 //   podglad.html?szukaj&fokus=<css>  keyboard focus put on the first match
 //   podglad.html?szukaj&logowanie    six stores ask for a login
 //   podglad.html?szukaj&dlugie       about 80 more offers, for scrolling
+//   podglad.html?szukaj&duzo         14 more stores selected, for the long lists in the settings
 //   podglad.html?puste        no store selected
 //
 // Without ?szukaj a search typed by hand answers over about two seconds, as the stores would.
@@ -52,6 +53,8 @@ const STORES: StoreInfo[] = [
   store('nieuzywana', 'nieuzywana-hurtownia.pl'),
 ];
 
+if (params.has('duzo')) for (let i = 1; i <= 14; i++) STORES.push(store(`duzo-${i}`, `hurtownia-${i}.example.pl`, { shipping: shipping(10 + i, 200) }));
+
 const startLexicon = (): Lexicon => ({
   synonyms: [
     ['lcd', 'wyświetlacz', 'ekran', 'display', 'screen', 'oled'],
@@ -64,7 +67,7 @@ let lexicon = startLexicon();
 
 let settings: Settings = {
   ...DEFAULT_SETTINGS,
-  enabledStores: params.has('puste') ? [] : STORES.slice(0, 9).map((s) => s.id),
+  enabledStores: params.has('puste') ? [] : STORES.slice(0, params.has('duzo') ? STORES.length : 9).map((s) => s.id),
 };
 
 interface Offer {
@@ -120,6 +123,7 @@ const ANSWERS: { storeId: string; after: number; status: StoreStatus; products: 
     products: offers('marcell', [
       { title: 'Ekran iPhone 13 org. Apple z ramką czarny', amount: 529, availability: '3 szt.' },
       { title: 'Ekran LCD iPhone 13 Incell AQ7 biały', amount: 149, availability: '40 szt.' },
+      { title: 'Ekran LCD iPhone 13 Incell ZY czarny', amount: 139, inStock: null, availability: 'Dostępność: 2-3 dni' },
       { title: 'Wyświetlacz iPhone 13 oryginalny Apple czarny, komplet z ramką, głośnikiem rozmów i zespołem czujników zbliżeniowych, fabrycznie nowy', amount: 579, inStock: false, availability: 'brak w magazynie' },
     ]),
   },

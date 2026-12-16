@@ -1,0 +1,34 @@
+{
+  "products": [
+    {
+      "title": "Wyświetlacz Nubia Z70 Ultra NX733J – oryginalny",
+      "amount": 950,
+      "inStock": true
+    },
+    {
+      "title": "Wyświetlacz Nubia Z80 Ultra NX741J – oryginalny",
+      "amount": 1200,
+      "inStock": false
+    },
+    {
+      "title": "Wyświetlacz Red Magic 10S Pro+ NX789J – oryginalny",
+      "amount": 950,
+      "inStock": true
+    },
+    {
+      "title": "Wyświetlacz Red Magic 10S Pro NX789J – oryginalny",
+      "amount": 950,
+      "inStock": true
+    },
+    {
+      "title": "Wyświetlacz Red Magic 11 Pro+ NX809J – oryginalny",
+      "amount": 1200,
+      "inStock": true
+    },
+    {
+      "title": "Wyświetlacz Red Magic 11 Pro NX809J – oryginalny",
+      "amount": 1200,
+      "inStock": true
+    }
+  ]
+}

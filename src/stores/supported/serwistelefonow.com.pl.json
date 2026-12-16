@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "id": "u-serwistelefonow-com-pl",
+  "name": "serwistelefonow.com.pl",
+  "homeUrl": "https://serwistelefonow.com.pl/",
+  "loginUrl": "https://serwistelefonow.com.pl/",
+  "taughtAt": "2026-12-16",
+  "currency": "PLN",
+  "vatMode": "netto",
+  "search": {
+    "kind": "url",
+    "template": "https://serwistelefonow.com.pl/?s={query}&post_type=product&min_price=1"
+  },
+  "card": "li.product.type-product",
+  "fields": {
+    "title": {
+      "selector": "li.title h2"
+    },
+    "url": {
+      "selector": "li.title a",
+      "attr": "href"
+    },
+    "price": {
+      "selector": ".price"
+    },
+    "availability": {
+      "selector": ".outofstock-badge",
+      "whenAbsent": "in-stock"
+    },
+    "image": {
+      "selector": ".woo-entry-image img",
+      "from": "img"
+    }
+  },
+  "empty": {
+    "selector": "body.search .woocommerce-info"
+  },
+  "login": {
+    "mode": "none"
+  },
+  "productPage": {
+    "card": "body.single-product div.product.type-product",
+    "fields": {
+      "title": {
+        "selector": ".summary .product_title"
+      },
+      "price": {
+        "selector": ".summary .price"
+      },
+      "availability": {
+        "selector": ".summary .stock",
+        "whenAbsent": "in-stock"
+      },
+      "image": {
+        "selector": ".woocommerce-product-gallery img",
+        "from": "img"
+      }
+    }
+  },
+  "priceRate": 1,
+  "queryLang": "pl"
+}

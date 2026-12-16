@@ -27,10 +27,10 @@ function priceParts(row: Row, groupKey: string, compareVat: 'netto' | 'brutto'):
 /** The quiet marker of a store the user added themselves. */
 export const ownStoreMarker = (): HTMLSpanElement => el('span', 'own-store', 'własna');
 
-/** Availability as one of four levels (plus the count, when the shop gives it); the shop's own wording goes to the tooltip. */
+/** Availability as one of five levels (plus the count, when the shop gives it); the shop's own wording goes to the tooltip. */
 function availability(row: Row): HTMLSpanElement {
-  const { level, count } = stockLevel(row.inStock, row.availabilityText);
-  const node = el('span', `stock stock-${level}`, STOCK_LABELS[level] + (count === null ? '' : ` · ${count} szt.`));
+  const { level, count, wait } = stockLevel(row.inStock, row.availabilityText);
+  const node = el('span', `stock stock-${level}`, (wait ?? STOCK_LABELS[level]) + (count === null ? '' : ` · ${count} szt.`));
   if (row.availabilityText) node.title = row.availabilityText;
   return node;
 }
@@ -224,6 +224,12 @@ export function renderResults(
   if (arranged.hidden.notMatching > 0) {
     const note = el('p', 'hidden-note', `Ukryto ${arranged.hidden.notMatching} niepasujących wyników — `);
     note.append(el('button', 'show-hidden', 'pokaż'));
+    container.append(note);
+  }
+
+  if (arranged.hidden.unavailable > 0) {
+    const note = el('p', 'unavailable-note', `Ukryto ${arranged.hidden.unavailable} niedostępnych — `);
+    note.append(el('button', 'show-unavailable', 'pokaż'));
     container.append(note);
   }
 

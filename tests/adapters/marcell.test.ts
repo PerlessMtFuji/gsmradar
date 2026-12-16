@@ -51,6 +51,17 @@ describe('marcell adapter', () => {
   });
 });
 
+describe('marcell login marker', () => {
+  it('sees the logout link of a logged-in session (header as on a page saved 2026-12-16, account name removed)', () => {
+    const doc = loadFixture(RESULTS, marcell.homeUrl);
+    const header = doc.createElement('div');
+    header.className = 'user-info';
+    header.innerHTML = '<a href="https://mar-cell.pl/moje-konto" rel="nofollow">Konto</a><a class="logout hidden-sm-down" href="https://mar-cell.pl/?mylogout=" rel="nofollow">Wyloguj się</a>';
+    doc.body.prepend(header);
+    expect(doc.querySelector(marcell.selectors.loggedIn)).not.toBeNull();
+  });
+});
+
 describe('marcell thumbnails', () => {
   const products = marcell.extract(loadFixture(RESULTS, marcell.homeUrl), marcell.homeUrl);
   it('reads the product picture, not the add-to-cart icon', () => {

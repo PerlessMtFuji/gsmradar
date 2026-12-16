@@ -27,6 +27,25 @@ describe('renderLexicon', () => {
   });
 });
 
+describe('renderLexicon switched off', () => {
+  const off = (o: { useSynonyms: boolean; useVariants: boolean }): HTMLElement => {
+    const el = document.createElement('section');
+    el.append(...renderLexicon(lex, o));
+    return el;
+  };
+  it('leaves only the switch, unticked, of a feature that is off', () => {
+    const el = off({ useSynonyms: false, useVariants: true });
+    expect(el.querySelector<HTMLInputElement>('input[name=useSynonyms]')?.checked).toBe(false);
+    expect(el.querySelector('.lex-group[data-group], .lex-new')).toBeNull();
+    expect([...el.querySelectorAll('.lex-word')].map((w) => w.textContent)).toEqual(['pro', 'max']);
+  });
+  it('keeps the way back to the defaults with the variants off', () => {
+    const el = off({ useSynonyms: true, useVariants: false });
+    expect(el.querySelectorAll('.lex-word')).toHaveLength(3);
+    expect(el.querySelector('.lex-reset-button')).not.toBeNull();
+  });
+});
+
 describe('lexiconClick', () => {
   it('reads removals of a phrase, a variant and a group', () => {
     const el = editor();

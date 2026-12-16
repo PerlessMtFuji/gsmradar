@@ -37,7 +37,7 @@ export function createSearchSession(deps: SearchSessionDeps): SearchSession {
   /** The running search's stores still waiting for a free slot. */
   let waiting: StoreAdapter[] = [];
   let currentQuery: string | undefined;
-  /** The stores the running search was started for; a changed selection makes the same phrase a new search. */
+  /** The stores the running search was started for and how it words the query; a change makes the same phrase a new search. */
   let currentStores = '';
   /** Stores of the current search that are working or waiting. */
   let pending = 0;
@@ -68,7 +68,7 @@ export function createSearchSession(deps: SearchSessionDeps): SearchSession {
       // Enter held down or an impatient second click must not send the shops the same request again.
       const settings = deps.getSettings();
       const selected = selectedStores(deps.getAdapters(), settings);
-      const storesKey = JSON.stringify(selected.map((a) => a.id));
+      const storesKey = JSON.stringify([settings.useSynonyms, ...selected.map((a) => a.id)]);
       if (query === currentQuery && storesKey === currentStores && pending > 0) return lastId;
       currentQuery = query;
       currentStores = storesKey;
@@ -117,6 +117,7 @@ export function createSearchSession(deps: SearchSessionDeps): SearchSession {
             timeoutMs: settings.timeoutMs,
             signal: controller.signal,
             parse: deps.parse,
+            translate: settings.useSynonyms,
             ...(deps.onTimeout ? { onTimeout: deps.onTimeout } : {}),
           }).then(
             (outcome) => {

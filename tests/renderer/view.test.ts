@@ -31,7 +31,7 @@ const section = (quality: Quality, groups: ResultGroup[], from: number | null = 
 });
 const arranged = (sections: ResultSection[], notMatching = 0, filtered = 0): Arranged => ({
   sections,
-  hidden: { notMatching, filtered },
+  hidden: { notMatching, unavailable: 0, filtered },
   facets: { colors: {} },
 });
 /** One 'zamiennik' section holding the groups; most tests only care about rows. */

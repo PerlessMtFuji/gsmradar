@@ -7,7 +7,7 @@ import { createFilterBar } from './filtersView';
 import { play, snapshot } from './motion';
 import { addGroup, addSynonym, addVariant, removeGroup, removeSynonym, removeVariant } from '../shared/lexicon';
 import { lexiconAdd, lexiconClick, type LexiconEdit } from './lexiconView';
-import { readSettings, renderSettings } from './settingsView';
+import { openList, readSettings, renderSettings, toggleList } from './settingsView';
 import { observeThumbs, resetThumbCache } from './thumbs';
 import { answeredText, renderStores, storeState } from './storesView';
 import { offersText, renderResults, sectionOpen } from './view';
@@ -23,7 +23,7 @@ const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) 
 const form = $<HTMLFormElement>('search-form');
 const queryInput = $<HTMLInputElement>('query');
 const onlyMatching = $<HTMLInputElement>('only-matching');
-const availableFirst = $<HTMLInputElement>('available-first');
+const onlyAvailable = $<HTMLInputElement>('only-available');
 const sortSelect = $<HTMLSelectElement>('sort');
 const scaleInput = $<HTMLInputElement>('scale');
 const viewButtons: Record<ResultView, HTMLElement> = { list: $('view-list'), grid: $('view-grid') };
@@ -108,14 +108,18 @@ function render(): void {
   const arranged = arrangeResults(shown, {
     query: currentQuery,
     lexicon,
-    onlyMatching: onlyMatching.checked,
+    onlyMatching: !settings.rawResults && onlyMatching.checked,
+    onlyAvailable: !settings.rawResults && onlyAvailable.checked,
+    synonyms: settings.useSynonyms,
+    variants: settings.useVariants,
     compareVat: settings.compareVat,
     sort: settings.sort,
-    availableFirst: settings.availableFirst,
     storeNames,
     filters,
   });
   filtersBar.update(arranged.facets, filters);
+  // With the filtering switched off in the settings these two would do nothing.
+  for (const box of [onlyMatching, onlyAvailable]) box.closest('label')!.hidden = settings.rawResults;
   const shippingByStore = new Map(stores.map((s) => [s.id, effectiveShipping(s.shipping, settings.shippingOverrides[s.id], s.currency)]));
   sections = arranged.sections;
   const anyConverted = sections.some((s) => s.groups.some((g) => g.rows.some((r) => r.converted)));
@@ -129,12 +133,12 @@ function render(): void {
   summary.textContent =
     currentQuery === '' || selected.length === 0
       ? ''
-      : `${offersText(sections.reduce((sum, s) => sum + s.count, 0))} · ceny ${settings.compareVat}${legend}`;
+      : `${offersText(sections.reduce((sum, s) => sum + s.count, 0))} · ceny ${settings.compareVat}${legend}${settings.rawResults ? ' · bez filtrowania' : ''}`;
   // The toolbar narrows and sorts results: without a search or without stores it has nothing to act on.
   // The open settings panel keeps it hidden too.
   toolbar.hidden = !settingsPanel.hidden || currentQuery === '' || selected.length === 0;
   if (selected.length === 0) results.replaceChildren(noStoresNote());
-  else if (sections.length === 0 && arranged.hidden.notMatching === 0 && arranged.hidden.filtered === 0) {
+  else if (sections.length === 0 && arranged.hidden.notMatching === 0 && arranged.hidden.unavailable === 0 && arranged.hidden.filtered === 0) {
     const note = emptyNote(selected);
     if (note) results.replaceChildren(note);
   }
@@ -204,7 +208,11 @@ function openSettings(): void {
   results.hidden = true;
   settingsPanel.hidden = false;
   syncSettingsToggles();
+  // Opened anew, the long lists start folded, so the settings under them are in reach.
+  settingsPanel.replaceChildren();
   renderSettings(settingsPanel, stores, settings, lexicon);
+  // With no store chosen yet, choosing them is what the panel was opened for.
+  if (selectedStores(stores, settings).length === 0) openList(settingsPanel, 'stores');
   // The button that opened the panel may be the one now hidden ("Wybierz hurtownie").
   settingsPanel.querySelector<HTMLElement>('.close-settings')?.focus();
 }
@@ -240,8 +248,9 @@ async function search(): Promise<void> {
   currentQuery = query;
   filters = NO_FILTERS;
   storeFilter = null;
-  // "pokaż" under the previous results switched this off for those results only.
+  // "pokaż" under the previous results switched these off for those results only.
   onlyMatching.checked = true;
+  onlyAvailable.checked = settings.onlyAvailable;
   toggled.clear();
   filtersBar.reset();
   resetThumbCache();
@@ -276,18 +285,16 @@ form.addEventListener('submit', (event) => {
   void search();
 });
 onlyMatching.addEventListener('change', render);
-
-// Sort order and "available first" are remembered between runs.
-async function saveSort(): Promise<void> {
-  settings = await window.api.setSettings({
-    ...settings,
-    sort: sortSelect.value as SortKey,
-    availableFirst: availableFirst.checked,
-  });
+onlyAvailable.addEventListener('change', async () => {
+  settings = await window.api.setSettings({ ...settings, onlyAvailable: onlyAvailable.checked });
   render();
-}
-sortSelect.addEventListener('change', () => void saveSort());
-availableFirst.addEventListener('change', () => void saveSort());
+});
+
+// The sort order is remembered between runs.
+sortSelect.addEventListener('change', async () => {
+  settings = await window.api.setSettings({ ...settings, sort: sortSelect.value as SortKey });
+  render();
+});
 
 // The size follows the slider as it moves, so the effect shows on the results at once; it is saved when the slider is let go.
 scaleInput.addEventListener('input', () => {
@@ -335,6 +342,11 @@ results.addEventListener('click', (event) => {
     render();
     return;
   }
+  if (target.closest('.show-unavailable')) {
+    onlyAvailable.checked = false;
+    render();
+    return;
+  }
   if (target.closest('.clear-filters')) {
     filters = NO_FILTERS;
     filtersBar.reset();
@@ -369,7 +381,8 @@ document.addEventListener('keydown', (event) => {
 settingsPanel.addEventListener('change', async (event) => {
   const changed = event.target;
   // The synonym editor saves on its own buttons and Enter, not when a half-typed word loses focus.
-  if (changed instanceof HTMLElement && changed.closest('.lexicon')) return;
+  const lexiconSwitch = changed instanceof HTMLInputElement && changed.classList.contains('lex-switch') ? changed.name : undefined;
+  if (lexiconSwitch === undefined && changed instanceof HTMLElement && changed.closest('.lexicon')) return;
   const storeId = changed instanceof HTMLInputElement && changed.name === 'store' ? changed.value : undefined;
   settings = await window.api.setSettings(readSettings(settingsPanel, settings));
   pruneUnselected();
@@ -378,6 +391,11 @@ settingsPanel.addEventListener('change', async (event) => {
     renderSettings(settingsPanel, stores, settings, lexicon);
     [...settingsPanel.querySelectorAll<HTMLInputElement>('input[name=store]')].find((box) => box.value === storeId)?.focus();
   }
+  // Switched off, the editor folds down to its switch.
+  if (lexiconSwitch !== undefined && !settingsPanel.hidden) {
+    redrawSettings();
+    settingsPanel.querySelector<HTMLElement>(`input[name=${lexiconSwitch}]`)?.focus({ preventScroll: true });
+  }
   render();
 });
 
@@ -385,6 +403,7 @@ settingsPanel.addEventListener('click', (event) => {
   const target = event.target as HTMLElement;
   const edit = lexiconClick(target);
   if (edit) void editLexicon(edit);
+  else if (target.closest<HTMLButtonElement>('.list-more')) toggleList(target.closest<HTMLButtonElement>('.list-more')!);
   else if (target.closest('.toggle-all-stores')) void toggleAllStores();
   else if (target.closest('.close-settings')) closeSettings();
   else if (target.closest('.add-store')) void window.api.addStore();
@@ -450,6 +469,14 @@ function focusAfter(edit: LexiconEdit, groups: number): void {
   next?.focus({ preventScroll: true });
 }
 
+/** Draws the open panel in place: whatever scrolls (the column, or the page in a narrow window) stays where it was. */
+function redrawSettings(): void {
+  const scrollers = [settingsPanel, $('main-col'), document.scrollingElement].filter((e): e is Element => e instanceof Element);
+  const kept = scrollers.map((e) => e.scrollTop);
+  renderSettings(settingsPanel, stores, settings, lexicon);
+  scrollers.forEach((e, i) => (e.scrollTop = kept[i] ?? 0));
+}
+
 /** Every edit is saved at once and counts from the next search, like the rest of the settings. */
 async function editLexicon(edit: LexiconEdit): Promise<void> {
   if (edit.type === 'reset') {
@@ -461,11 +488,7 @@ async function editLexicon(edit: LexiconEdit): Promise<void> {
     lexicon = await window.api.setLexicon(next);
   }
   if (settingsPanel.hidden) return;
-  // Redrawn in place: whatever scrolls (the column, or the page in a narrow window) stays where it was.
-  const scrollers = [settingsPanel, $('main-col'), document.scrollingElement].filter((e): e is Element => e !== null);
-  const kept = scrollers.map((e) => e.scrollTop);
-  renderSettings(settingsPanel, stores, settings, lexicon);
-  scrollers.forEach((e, i) => (e.scrollTop = kept[i] ?? 0));
+  redrawSettings();
   focusAfter(edit, lexicon.synonyms.length);
 }
 
@@ -488,7 +511,11 @@ function storesChanged(next: StoreInfo[]): void {
   // the copy here follows.
   settings = { ...settings, enabledStores: settings.enabledStores.filter((id) => storeNames.has(id)) };
   for (const store of added) settings = enableStore(settings, store.id);
-  if (!settingsPanel.hidden) renderSettings(settingsPanel, stores, settings, lexicon);
+  if (!settingsPanel.hidden) {
+    renderSettings(settingsPanel, stores, settings, lexicon);
+    // A store just added stands at the end of the list: show it.
+    if (added.length > 0) openList(settingsPanel, 'stores');
+  }
   render();
 }
 
@@ -502,7 +529,7 @@ async function init(): Promise<void> {
   setStores(initial);
   sortSelect.value = settings.sort;
   scaleInput.value = String(settings.resultScale);
-  availableFirst.checked = settings.availableFirst;
+  onlyAvailable.checked = settings.onlyAvailable;
   window.api.onStoreUpdate(apply);
   window.api.onStoresChanged(storesChanged);
   render();

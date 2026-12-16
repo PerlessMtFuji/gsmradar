@@ -69,7 +69,10 @@ describe('sanitizeSettings', () => {
       timeoutMs: 20000,
       compareVat: 'brutto',
       sort: 'price-asc',
-      availableFirst: true,
+      onlyAvailable: true,
+      rawResults: false,
+      useSynonyms: true,
+      useVariants: true,
       shippingOverrides: {},
       openOffersInBrowser: true,
       resultScale: 100,
@@ -97,13 +100,15 @@ describe('sanitizeSettings', () => {
     expect(sanitizeSettings({ enabledStores: ['a', 5] }).enabledStores).toEqual([]);
   });
   it('defaults the sort to cheapest first with available offers on top', () => {
-    expect(sanitizeSettings({})).toMatchObject({ sort: 'price-asc', availableFirst: true });
+    expect(sanitizeSettings({})).toMatchObject({ sort: 'price-asc' });
   });
-  it('keeps a valid sort and availableFirst', () => {
-    expect(sanitizeSettings({ sort: 'price-desc', availableFirst: false })).toMatchObject({ sort: 'price-desc', availableFirst: false });
+  it('keeps a valid sort', () => {
+    expect(sanitizeSettings({ sort: 'price-desc' })).toMatchObject({ sort: 'price-desc' });
   });
-  it('replaces an unknown sort and a non-boolean availableFirst with defaults', () => {
-    expect(sanitizeSettings({ sort: 'cheapest', availableFirst: 'yes' })).toMatchObject({ sort: 'price-asc', availableFirst: true });
+  it('replaces an unknown sort with the default, and drops the former "available first"', () => {
+    const s = sanitizeSettings({ sort: 'cheapest', availableFirst: false });
+    expect(s.sort).toBe('price-asc');
+    expect(s).not.toHaveProperty('availableFirst');
   });
 });
 

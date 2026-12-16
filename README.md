@@ -13,12 +13,16 @@ Obsługiwane hurtownie: mar-cell.pl, gsmok.pl, magboss.pl, mobilesentrix.eu, mob
 
 Oferty są podzielone na **Oryginały**, **Zamienniki** i **Używane**. Oryginałem jest oferta, która mówi to w tytule (oryginał, OEM, genuine, service pack, numer części producenta); tytuł bez takiego słowa to zamiennik.
 
-Dostępność jest sprowadzona do czterech stanów: **Dostępne**, **Ostatnie sztuki**, **Brak** i **—** (sklep nie podaje). Liczba sztuk stoi obok, gdy sklep ją pokazuje, a dokładne słowa sklepu widać po najechaniu myszką.
+Dostępność jest sprowadzona do pięciu stanów: **Dostępne**, **Ostatnie sztuki**, termin w ramce (np. **Za 2–3 dni**, **Na zamówienie**), **Brak** i **—** (sklep nie podaje). Liczba sztuk stoi obok, gdy sklep ją pokazuje, a dokładne słowa sklepu widać po najechaniu myszką.
 
 **Tylko pasujące** ukrywa wyniki, które nie zawierają wszystkich słów frazy (z synonimami: `lcd` = `wyświetlacz` = `ekran`…)
 albo dotyczą innego wariantu modelu (`iphone 13` nie pokaże `13 Pro Max`, `s23 usb` nie pokaże `S23 Ultra`). Pod listą widać, ile wyników ukryto.
 „Pokaż” przy tej liczbie wyłącza przełącznik do następnego wyszukiwania. `usb` w frazie znaczy złącze ładowania, jakkolwiek sklep je nazwie.
 Filtr zna też kody modeli z tytułu: oferta z samym `SM-S911B` pasuje do `s23`, a z `SM-S916B` już nie. „5G”, „4G” i „LTE” liczą się jako osobny wariant tylko tam, gdzie baza zna telefon z takim sufiksem i bez niego (`s22 5G` pasuje do `s22`, `a14 5G` nie pasuje do `a14`). Kody są głównie Samsunga; dla modelu, którego baza nie zna, filtr działa jak dawniej.
+
+**Tylko dostępne** ukrywa oferty, które sklep oznacza jako niedostępne; te bez podanego stanu i na zamówienie zostają.
+Gdy ten filtr jest wyłączony, w każdej grupie najpierw stoją oferty dostępne, a niedostępne na końcu.
+W ustawieniach można wyłączyć całe filtrowanie („Nie filtruj wyników”), same synonimy albo rozróżnianie wariantów modelu.
 
 Ceny w złotówkach są przeliczane do jednego trybu (netto albo brutto, do wyboru w ustawieniach ⚙), żeby dało się je porównać.
 Cena ze znakiem `≈` została przeliczona; oryginał ze sklepu widać po najechaniu myszką.

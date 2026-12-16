@@ -69,8 +69,8 @@ class FakeDriver implements PageDriver {
 }
 
 const parse = (html: string, url: string) => new JSDOM(html, { url }).window.document;
-const run = (d: PageDriver, a: StoreAdapter = adapter, signal = new AbortController().signal) =>
-  runStoreSearch(a, 'lcd', d, { timeoutMs: 15000, signal, parse });
+const run = (d: PageDriver, a: StoreAdapter = adapter, signal = new AbortController().signal, translate?: boolean) =>
+  runStoreSearch(a, 'lcd', d, { timeoutMs: 15000, signal, parse, ...(translate === undefined ? {} : { translate }) });
 
 async function settle<T>(promise: Promise<T>): Promise<T> {
   await vi.advanceTimersByTimeAsync(16000);
@@ -92,6 +92,13 @@ describe('runStoreSearch', () => {
     const out = await settle(run(d, { ...adapter, queryLang: 'pl' }));
     expect(d.started).toEqual({ kind: 'url', url: `https://shop.test/s?q=${encodeURIComponent('wyświetlacz')}` });
     expect(out?.status).toEqual({ kind: 'ok', count: 1, guest: true, sent: 'wyświetlacz' });
+  });
+
+  it('sends the query as typed when translation is off', async () => {
+    const d = new FakeDriver({ hits: ['.none'] });
+    const out = await settle(run(d, { ...adapter, queryLang: 'pl' }, undefined, false));
+    expect(d.started).toEqual({ kind: 'url', url: 'https://shop.test/s?q=lcd' });
+    expect(out?.status).toEqual({ kind: 'empty' });
   });
 
   it('reports the sent query on an empty result too', async () => {

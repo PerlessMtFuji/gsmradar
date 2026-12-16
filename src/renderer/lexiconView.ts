@@ -1,4 +1,4 @@
-import type { Lexicon } from '../shared/types';
+import type { Lexicon, Settings } from '../shared/types';
 
 /**
  * The synonym editor in the settings panel: each group a row of phrases with a field to add one more, and the
@@ -56,18 +56,34 @@ function adder(kind: string, placeholder: string, label: string, group?: number)
   return wrap;
 }
 
-function fieldset(legend: string, note: string): HTMLFieldSetElement {
+/** One sheet: its heading, the switch for the whole feature and a note saying what it does (or what is off). */
+function fieldset(legend: string, name: 'useSynonyms' | 'useVariants', label: string, on: boolean, note: string): HTMLFieldSetElement {
   const set = el('fieldset', 'lexicon');
-  set.append(el('legend', '', legend), el('p', 'lex-note', note));
+  const box = el('input', 'lex-switch');
+  box.type = 'checkbox';
+  box.name = name;
+  box.checked = on;
+  const line = el('label', '');
+  line.append(box, ` ${label}`);
+  set.append(el('legend', '', legend), line, el('p', 'lex-note', note));
   return set;
 }
 
-export function renderLexicon(lexicon: Lexicon): HTMLFieldSetElement[] {
+/** Both sheets; one that is switched off keeps its words saved but does not show them. */
+export function renderLexicon(
+  lexicon: Lexicon,
+  { useSynonyms, useVariants }: Pick<Settings, 'useSynonyms' | 'useVariants'> = { useSynonyms: true, useVariants: true },
+): HTMLFieldSetElement[] {
   const synonyms = fieldset(
     'Synonimy',
-    'Słowa w jednej grupie znaczą to samo: szukając „lcd”, zobaczysz też oferty z „wyświetlaczem” czy „ekranem”. Wielkość liter i polskie znaki nie mają znaczenia.',
+    'useSynonyms',
+    'Używaj synonimów',
+    useSynonyms,
+    !useSynonyms
+      ? 'Wyłączone: liczą się tylko słowa dokładnie takie, jak wpisane, a hurtownie dostają frazę bez tłumaczenia.'
+      : 'Słowa w jednej grupie znaczą to samo: szukając „lcd”, zobaczysz też oferty z „wyświetlaczem” czy „ekranem”. Wielkość liter i polskie znaki nie mają znaczenia.',
   );
-  lexicon.synonyms.forEach((words, group) => {
+  if (useSynonyms) lexicon.synonyms.forEach((words, group) => {
     const row = el('div', 'lex-group');
     row.dataset['group'] = String(group);
     const chips = el('div', 'lex-chips');
@@ -80,18 +96,23 @@ export function renderLexicon(lexicon: Lexicon): HTMLFieldSetElement[] {
   });
   const fresh = el('div', 'lex-group lex-new');
   fresh.append(adder('group', 'nowa grupa — wpisz pierwsze słowo…', 'Dodaj nową grupę synonimów'));
-  synonyms.append(fresh);
+  if (useSynonyms) synonyms.append(fresh);
 
   const variants = fieldset(
     'Warianty modelu',
-    'Słowa, które odróżniają modele: „iphone 13” nie pokaże „13 Pro Max”, dopóki „pro” i „max” są na tej liście.',
+    'useVariants',
+    'Rozróżniaj warianty modelu',
+    useVariants,
+    !useVariants
+      ? 'Wyłączone: „iphone 13” pokaże też „13 Pro”, „13 mini” i pozostałe odmiany.'
+      : 'Słowa, które odróżniają modele: „iphone 13” nie pokaże „13 Pro Max”, dopóki „pro” i „max” są na tej liście.',
   );
   const row = el('div', 'lex-group');
   const chips = el('div', 'lex-chips');
   lexicon.variants.forEach((word, index) => chips.append(chip(word, `Usuń wariant „${word}”`, { variant: index })));
   chips.append(adder('variant', 'dodaj wariant…', 'Dodaj wariant modelu'));
   row.append(chips);
-  variants.append(row);
+  if (useVariants) variants.append(row);
   const reset = el('div', 'lex-group lex-reset');
   reset.append(button('lex-reset-button', 'Przywróć domyślne synonimy i warianty'));
   variants.append(reset);

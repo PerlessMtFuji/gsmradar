@@ -1,29 +1,34 @@
 {
   "products": [
     {
-      "title": "iPhone 13 wyświetlacz LCD - czarny",
-      "amount": 119,
-      "inStock": null
-    },
-    {
-      "title": "Wyświetlacz LCD do iPhone 13 mini",
-      "amount": 149,
-      "inStock": null
-    },
-    {
-      "title": "Wyświetlacz LCD do iPhone 13 Pro - czarny",
-      "amount": 129,
-      "inStock": null
-    },
-    {
-      "title": "Wyświetlacz LCD do iPhone 13 Pro Max",
-      "amount": 149,
-      "inStock": null
-    },
-    {
-      "title": "Szkło hartowane na cały wyświetlacz do Apple iPhone 13 mini Toti Full Glue",
+      "title": "Szufladka karty SIM do Samsung Galaxy S25/ S25 Plus oryginalna - czarna",
       "amount": 19,
-      "inStock": null
+      "inStock": true
+    },
+    {
+      "title": "Szufladka karty SIM do Samsung Galaxy S25/ S25 Plus oryginalna - różowa (Pinkgold)",
+      "amount": 19,
+      "inStock": true
+    },
+    {
+      "title": "Szufladka karty SIM do Samsung Galaxy S25/ S25 Plus oryginalna - zielona (Mint)",
+      "amount": 19,
+      "inStock": true
+    },
+    {
+      "title": "Szufladka karty SIM do Samsung Galaxy S25 FE oryginalna - biała",
+      "amount": 24,
+      "inStock": true
+    },
+    {
+      "title": "Szufladka karty SIM do Samsung Galaxy S25/ S25 Plus oryginalna - granatowa (Navy)",
+      "amount": 19,
+      "inStock": false
+    },
+    {
+      "title": "Szufladka karty SIM do Samsung Galaxy S25/ S25 Plus oryginalna - niebieska (Icy Blue)",
+      "amount": 19,
+      "inStock": false
     }
   ]
 }

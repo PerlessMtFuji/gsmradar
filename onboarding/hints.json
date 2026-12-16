@@ -23,6 +23,10 @@
     "vat": "brutto",
     "note": "2026-12-10: regulamin https://parts4phones.eu/index.php?id_cms=3&controller=cms: „§5 Ceny i płatności Wszystkie ceny podane w Sklepie są cenami brutto (zawierają podatek VAT)”."
   },
+  "serwistelefonow.com.pl": {
+    "search": "https://serwistelefonow.com.pl/?s={query}&post_type=product&min_price=1",
+    "note": "2026-12-16: sklep trzyma w jednym katalogu części (ok. 190) i usługi naprawy (ok. 420, cena 0 zł, „Serwis iPhone…”), a strona wyników ma 8 pozycji, więc usługi wypychają części. Własny filtr ceny WooCommerce min_price=1 usuwa pozycje za 0 zł; sprawdzone na 7 frazach."
+  },
   "sklep.kolegainformatyk.pl": {
     "search": "https://sklep.kolegainformatyk.pl/produkty?q={query}",
     "note": "Strona główna https://sklep.kolegainformatyk.pl/ nie ma formularza wyszukiwania (pola type=search bez formularza i bez name, obsługiwane skryptem); deklaruje w JSON-LD (schema.org SearchAction) urlTemplate https://sklep.kolegainformatyk.pl/produkty?q={search_term_string}."

@@ -43,6 +43,8 @@ export interface RunOptions {
   /** Pause between the first card appearing and reading the page, for shops that fill cards in late. */
   settleMs?: number;
   parse: (html: string, url: string) => Document;
+  /** False: every store gets the query exactly as typed. Default: in the store's own language. */
+  translate?: boolean;
   /** Told about every search that ends as a timeout (for the diagnostics log). */
   onTimeout?: (r: TimeoutReport) => void;
 }
@@ -89,7 +91,7 @@ export async function runStoreSearch(
   let keepPage = false;
   let loadedSince: number | undefined;
   // The store gets the query in its own language; when that differs from what the user typed, say so.
-  const sent = translateQuery(query, a.queryLang ?? 'both');
+  const sent = o.translate === false ? query : translateQuery(query, a.queryLang ?? 'both');
   const end = (status: StoreStatus, products: Product[] = []): StoreOutcome => {
     if (sent !== query && (status.kind === 'ok' || status.kind === 'empty')) status = { ...status, sent };
     return { status, products };

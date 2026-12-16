@@ -57,6 +57,46 @@ function storeEntry(store: StoreInfo, checked: boolean): HTMLElement {
   return entry;
 }
 
+type ListName = 'stores' | 'shipping';
+
+/** How many entries a folded list shows; a list only a little longer is not worth folding. */
+const FOLDED = 6;
+const FOLD_FROM = FOLDED + 2;
+
+function applyFold(set: HTMLElement, open: boolean): void {
+  set.dataset['open'] = String(open);
+  const entries = [...set.querySelectorAll<HTMLElement>(':scope > [data-entry]')];
+  entries.forEach((entry, i) => (entry.hidden = !open && i >= FOLDED));
+  const more = set.querySelector<HTMLButtonElement>(':scope > .list-more');
+  if (!more) return;
+  more.textContent = open ? 'Zwiń listę' : `Pokaż wszystkie (${entries.length})`;
+  more.setAttribute('aria-expanded', String(open));
+}
+
+/** Adds the entries to the sheet, folded behind a button when there are many. Folded ones stay in the form, so saving reads them too. */
+function addList(set: HTMLElement, name: ListName, entries: HTMLElement[], open: boolean): void {
+  set.dataset['list'] = name;
+  for (const entry of entries) entry.dataset['entry'] = '';
+  set.append(...entries);
+  if (entries.length < FOLD_FROM) return;
+  set.append(button('list-more', ''));
+  applyFold(set, open);
+}
+
+/** The "Pokaż wszystkie" / "Zwiń listę" button of a long list was pressed. */
+export function toggleList(more: HTMLButtonElement): void {
+  const set = more.closest<HTMLElement>('[data-list]');
+  if (!set) return;
+  applyFold(set, set.dataset['open'] !== 'true');
+  // Folding takes away everything above the button; bring it back into view.
+  more.scrollIntoView?.({ block: 'nearest' });
+}
+
+export function openList(container: HTMLElement, name: ListName): void {
+  const set = container.querySelector<HTMLElement>(`[data-list=${name}]`);
+  if (set?.querySelector(':scope > .list-more')) applyFold(set, true);
+}
+
 const decimal = (n: number): string => String(n).replace('.', ',');
 
 /** One number as typed; a comma counts as the decimal point. Null for empty or anything that is not a number. */
@@ -82,9 +122,9 @@ function shipField(name: string, storeId: string, label: string, value: string, 
 const gross = (n: number, known: ShippingInfo): number => convertVat(n, known.vat, 'brutto');
 
 /** The user's shipping entry for every given store; the placeholders show what the program itself knows. */
-function shippingFieldset(stores: StoreInfo[], settings: Settings): HTMLFieldSetElement {
+function shippingFieldset(stores: StoreInfo[], settings: Settings, open: boolean): HTMLFieldSetElement {
   const set = fieldset('Wysyłka (brutto, w walucie hurtowni)');
-  for (const store of stores) {
+  const rows = stores.map((store) => {
     const own = settings.shippingOverrides[store.id];
     const known = store.shipping;
     const row = document.createElement('div');
@@ -95,8 +135,9 @@ function shippingFieldset(stores: StoreInfo[], settings: Settings): HTMLFieldSet
       ' ',
       shipField('shipCost', store.id, 'Koszt wysyłki', own ? decimal(own.cost) : '', known ? decimal(gross(Math.min(...known.methods.map((m) => m.cost)), known)) : ''),
     );
-    set.append(row);
-  }
+    return row;
+  });
+  addList(set, 'shipping', rows, open);
   return set;
 }
 
@@ -122,8 +163,9 @@ function readShipping(container: HTMLElement, base: Settings['shippingOverrides'
   return out;
 }
 
-/** The whole panel; with a lexicon, its synonym editor at the end. */
+/** The whole panel; with a lexicon, its synonym editor at the end. A list the user unfolded stays so when the panel is drawn again. */
 export function renderSettings(container: HTMLElement, stores: StoreInfo[], settings: Settings, lexicon?: Lexicon): void {
+  const isOpen = (name: ListName): boolean => container.querySelector<HTMLElement>(`[data-list=${name}]`)?.dataset['open'] === 'true';
   // Nothing is ticked for the user: a store is searched only once they tick it here.
   const selected = selectedStores(stores, settings);
   const storeSet = fieldset('Hurtownie do przeszukiwania');
@@ -137,7 +179,7 @@ export function renderSettings(container: HTMLElement, stores: StoreInfo[], sett
   head.append(count);
   if (stores.length > 0) head.append(button('toggle-all-stores', all ? 'Odznacz wszystkie' : 'Zaznacz wszystkie'));
   storeSet.append(head);
-  for (const store of stores) storeSet.append(storeEntry(store, selected.includes(store)));
+  addList(storeSet, 'stores', stores.map((store) => storeEntry(store, selected.includes(store))), isOpen('stores'));
   storeSet.append(button('add-store', 'Dodaj hurtownię'));
 
   const vatSet = fieldset('Porównuj ceny');
@@ -148,16 +190,18 @@ export function renderSettings(container: HTMLElement, stores: StoreInfo[], sett
   const otherSet = fieldset('Pozostałe');
   const timeout = input('number', { name: 'timeout', min: '5', max: '60', value: String(Math.round(settings.timeoutMs / 1000)) });
   const inBrowser = input('checkbox', { name: 'openOffersInBrowser', checked: settings.openOffersInBrowser });
+  const raw = input('checkbox', { name: 'rawResults', checked: settings.rawResults });
+  otherSet.append(labelled(raw, 'Nie filtruj wyników — pokazuj wszystko, co zwróci hurtownia'));
   otherSet.append(labelled(inBrowser, 'Otwieraj oferty w mojej przeglądarce'), labelled(timeout, 'Limit czasu na hurtownię (s):', true));
 
   // Shipping is asked only for the selected stores; entries typed for the others stay saved.
   container.replaceChildren(
     button('close-settings', 'Wróć do wyników'),
     storeSet,
-    ...(selected.length > 0 ? [shippingFieldset(selected, settings)] : []),
+    ...(selected.length > 0 ? [shippingFieldset(selected, settings, isOpen('shipping'))] : []),
     vatSet,
     otherSet,
-    ...(lexicon ? renderLexicon(lexicon) : []),
+    ...(lexicon ? renderLexicon(lexicon, settings) : []),
   );
 }
 
@@ -165,8 +209,13 @@ export function renderSettings(container: HTMLElement, stores: StoreInfo[], sett
 export function readSettings(container: HTMLElement, base: Settings): Settings {
   const stores = [...container.querySelectorAll<HTMLInputElement>('input[name=store]')];
   const seconds = Number.parseFloat(container.querySelector<HTMLInputElement>('input[name=timeout]')?.value ?? '');
+  const ticked = (name: 'rawResults' | 'useSynonyms' | 'useVariants'): boolean =>
+    container.querySelector<HTMLInputElement>(`input[name=${name}]`)?.checked ?? base[name];
   return sanitizeSettings({
     ...base,
+    rawResults: ticked('rawResults'),
+    useSynonyms: ticked('useSynonyms'),
+    useVariants: ticked('useVariants'),
     enabledStores: stores.filter((s) => s.checked).map((s) => s.value),
     timeoutMs: Number.isFinite(seconds) ? seconds * 1000 : undefined,
     compareVat: container.querySelector<HTMLInputElement>('input[name=compareVat]:checked')?.value,

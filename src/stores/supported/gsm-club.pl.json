@@ -21,7 +21,11 @@
       "attr": "href"
     },
     "price": {
-      "selector": "div.content_price.col-xs-5.col-md-12 > span.price.product-price > span"
+      "selector": ".content_price .price.product-price > span"
+    },
+    "availability": {
+      "selector": ".availability .out-of-stock",
+      "whenAbsent": "in-stock"
     },
     "image": {
       "selector": ".replace-2x.img-responsive",

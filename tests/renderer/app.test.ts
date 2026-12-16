@@ -21,7 +21,7 @@ let push: (u: StoreUpdate) => void;
 let changeStores: (stores: StoreInfo[]) => void;
 let api: { [K in keyof Api]: ReturnType<typeof vi.fn> };
 let initialStores: StoreInfo[] = [{ id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN', supported: false, overridesSupported: false }];
-let settings: Settings = { ...DEFAULT_SETTINGS, enabledStores: ['gsmok', 'u-nowa-pl'], sort: 'title', availableFirst: false };
+let settings: Settings = { ...DEFAULT_SETTINGS, enabledStores: ['gsmok', 'u-nowa-pl'], sort: 'title' };
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -63,21 +63,16 @@ const pressed = () => document.querySelectorAll('#filters [aria-pressed="true"]'
 describe('main window', () => {
   beforeEach(start);
 
-  it('shows the remembered sort order and "available first"', () => {
+  it('shows the remembered sort order', () => {
     expect($<HTMLSelectElement>('#sort').value).toBe('title');
-    expect($<HTMLInputElement>('#available-first').checked).toBe(false);
   });
 
-  it('remembers a changed sort order and "available first"', async () => {
+  it('remembers a changed sort order', async () => {
     const sort = $<HTMLSelectElement>('#sort');
     sort.value = 'price-desc';
     sort.dispatchEvent(new Event('change'));
     await flush();
-    expect(api.setSettings).toHaveBeenLastCalledWith({ ...settings, sort: 'price-desc', availableFirst: false });
-
-    $<HTMLInputElement>('#available-first').click();
-    await flush();
-    expect(api.setSettings).toHaveBeenLastCalledWith({ ...settings, sort: 'price-desc', availableFirst: true });
+    expect(api.setSettings).toHaveBeenLastCalledWith({ ...settings, sort: 'price-desc' });
   });
 
   it('shows in the header how many stores answered, and a dash before the first search', async () => {
@@ -813,5 +808,58 @@ describe('size and view of the results', () => {
     await flush();
     expect($('#results').dataset['view']).toBe('list');
     expect(api.setSettings).toHaveBeenLastCalledWith({ ...settings, resultView: 'list' });
+  });
+});
+
+describe('filtering on our side', () => {
+  beforeEach(start);
+  const gone = product({ title: 'LCD iPhone 13 biały', url: 'https://gsmok.pl/p/2', inStock: false, availabilityText: 'Brak' });
+  const other = product({ title: 'Bateria iPhone 13', url: 'https://gsmok.pl/p/3' });
+  const rows = () => document.querySelectorAll('tr.result').length;
+
+  it('hides unavailable offers, shows them on demand and hides them again in the next search', async () => {
+    await searchFor('lcd', [product(), gone]);
+    expect(rows()).toBe(1);
+    expect($('.unavailable-note').textContent).toContain('Ukryto 1 niedostępnych');
+    $('#results button.show-unavailable').click();
+    expect(rows()).toBe(2);
+    expect($<HTMLInputElement>('#only-available').checked).toBe(false);
+    expect(api.setSettings).not.toHaveBeenCalled();
+    await searchFor('lcd iphone', [product(), gone]);
+    expect($<HTMLInputElement>('#only-available').checked).toBe(true);
+    expect(rows()).toBe(1);
+  });
+  it('remembers the box the user unticks', async () => {
+    await searchFor('lcd', [product(), gone]);
+    $<HTMLInputElement>('#only-available').click();
+    await flush();
+    expect(api.setSettings).toHaveBeenLastCalledWith({ ...settings, onlyAvailable: false });
+    await searchFor('lcd iphone', [product(), gone]);
+    expect(rows()).toBe(2);
+  });
+  it('does not say nothing was found when every offer is unavailable', async () => {
+    await searchFor('lcd', [gone]);
+    expect(document.querySelector('.empty-note')).toBeNull();
+    expect(document.querySelector('.unavailable-note')).not.toBeNull();
+  });
+  it('shows everything the stores returned once the filtering is switched off in the settings', async () => {
+    await searchFor('lcd', [product(), gone, other]);
+    expect(rows()).toBe(1);
+    $('#settings-link').click();
+    $<HTMLInputElement>('#settings input[name=rawResults]').click();
+    await flush();
+    $('#settings .close-settings').click();
+    expect(rows()).toBe(3);
+    expect($('#only-matching').closest('label')!.hidden).toBe(true);
+    expect($('#only-available').closest('label')!.hidden).toBe(true);
+    expect($('#summary').textContent).toContain('bez filtrowania');
+  });
+  it('saves the switch of the synonyms and folds their editor', async () => {
+    $('#settings-link').click();
+    $<HTMLInputElement>('#settings input[name=useSynonyms]').click();
+    await flush();
+    expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ useSynonyms: false, useVariants: true }));
+    expect(document.querySelector('#settings .lex-new')).toBeNull();
+    expect((document.activeElement as HTMLInputElement).name).toBe('useSynonyms');
   });
 });

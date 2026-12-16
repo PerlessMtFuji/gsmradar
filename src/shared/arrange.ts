@@ -3,6 +3,7 @@ import { createMatcher } from './filter';
 import { PHONES } from './phonesData';
 import { withPartWords } from './partWords';
 import { convertVat } from './price';
+import { stockLevel, type StockLevel } from './stock';
 import { tokenize } from './text';
 import type { ColorFamily, Lexicon, Product, Quality, SortKey } from './types';
 
@@ -45,9 +46,14 @@ export interface ArrangeOptions {
   query: string;
   lexicon: Lexicon;
   onlyMatching: boolean;
+  /** Leave out what the store says is out of stock; an offer whose stock is not known stays. Default false. */
+  onlyAvailable?: boolean;
+  /** Default true: words of one synonym group count as the same. */
+  synonyms?: boolean;
+  /** Default true: another variant of the model asked for does not match. */
+  variants?: boolean;
   compareVat: 'netto' | 'brutto';
   sort: SortKey;
-  availableFirst: boolean;
   storeNames: Map<string, string>;
   filters: Filters;
 }
@@ -55,13 +61,14 @@ export interface ArrangeOptions {
 export interface Arranged {
   /** Order: oryginal, zamiennik, uzywany; empty ones omitted. */
   sections: ResultSection[];
-  hidden: { notMatching: number; filtered: number };
+  hidden: { notMatching: number; unavailable: number; filtered: number };
   facets: { colors: Partial<Record<ColorFamily, number>> };
 }
 
 const SECTION_ORDER: Quality[] = ['oryginal', 'zamiennik', 'uzywany'];
 
-const stockRank = (inStock: boolean | null): number => (inStock === true ? 0 : inStock === null ? 1 : 2);
+const STOCK_RANK: Record<StockLevel, number> = { available: 0, last: 0, unknown: 1, delayed: 2, out: 3 };
+const stockRank = (p: Product): number => STOCK_RANK[stockLevel(p.inStock, p.availabilityText).level];
 
 /**
  * Groups products so that only comparable prices are sorted against each other:
@@ -70,9 +77,16 @@ const stockRank = (inStock: boolean | null): number => (inStock === true ? 0 : i
  * split into sections by quality (oryginal, zamiennik, uzywany).
  */
 export function arrangeResults(products: Product[], o: ArrangeOptions): Arranged {
-  const matches = createMatcher(o.query, withPartWords(o.lexicon), PHONES);
-  const kept = o.onlyMatching ? products.filter((p) => matches(p.title)) : products;
-  const notMatching = products.length - kept.length;
+  const matches = createMatcher(
+    o.query,
+    o.synonyms === false ? { ...o.lexicon, synonyms: [] } : withPartWords(o.lexicon),
+    PHONES,
+    { variants: o.variants !== false },
+  );
+  const matching = o.onlyMatching ? products.filter((p) => matches(p.title)) : products;
+  const notMatching = products.length - matching.length;
+  const kept = o.onlyAvailable ? matching.filter((p) => stockLevel(p.inStock, p.availabilityText).level !== 'out') : matching;
+  const unavailable = matching.length - kept.length;
 
   const textTokens = tokenize(o.filters.text);
   const textKept =
@@ -162,8 +176,9 @@ export function arrangeResults(products: Product[], o: ArrangeOptions): Arranged
     const groups = [...found.values()].sort((a, b) => order(a.key).localeCompare(order(b.key)));
     for (const g of groups) {
       g.rows.sort((a, b) => {
-        if (o.availableFirst && stockRank(a.inStock) !== stockRank(b.inStock)) {
-          return stockRank(a.inStock) - stockRank(b.inStock);
+        // With the unavailable offers in the list, what can be bought comes first.
+        if (!o.onlyAvailable && stockRank(a) !== stockRank(b)) {
+          return stockRank(a) - stockRank(b);
         }
         return byKey(a, b);
       });
@@ -175,5 +190,5 @@ export function arrangeResults(products: Product[], o: ArrangeOptions): Arranged
     const from = comparable && comparable.length > 0 ? Math.min(...comparable) : null;
     sections.push({ quality, count: groups.reduce((n, g) => n + g.rows.length, 0), from, groups });
   }
-  return { sections, hidden: { notMatching, filtered }, facets };
+  return { sections, hidden: { notMatching, unavailable, filtered }, facets };
 }

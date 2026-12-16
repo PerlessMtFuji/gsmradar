@@ -37,12 +37,11 @@ const base: ArrangeOptions = {
   compareVat: 'netto',
   onlyMatching: true,
   sort: 'price-asc',
-  availableFirst: true,
   storeNames: new Map(),
   filters: NO_FILTERS,
 };
 const withFilters = (f: Partial<Filters>): Filters => ({ ...NO_FILTERS, ...f });
-const loose: ArrangeOptions = { ...base, onlyMatching: false, availableFirst: false };
+const loose: ArrangeOptions = { ...base, onlyMatching: false };
 const groupsOf = (r: Arranged) => r.sections.flatMap((s) => s.groups);
 
 describe('arrangeResults', () => {
@@ -74,10 +73,10 @@ describe('arrangeResults', () => {
   it('does not convert foreign currency', () => {
     expect(groupsOf(r)[1]?.rows[0]).toMatchObject({ displayAmount: 41.5, converted: false });
   });
-  it('sorts purely by price and hides nothing when both switches are off', () => {
+  it('hides nothing when both switches are off, and puts the unavailable last', () => {
     const r2 = arrangeResults(items, loose);
-    expect(r2.hidden).toEqual({ notMatching: 0, filtered: 0 });
-    expect(groupsOf(r2)[0]?.rows.map((x) => x.displayAmount)).toEqual([10, 100, 121.95, 129]);
+    expect(r2.hidden).toEqual({ notMatching: 0, unavailable: 0, filtered: 0 });
+    expect(groupsOf(r2)[0]?.rows.map((x) => x.displayAmount)).toEqual([10, 121.95, 129, 100]);
   });
   it('orders availability true, unknown, false', () => {
     const r3 = arrangeResults(
@@ -89,7 +88,7 @@ describe('arrangeResults', () => {
   it('returns nothing for no products', () => {
     const empty = arrangeResults([], base);
     expect(groupsOf(empty)).toEqual([]);
-    expect(empty.hidden).toEqual({ notMatching: 0, filtered: 0 });
+    expect(empty.hidden).toEqual({ notMatching: 0, unavailable: 0, filtered: 0 });
   });
 });
 
@@ -110,7 +109,7 @@ describe('arrangeResults sorting', () => {
     const r = arrangeResults(items, { ...base, sort: 'price-desc' });
     expect(groupsOf(r)[0]?.rows.map((x) => x.title.slice(-1))).toEqual(['B', 'A', 'C']);
     const r2 = arrangeResults(items, { ...loose, sort: 'price-desc' });
-    expect(groupsOf(r2)[0]?.rows.map((x) => x.displayAmount)).toEqual([129, 121.95, 100, 10]);
+    expect(groupsOf(r2)[0]?.rows.map((x) => x.displayAmount)).toEqual([129, 121.95, 10, 100]);
   });
   it('sorts by store name, then by price ascending', () => {
     const r = arrangeResults(
@@ -259,5 +258,50 @@ describe('arrangeResults quality sections', () => {
       { ...loose, filters: withFilters({ colors: ['czarny'] }) },
     );
     expect(sec(r, 'oryginal')?.count).toBe(2);
+  });
+});
+
+describe('arrangeResults: only available', () => {
+  const list = [
+    p('LCD iPhone 13 jest', 100, 'PLN', 'netto', true),
+    p('LCD iPhone 13 brak', 90, 'PLN', 'netto', false),
+    p('LCD iPhone 13 brak wg opisu', 80, 'PLN', 'netto', null, { availabilityText: 'Niedostępny' }),
+    p('LCD iPhone 13 nie wiadomo', 70, 'PLN', 'netto', null),
+    p('LCD iPhone 13 za kilka dni', 60, 'PLN', 'netto', null, { availabilityText: 'Dostępność: 2-3 dni' }),
+  ];
+  it('leaves out only what the store says it does not have, and counts it', () => {
+    const r = arrangeResults(list, { ...base, onlyAvailable: true });
+    expect(groupsOf(r).flatMap((g) => g.rows.map((x) => x.title))).toEqual([
+      'LCD iPhone 13 za kilka dni', 'LCD iPhone 13 nie wiadomo', 'LCD iPhone 13 jest',
+    ]);
+    expect(r.hidden).toEqual({ notMatching: 0, unavailable: 2, filtered: 0 });
+  });
+  it('does not count an offer twice when it does not match either', () => {
+    const r = arrangeResults([p('Bateria', 1, 'PLN', 'netto', false)], { ...base, onlyAvailable: true });
+    expect(r.hidden).toEqual({ notMatching: 1, unavailable: 0, filtered: 0 });
+  });
+  it('without the filter keeps everything, what can be bought first', () => {
+    const r = arrangeResults(list, base);
+    expect(r.hidden.unavailable).toBe(0);
+    expect(groupsOf(r).flatMap((g) => g.rows.map((x) => x.title))).toEqual([
+      'LCD iPhone 13 jest', 'LCD iPhone 13 nie wiadomo', 'LCD iPhone 13 za kilka dni', 'LCD iPhone 13 brak wg opisu', 'LCD iPhone 13 brak',
+    ]);
+  });
+});
+
+describe('arrangeResults: synonyms and variants switched off', () => {
+  const list = [
+    p('LCD iPhone 13', 1, 'PLN', 'netto', true),
+    p('Wyświetlacz iPhone 13', 2, 'PLN', 'netto', true),
+    p('LCD iPhone 13 Pro Max', 3, 'PLN', 'netto', true),
+    p('LCD iPhone 12', 4, 'PLN', 'netto', true),
+  ];
+  const titles = (o: Partial<ArrangeOptions>) => groupsOf(arrangeResults(list, { ...base, ...o })).flatMap((g) => g.rows.map((r) => r.title));
+  it('without synonyms only the typed word counts, the built-in dictionary included', () => {
+    expect(titles({})).toEqual(['LCD iPhone 13', 'Wyświetlacz iPhone 13']);
+    expect(titles({ synonyms: false })).toEqual(['LCD iPhone 13']);
+  });
+  it('without variants every variant of the model matches, another model still does not', () => {
+    expect(titles({ variants: false })).toEqual(['LCD iPhone 13', 'Wyświetlacz iPhone 13', 'LCD iPhone 13 Pro Max']);
   });
 });

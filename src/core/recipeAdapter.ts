@@ -1,12 +1,12 @@
 import { imageFromBackground, imageFromImg } from '../adapters/image';
 import { parsePrice } from '../shared/price';
-import type { FieldRead, StoreRecipe } from '../shared/recipe';
+import type { AvailabilityRead, FieldRead, RecipeFields, StoreRecipe } from '../shared/recipe';
 import { stockFromText } from '../shared/stock';
 import type { Product } from '../shared/types';
 import type { StoreAdapter } from './adapter';
 import { isStoreUrl } from './diagnostics';
 
-export type CardReader = Pick<StoreRecipe, 'id' | 'homeUrl' | 'currency' | 'vatMode' | 'card' | 'fields'>;
+export type CardReader = Pick<StoreRecipe, 'id' | 'homeUrl' | 'currency' | 'vatMode' | 'card' | 'fields' | 'productPage'>;
 /** `matched` counts every element that fits `card`, including those skipped for lacking a title or store address. */
 export interface CardRun { products: Product[]; matched: number }
 
@@ -25,8 +25,18 @@ function read(card: Element, f: FieldRead): string {
 
 /** Reads one card the way a recipe says; null for a card without a title or store URL. */
 export function readCard(card: Element, pageUrl: string, r: CardReader): Product | null {
-  const title = read(card, r.fields.title);
-  const href = read(card, r.fields.url);
+  return readProduct(card, read(card, r.fields.url), r.fields, pageUrl, r);
+}
+
+/** The number of pieces a card holds, in words; '' when it holds none. */
+function piecesText(card: Element, { count }: AvailabilityRead): string {
+  const pieces = count ? read(card, count) : '';
+  if (!/^[1-9]\d*$/.test(pieces)) return '';
+  return Number(pieces) <= (count?.lastUpTo ?? 0) ? `Ostatnie sztuki: ${pieces} szt.` : `${pieces} szt.`;
+}
+
+function readProduct(card: Element, href: string, fields: Omit<RecipeFields, 'url'>, pageUrl: string, r: CardReader): Product | null {
+  const title = read(card, fields.title);
   if (!title || !href) return null;
   let url: string;
   try {
@@ -36,19 +46,19 @@ export function readCard(card: Element, pageUrl: string, r: CardReader): Product
   }
   if (!isStoreUrl(r.homeUrl, url)) return null;
 
-  const availability = r.fields.availability;
-  const availabilityText = availability ? read(card, availability) : '';
+  const availability = fields.availability;
   // A badge only unavailable products carry: a card without the element is in stock.
   const noBadge = availability?.whenAbsent === 'in-stock' && pick(card, availability.selector) === null;
-  const sku = r.fields.sku ? read(card, r.fields.sku) : '';
-  const image = r.fields.image;
+  const availabilityText = !availability ? '' : read(card, availability) || piecesText(card, availability);
+  const sku = fields.sku ? read(card, fields.sku) : '';
+  const image = fields.image;
   const imageEl = image ? pick(card, image.selector) : null;
   const imageUrl = !image ? undefined : image.from === 'img' ? imageFromImg(imageEl, pageUrl) : imageFromBackground(imageEl, pageUrl);
 
   return {
     storeId: r.id,
     title,
-    price: parsePrice(read(card, r.fields.price), { currency: r.currency, vatMode: r.vatMode }),
+    price: parsePrice(read(card, fields.price), { currency: r.currency, vatMode: r.vatMode }),
     availabilityText,
     inStock: !availability ? null : noBadge ? true : stockFromText(availabilityText),
     url,
@@ -59,6 +69,12 @@ export function readCard(card: Element, pageUrl: string, r: CardReader): Product
 
 /** Reads products out of a results page the way a recipe says. Pure; skips cards without a title and store URL. */
 export function readCards(doc: Document, pageUrl: string, r: CardReader): CardRun {
+  // The search led straight to a product: that product is the one result, whatever else its page recommends.
+  const own = r.productPage ? doc.querySelector(r.productPage.card) : null;
+  if (own && r.productPage) {
+    const product = readProduct(own, pageUrl, r.productPage.fields, pageUrl, r);
+    return { products: product ? [product] : [], matched: 1 };
+  }
   const cards = [...doc.querySelectorAll(r.card)];
   const products: Product[] = [];
   for (const card of cards) {
@@ -81,7 +97,7 @@ export function adapterFromRecipe(r: StoreRecipe, o: { userAdded?: boolean } = {
     defaultVatMode: r.vatMode,
     requiresLogin: login.mode === 'detected' ? login.requiresLogin : false,
     selectors: {
-      results: r.card,
+      results: r.productPage ? `${r.card}, ${r.productPage.card}` : r.card,
       ...('selector' in r.empty ? { empty: r.empty.selector } : {}),
       loggedIn: login.mode === 'detected' ? login.selector : ':not(*)',
     },

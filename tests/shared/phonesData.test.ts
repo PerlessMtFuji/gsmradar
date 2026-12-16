@@ -26,7 +26,6 @@ const opts: ArrangeOptions = {
   compareVat: 'netto',
   onlyMatching: true,
   sort: 'price-asc',
-  availableFirst: true,
   storeNames: new Map(),
   filters: NO_FILTERS,
 };

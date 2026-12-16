@@ -32,18 +32,24 @@ function sanitizeOverrides(raw: unknown): Record<string, ShippingOverride> {
   return out;
 }
 
+type Flag = 'onlyAvailable' | 'rawResults' | 'useSynonyms' | 'useVariants' | 'openOffersInBrowser';
+
 /** Turns whatever was stored on disk into valid settings; anything malformed falls back to its default. */
 export function sanitizeSettings(raw: unknown): Settings {
   const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const timeout = typeof r['timeoutMs'] === 'number' && Number.isFinite(r['timeoutMs']) ? r['timeoutMs'] : DEFAULT_SETTINGS.timeoutMs;
+  const flag = (key: Flag): boolean => (typeof r[key] === 'boolean' ? r[key] : DEFAULT_SETTINGS[key]);
   return {
     enabledStores: isStringArray(r['enabledStores']) ? [...new Set(r['enabledStores'])] : DEFAULT_SETTINGS.enabledStores,
     timeoutMs: Math.min(MAX_TIMEOUT_MS, Math.max(MIN_TIMEOUT_MS, timeout)),
     compareVat: r['compareVat'] === 'netto' || r['compareVat'] === 'brutto' ? r['compareVat'] : DEFAULT_SETTINGS.compareVat,
     sort: SORT_KEYS.includes(r['sort'] as SortKey) ? (r['sort'] as SortKey) : DEFAULT_SETTINGS.sort,
-    availableFirst: typeof r['availableFirst'] === 'boolean' ? r['availableFirst'] : DEFAULT_SETTINGS.availableFirst,
+    onlyAvailable: flag('onlyAvailable'),
+    rawResults: flag('rawResults'),
+    useSynonyms: flag('useSynonyms'),
+    useVariants: flag('useVariants'),
     shippingOverrides: sanitizeOverrides(r['shippingOverrides']),
-    openOffersInBrowser: typeof r['openOffersInBrowser'] === 'boolean' ? r['openOffersInBrowser'] : DEFAULT_SETTINGS.openOffersInBrowser,
+    openOffersInBrowser: flag('openOffersInBrowser'),
     resultScale: clampScale(r['resultScale']),
     resultView: r['resultView'] === 'grid' || r['resultView'] === 'list' ? r['resultView'] : DEFAULT_SETTINGS.resultView,
   };

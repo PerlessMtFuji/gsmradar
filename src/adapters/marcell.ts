@@ -33,7 +33,7 @@ export const marcell: StoreAdapter = {
     // The no-results page renders inside #js-product-list too, so the container alone is not enough.
     results: '#js-product-list article.product-miniature',
     empty: '#js-product-list .page-not-found',
-    // Classic-theme logout link; unverified without an account.
+    // Classic-theme logout link; checked on a logged-in page saved 2026-12-16.
     loggedIn: '.user-info a.logout, a[href*="mylogout"]',
   },
   startSearch: (query) => ({

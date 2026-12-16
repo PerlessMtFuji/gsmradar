@@ -47,7 +47,7 @@ export const gsmok: StoreAdapter = {
     // inside .ais-Hits--empty; we wait for the box itself (it quotes the query, so results have arrived).
     empty:
       'section.category-right > div.bg-light.p-5.text-center, #products-list > .ais-Hits--empty > div.bg-light.p-5.text-center',
-    // Logged in: `<a href="logout">Wyloguj się</a>` (checked on a page saved 2026-12-07); guests have none.
+    // Logged in: `<a href="logout">Wyloguj się</a>` (checked on pages saved 2026-12-07 and 2026-12-16); guests have none.
     loggedIn: 'a[href*="logout"], a[href*="wyloguj"]',
   },
   startSearch: (query) => ({

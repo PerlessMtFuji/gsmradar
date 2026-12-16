@@ -53,11 +53,13 @@ function queryTerms(query: string[], groups: Phrase[][]): Term[] {
  * count as the models they name, 5G/4G/LTE are no variant where the base knows no
  * separate phone with them, and a title naming a more specific phone the base knows next to
  * the one asked for ("Edge 50 Neo" for "edge 50") is another phone.
+ * With `variants: false` the words alone decide: any variant of the model will do.
  */
 export function createMatcher(
   query: string,
   lexicon: Lexicon,
   phones: PhoneIndex = NO_PHONES,
+  o: { variants?: boolean } = {},
 ): (title: string) => boolean {
   const q = phones.splitGlued(tokenize(query));
   if (q.length === 0) return () => true;
@@ -99,7 +101,7 @@ export function createMatcher(
     if (!required.every(said)) return false;
 
     // Without a model in the query ("bateria") there is nothing for a variant to belong to.
-    if (modelTokens.length === 0) return true;
+    if (modelTokens.length === 0 || o.variants === false) return true;
 
     const segments: string[][] = [];
     for (const segment of title.split(/[/,|;]/).map((s) => phones.splitGlued(tokenize(s)))) {

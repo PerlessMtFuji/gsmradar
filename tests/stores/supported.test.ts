@@ -2,8 +2,9 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
-import { readCards } from '../../src/core/recipeAdapter';
+import { adapterFromRecipe, readCards } from '../../src/core/recipeAdapter';
 import { sanitizeSupported } from '../../src/core/recipeStore';
+import { stockLevel } from '../../src/shared/stock';
 import { supportedRaw } from '../../src/stores/supported';
 
 const recipeDir = join(__dirname, '../../src/stores/supported');
@@ -66,4 +67,40 @@ describe('supported stores', () => {
       });
     });
   }
+});
+
+describe('serwistelefonow.com.pl, search with a single hit', () => {
+  // The shop opens the product's own page instead of a list of one; the page also recommends other products.
+  const recipe = recipes.find((r) => r.name === 'serwistelefonow.com.pl')!;
+  const url = 'https://serwistelefonow.com.pl/produkt/wyswietlacz-realme-c75-5g-rmx3943/';
+  it('reads that one product, and none of the recommended ones', () => {
+    const doc = page('serwistelefonow.com.pl', 'product-page.html');
+    expect(doc.querySelectorAll(recipe.card).length).toBeGreaterThan(0);
+    expect(readCards(doc, url, recipe).products).toMatchObject([
+      { title: 'Wyświetlacz Realme C75 5G – RMX3943', url, inStock: true, price: { amount: 150, vatMode: 'netto' } },
+    ]);
+  });
+  it('waits for either kind of page', () => {
+    const { results } = adapterFromRecipe(recipe, { userAdded: false }).selectors;
+    for (const name of ['results.html', 'product-page.html']) expect(page('serwistelefonow.com.pl', name).querySelector(results)).not.toBeNull();
+    expect(page('serwistelefonow.com.pl', 'empty.html').querySelector(results)).toBeNull();
+  });
+});
+
+describe('levels of availability', () => {
+  const levels = (host: string) => {
+    const recipe = recipes.find((r) => r.name === host)!;
+    return readCards(page(host, 'results.html'), recipe.homeUrl, recipe).products.map((p) => {
+      const { level, count } = stockLevel(p.inStock, p.availabilityText);
+      return [level, count];
+    });
+  };
+  it('telesalon.pl: the number of pieces, 1–2 of which the shop calls a very small quantity, or the badge', () => {
+    expect(levels('telesalon.pl')).toEqual([
+      ['available', 20], ['last', 2], ['last', 1], ['available', 4], ['out', null], ['out', null],
+    ]);
+  });
+  it('gsm-club.pl: waiting for a delivery is out of stock, no badge is in stock', () => {
+    expect(levels('gsm-club.pl')).toEqual([['available', null], ['available', null], ['out', null]]);
+  });
 });

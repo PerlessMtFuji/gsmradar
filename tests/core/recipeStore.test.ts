@@ -62,6 +62,19 @@ describe('sanitizeRecipes', () => {
     const odd = { ...badge, fields: { ...fields, availability: { selector: '.off', whenAbsent: 'gone' } } };
     expect(sanitizeRecipes([odd], usable)).toEqual([]);
   });
+  it('keeps where the number of pieces is, and skips a recipe with a senseless "small quantity"', () => {
+    const fields = recipe().fields;
+    const counted = (lastUpTo?: unknown) =>
+      recipe({ fields: { ...fields, availability: { selector: '.off', whenAbsent: 'in-stock', count: { selector: 'input', attr: 'data-amount', ...(lastUpTo === undefined ? {} : { lastUpTo }) } } } } as never);
+    for (const good of [counted(), counted(2)]) expect(sanitizeRecipes([good], usable)).toEqual([good]);
+    for (const bad of [0, 1.5, '2']) expect(sanitizeRecipes([counted(bad)], usable)).toEqual([]);
+  });
+  it("keeps how to read a product's own page, and skips a recipe with a broken one", () => {
+    const fields = recipe().fields;
+    const good = recipe({ productPage: { card: 'main', fields: { title: fields.title, price: fields.price } } });
+    expect(sanitizeRecipes([good], usable)).toEqual([good]);
+    expect(sanitizeRecipes([{ ...good, productPage: { card: 'main' } }], usable)).toEqual([]);
+  });
   describe('shipping and query language', () => {
     const shipping = {
       currency: 'PLN',

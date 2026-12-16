@@ -96,24 +96,44 @@ function sanitizeRecipe(raw: unknown, isSelector: (s: string) => boolean): Store
 
   const card = sel(r.card);
 
-  need(isObj(r.fields));
-  const f = r.fields as Obj;
-  const fields: RecipeFields = { title: field(f.title), url: field(f.url), price: field(f.price) };
-  if (f.availability !== undefined) {
-    fields.availability = field(f.availability);
-    const whenAbsent = (f.availability as Obj).whenAbsent;
-    if (whenAbsent !== undefined) {
-      need(whenAbsent === 'in-stock');
-      fields.availability.whenAbsent = 'in-stock';
+  const readFields = (raw: unknown): Omit<RecipeFields, 'url'> => {
+    need(isObj(raw));
+    const f = raw as Obj;
+    const out: Omit<RecipeFields, 'url'> = { title: field(f.title), price: field(f.price) };
+    if (f.availability !== undefined) {
+      out.availability = field(f.availability);
+      const whenAbsent = (f.availability as Obj).whenAbsent;
+      if (whenAbsent !== undefined) {
+        need(whenAbsent === 'in-stock');
+        out.availability.whenAbsent = 'in-stock';
+      }
+      const count = (f.availability as Obj).count;
+      if (count !== undefined) {
+        out.availability.count = field(count);
+        const lastUpTo = (count as Obj).lastUpTo;
+        if (lastUpTo !== undefined) {
+          need(Number.isInteger(lastUpTo) && (lastUpTo as number) > 0);
+          out.availability.count.lastUpTo = lastUpTo as number;
+        }
+      }
     }
-  }
-  if (f.sku !== undefined) fields.sku = field(f.sku);
-  if (f.image !== undefined) {
-    need(isObj(f.image));
-    const i = f.image as Obj;
-    need(i.from === 'img' || i.from === 'background');
-    const image: ImageRead = { selector: fieldSel(i.selector), from: i.from as 'img' | 'background' };
-    fields.image = image;
+    if (f.sku !== undefined) out.sku = field(f.sku);
+    if (f.image !== undefined) {
+      need(isObj(f.image));
+      const i = f.image as Obj;
+      need(i.from === 'img' || i.from === 'background');
+      const image: ImageRead = { selector: fieldSel(i.selector), from: i.from as 'img' | 'background' };
+      out.image = image;
+    }
+    return out;
+  };
+  const fields: RecipeFields = { ...readFields(r.fields), url: field((r.fields as Obj).url) };
+
+  let productPage: StoreRecipe['productPage'];
+  if (r.productPage !== undefined) {
+    need(isObj(r.productPage));
+    const p = r.productPage as Obj;
+    productPage = { card: sel(p.card), fields: readFields(p.fields) };
   }
 
   need(isObj(r.empty));
@@ -148,6 +168,7 @@ function sanitizeRecipe(raw: unknown, isSelector: (s: string) => boolean): Store
     fields,
     empty,
     login,
+    ...(productPage ? { productPage } : {}),
     priceRate: r.priceRate as number,
     ...(shipping ? { shipping } : {}),
     ...(queryLang ? { queryLang } : {}),

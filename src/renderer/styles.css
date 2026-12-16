@@ -392,7 +392,7 @@ header {
   visibility: hidden;
 }
 
-/* "tylko pasujące", "dostępne najpierw": real checkboxes, shown as the same toggles. */
+/* "tylko pasujące", "tylko dostępne": real checkboxes, shown as the same toggles. */
 #toolbar .options input[type='checkbox'] {
   appearance: none;
   width: 0;
@@ -660,7 +660,7 @@ td.availability {
   white-space: nowrap;
 }
 
-/* Availability: one of four levels, told apart by ink and weight (green and red keep their single meanings). */
+/* Availability: one of five levels, told apart by ink and weight (green and red keep their single meanings). */
 .stock {
   color: var(--text);
 }
@@ -669,6 +669,14 @@ td.availability {
 .stock-last {
   font-weight: 800;
   border-bottom: 1.5px dashed var(--text);
+}
+
+/* To wait for ("Za 2–3 dni"): a framed tag, so it is never read as plain "in stock". */
+.stock-delayed {
+  padding: 1px 6px;
+  border: 1px solid var(--text);
+  border-radius: var(--r-sm);
+  font-weight: 700;
 }
 
 /* Out of stock and "the shop does not say" step back to the secondary text. */
@@ -835,6 +843,7 @@ td.thumb.thumb-missing img {
 /* Notes above and under the list: plain text on the ground. */
 .store-filter-note,
 .hidden-note,
+.unavailable-note,
 .filtered-note,
 .empty-note {
   margin: 10px 2px;
@@ -849,6 +858,7 @@ td.thumb.thumb-missing img {
 }
 
 button.show-hidden,
+button.show-unavailable,
 button.show-all-stores,
 #results button.clear-filters,
 .notices .notice button.store {
@@ -1172,6 +1182,30 @@ button.store[data-state='action'] .store-status {
   clear: both;
   display: block;
   margin: 10px 14px;
+}
+
+/* The rest of a long list: one quiet row, as wide as the list it unfolds. */
+#settings fieldset > button.list-more {
+  width: 100%;
+  margin: 0;
+  padding: 9px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  text-align: left;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+#settings fieldset > button.list-more:last-child {
+  border-bottom: 0;
+  border-radius: 0 0 3.5px 3.5px;
+}
+
+#settings fieldset > button.list-more:focus-visible {
+  outline-offset: -4px;
 }
 
 /* The panel's own action: filled with ink. Orange stays with "Szukaj", the cheapest offer and the focus ring. */

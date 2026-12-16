@@ -23,6 +23,15 @@
     "price": {
       "selector": ".price"
     },
+    "availability": {
+      "selector": ".label.--disable",
+      "whenAbsent": "in-stock",
+      "count": {
+        "selector": ".product_buy__number",
+        "attr": "data-amount",
+        "lastUpTo": 2
+      }
+    },
     "image": {
       "selector": "img",
       "from": "img"

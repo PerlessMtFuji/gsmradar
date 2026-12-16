@@ -51,7 +51,14 @@ export interface Settings {
   timeoutMs: number;
   compareVat: 'netto' | 'brutto';
   sort: SortKey;
-  availableFirst: boolean;
+  /** Offers the store says are out of stock are left out of the results. */
+  onlyAvailable: boolean;
+  /** Nothing is left out on our side: the results hold every offer the stores returned. */
+  rawResults: boolean;
+  /** Words of one synonym group count as the same, and a store gets the query in its own language. */
+  useSynonyms: boolean;
+  /** "iphone 13" leaves out "13 Pro Max". */
+  useVariants: boolean;
   /** Shipping typed in by the user, by store id. */
   shippingOverrides: Record<string, ShippingOverride>;
   /** A clicked offer opens in the user's default browser (where they are logged in to buy) instead of the store's window. */
@@ -66,7 +73,10 @@ export const DEFAULT_SETTINGS: Settings = {
   timeoutMs: 15000,
   compareVat: 'brutto',
   sort: 'price-asc',
-  availableFirst: true,
+  onlyAvailable: true,
+  rawResults: false,
+  useSynonyms: true,
+  useVariants: true,
   shippingOverrides: {},
   openOffersInBrowser: true,
   resultScale: 100,
