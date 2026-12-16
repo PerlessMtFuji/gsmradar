@@ -2,14 +2,16 @@
 
 Jedno wyszukanie części w kilku hurtowniach GSM naraz, z cenami takimi, jakie widzisz po zalogowaniu.
 
-Obsługiwane hurtownie: mar-cell.pl, gsmok.pl, magboss.pl, mobilesentrix.eu, mobileparts.shop, ccsonline.biz.pl.
+Wbudowane hurtownie: mar-cell.pl, gsmok.pl, magboss.pl, mobilesentrix.eu, mobileparts.shop, ccsonline.biz.pl. Do tego 17 wspieranych
+(opisane w `docs/stores.md`) i własne, które dodasz sam.
 
 ## Używanie
 
-1. Wpisz frazę (np. `lcd iphone 13`) i naciśnij Enter.
-2. Wyniki ze wszystkich wybranych hurtowni pojawiają się na jednej liście, od najtańszych. Kolumna „Twoje hurtownie” pokazuje stan każdej hurtowni — najpierw te, które coś znalazły.
-3. Kliknięcie wiersza otwiera stronę produktu w Twojej domyślnej przeglądarce — tam, gdzie zwykle jesteś zalogowany i kupujesz. Wyłączysz to w ustawieniach ⚙ („Otwieraj oferty w mojej przeglądarce”); oferta otwiera się wtedy w oknie hurtowni w programie.
-4. Kliknięcie hurtowni w kolumnie „Twoje hurtownie” zostawia na liście tylko jej oferty; ponowne kliknięcie albo „pokaż wszystkie” nad listą przywraca resztę. Przycisk „otwórz” obok nazwy otwiera okno hurtowni w programie.
+1. Przy pierwszym uruchomieniu zaznacz swoje hurtownie na arkuszu „Wybierz swoje hurtownie” i kliknij **Gotowe**. Nic nie jest zaznaczone z góry, a na początek nie musisz się nigdzie logować. Pod nazwą widać wyjątki: „ceny tylko po zalogowaniu” i ceny w obcej walucie. Wybór zmienisz później przyciskiem **Hurtownie i ustawienia**.
+2. Wpisz frazę (np. `lcd iphone 13`) i naciśnij Enter. Przed pierwszym szukaniem możesz też kliknąć jeden z dwóch przykładów pod polem.
+3. Wyniki ze wszystkich wybranych hurtowni pojawiają się na jednej liście, od najtańszych. Kolumna „Twoje hurtownie” pokazuje stan każdej hurtowni — najpierw te, które coś znalazły.
+4. Kliknięcie wiersza otwiera stronę produktu w Twojej domyślnej przeglądarce — tam, gdzie zwykle jesteś zalogowany i kupujesz. Wyłączysz to w ustawieniach ⚙ („Otwieraj oferty w mojej przeglądarce”); oferta otwiera się wtedy w oknie hurtowni w programie.
+5. Kliknięcie hurtowni w kolumnie „Twoje hurtownie” zostawia na liście tylko jej oferty; ponowne kliknięcie albo „pokaż wszystkie” nad listą przywraca resztę. Przycisk „otwórz” obok nazwy otwiera okno hurtowni w programie.
 
 Oferty są podzielone na **Oryginały**, **Zamienniki** i **Używane**. Oryginałem jest oferta, która mówi to w tytule (oryginał, OEM, genuine, service pack, numer części producenta); tytuł bez takiego słowa to zamiennik.
 
@@ -32,7 +34,12 @@ Sklepy zagraniczne (mobilesentrix, mobileparts) szukają po angielsku — dla ni
 
 ## Logowanie do hurtowni
 
-Kliknij „otwórz” przy hurtowni w kolumnie „Twoje hurtownie” (albo „Zaloguj” w komunikacie nad listą hurtowni), a w jej oknie wybierz z menu **Strona logowania** i zaloguj się jak w zwykłej przeglądarce.
+Po pierwszym szukaniu pojawia się karta **Zobacz swoje ceny** z hurtowniami, które pokazały ceny dla gościa albo proszą o zalogowanie. Kliknij przy hurtowni **Zaloguj**: otworzy się jej okno na stronie logowania (Mobileparts otwiera stronę główną, tam kliknij „Zaloguj się” u góry). Zaloguj się jak w zwykłej przeglądarce i wyszukaj jeszcze raz. Hurtownia znika z karty, gdy wyniki potwierdzą zalogowanie.
+
+Karta wraca przy kolejnych szukaniach, także po ponownym uruchomieniu, dopóki nie klikniesz **Nie teraz** (albo **Schowaj**). Wtedy znika na stałe, a o logowaniu przypomina już tylko czerwona ramka nad listą hurtowni.
+
+Gdy karty już nie ma albo program nie umie sprawdzić logowania w danej hurtowni, kliknij „otwórz” przy hurtowni w kolumnie „Twoje hurtownie”, zaloguj się w jej oknie i wyszukaj jeszcze raz. W sześciu wbudowanych hurtowniach do logowania prowadzi też menu okna, **Strona logowania**.
+
 Program nie zna Twoich haseł — pamięta tylko sesję, tak jak przeglądarka. Logowanie w programie jest potrzebne tylko po to, żeby lista pokazywała Twoje ceny; kupować możesz w swojej przeglądarce. **Wyczyść sesję** w menu wylogowuje.
 
 Stany na pasku: `zaloguj` (sesja wygasła), `wymaga weryfikacji` (sklep pokazał captchę — kliknij i rozwiąż ją w oknie),
