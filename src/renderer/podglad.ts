@@ -197,7 +197,8 @@ const loginsOpened = new Set<string>();
 /** ?puste: what every store of the program answers now; one without data here finds nothing. */
 const firstRunAnswers = (): typeof ANSWERS =>
   STORES.map((s, i) => {
-    const answer = ANSWERS.find((a) => a.storeId === s.id);
+    const sample = ANSWERS.find((a) => a.storeId === (s.id === 'u-telesalon-pl' ? 'telesalon' : s.id));
+    const answer = sample && { ...sample, storeId: s.id, products: sample.products.map((p) => ({ ...p, storeId: s.id })) };
     if (!answer) return { storeId: s.id, after: 400 + i * 70, status: { kind: 'empty' }, products: [] };
     if (s.id === 'ccsonline' && !loginsOpened.has(s.id)) return { ...answer, status: { kind: 'login' }, products: [] };
     if (s.id === 'gsmok' && loginsOpened.has(s.id)) return { ...answer, status: { kind: 'ok', count: answer.products.length, guest: false } };

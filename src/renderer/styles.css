@@ -348,7 +348,9 @@ header {
 
 #toolbar button,
 #toolbar .options label:has(input[type='checkbox']),
-#settings button {
+#settings button,
+.start-all,
+.start-example {
   padding: 5px 12px;
   border: 1px solid var(--text);
   border-radius: var(--r-sm);
@@ -361,7 +363,9 @@ header {
 
 #toolbar button:hover,
 #toolbar .options label:has(input[type='checkbox']):hover,
-#settings button:hover {
+#settings button:hover,
+.start-all:hover,
+.start-example:hover {
   background: var(--hover);
 }
 
@@ -978,17 +982,7 @@ button.start-hide,
 .start-all,
 .start-example {
   flex: none;
-  padding: 5px 12px;
-  border: 1px solid var(--text);
-  border-radius: var(--r-sm);
-  background: var(--panel);
   font-size: 14px;
-  transition: background-color 0.12s;
-}
-
-.start-all:hover,
-.start-example:hover {
-  background: var(--hover);
 }
 
 .start-done {
@@ -1890,6 +1884,8 @@ table.sheet.ghost {
   #stores { order: 2; }
   #results { order: 4; }
   #settings { order: 5; }
+  /* Under the sheet while it is shown: the list grows with every store ticked and would push the sheet from under the pointer. */
+  #layout:has(#results:not([hidden]) > .start-picker) #stores { order: 5; }
   /* Under the offers, so it does not push them down, and under the settings that take their place. */
   #start-card {
     order: 6;
