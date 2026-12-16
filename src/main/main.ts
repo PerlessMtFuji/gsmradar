@@ -57,7 +57,7 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: {
   let settings = loadSettings();
   // The smoke check searches every store it runs on, whatever the user selected; the selection on disk stays.
   // Its clicked offer must open in the store's own window, never in the developer's browser.
-  if (opts.smoke) settings = { ...settings, enabledStores: registry.all().map((a) => a.id), openOffersInBrowser: false };
+  if (opts.smoke) settings = { ...settings, enabledStores: registry.all().map((a) => a.id), openOffersInBrowser: false, startDone: true };
   const teachDeps = { registry, getSettings: () => settings };
   const homeUrlOf = (storeId: string): string => registry.find(storeId)?.homeUrl ?? '';
 

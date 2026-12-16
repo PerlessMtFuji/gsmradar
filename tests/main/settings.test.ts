@@ -77,7 +77,16 @@ describe('sanitizeSettings', () => {
       openOffersInBrowser: true,
       resultScale: 100,
       resultView: 'list',
+      startDone: true,
     });
+  });
+  it('starts onboarding only for someone without stores from an earlier version', () => {
+    expect(sanitizeSettings({}).startDone).toBe(false);
+    expect(sanitizeSettings({ enabledStores: [] }).startDone).toBe(false);
+    expect(sanitizeSettings({ enabledStores: ['gsmok'] }).startDone).toBe(true);
+    expect(sanitizeSettings({ enabledStores: ['gsmok'], startDone: false }).startDone).toBe(false);
+    expect(sanitizeSettings({ enabledStores: [], startDone: true }).startDone).toBe(true);
+    expect(sanitizeSettings({ enabledStores: ['gsmok'], startDone: 'x' }).startDone).toBe(true);
   });
   it('keeps the result size within 80–160 % in steps of 10, and the view one of list and grid', () => {
     expect(sanitizeSettings({})).toMatchObject({ resultScale: 100, resultView: 'list' });

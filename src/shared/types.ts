@@ -66,6 +66,8 @@ export interface Settings {
   /** The size of the offers in the results, in percent: text and pictures alike. */
   resultScale: number;
   resultView: ResultView;
+  /** The first-run onboarding is over (or was never needed); a settings file from before it counts as done when it has stores. */
+  startDone: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -81,6 +83,7 @@ export const DEFAULT_SETTINGS: Settings = {
   openOffersInBrowser: true,
   resultScale: 100,
   resultView: 'list',
+  startDone: false,
 };
 
 export interface StoreUpdate {

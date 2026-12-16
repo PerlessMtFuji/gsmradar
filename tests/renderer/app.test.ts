@@ -21,7 +21,7 @@ let push: (u: StoreUpdate) => void;
 let changeStores: (stores: StoreInfo[]) => void;
 let api: { [K in keyof Api]: ReturnType<typeof vi.fn> };
 let initialStores: StoreInfo[] = [{ id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN', supported: false, overridesSupported: false }];
-let settings: Settings = { ...DEFAULT_SETTINGS, enabledStores: ['gsmok', 'u-nowa-pl'], sort: 'title' };
+let settings: Settings = { ...DEFAULT_SETTINGS, enabledStores: ['gsmok', 'u-nowa-pl'], sort: 'title', startDone: true };
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
