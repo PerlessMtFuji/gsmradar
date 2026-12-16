@@ -25,11 +25,12 @@ export function storeState(status: StoreStatus | undefined): StoreState {
 }
 
 /** What the user should do about the store, or null. The first notice that applies wins. */
-export function storeNotice(status: StoreStatus | undefined): string | null {
+export function storeNotice(status: StoreStatus | undefined, inCard = false): string | null {
   if (!status) return null;
-  if (status.kind === 'login') return 'zaloguj';
+  // A store with a row on the login card leaves the login (and guest prices) to the card.
+  if (status.kind === 'login') return inCard ? null : 'zaloguj';
   if (status.kind === 'challenge') return 'wymaga weryfikacji';
-  if (status.kind === 'ok' && status.guest) return 'ceny bez logowania';
+  if (status.kind === 'ok' && status.guest && !inCard) return 'ceny bez logowania';
   if (status.kind === 'ok' && status.priceDoubt) return 'odczyt cen niepewny';
   return null;
 }
@@ -68,6 +69,8 @@ export function renderStores(
   statuses: Map<string, StoreStatus>,
   /** The store the results are narrowed to, or null. */
   activeFilter: string | null = null,
+  /** Stores that have a row on the login card; the slip leaves their login to it. */
+  inCard: ReadonlySet<string> = new Set(),
 ): void {
   const title = el('h2', 'stores-title', 'Twoje hurtownie');
 
@@ -75,7 +78,7 @@ export function renderStores(
   const rows: HTMLElement[] = [];
   for (const store of stores) {
     const status = statuses.get(store.id);
-    const notice = storeNotice(status);
+    const notice = storeNotice(status, inCard.has(store.id));
     if (notice === null) continue;
     const box = el('div', 'notice');
     const open = el('button', 'store store-open', notice === 'zaloguj' ? 'Zaloguj' : 'Otwórz');

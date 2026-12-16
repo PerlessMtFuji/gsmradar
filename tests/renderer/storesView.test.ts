@@ -215,3 +215,23 @@ describe('renderStores: narrowing the results to one store', () => {
     expect(el.querySelector('.notices button.store-open')?.getAttribute('aria-label')).toBe('Zaloguj: CCS');
   });
 });
+
+describe('storeNotice on the card', () => {
+  it('leaves the login to the card, but not the other notices', () => {
+    expect(storeNotice({ kind: 'login' }, true)).toBeNull();
+    expect(storeNotice({ kind: 'ok', count: 1, guest: true }, true)).toBeNull();
+    expect(storeNotice({ kind: 'ok', count: 1, guest: true, priceDoubt: true }, true)).toBe('odczyt cen niepewny');
+    expect(storeNotice({ kind: 'challenge' }, true)).toBe('wymaga weryfikacji');
+  });
+  it('keeps the notices of a store off the red slip when the card has it, and no empty slip', () => {
+    const el = document.createElement('div');
+    const stores = [{ id: 'a', name: 'Alfa' }, { id: 'b', name: 'Beta' }];
+    renderStores(el, stores, new Map<string, StoreStatus>([['a', { kind: 'login' }]]), null, new Set(['a']));
+    expect(el.querySelector('.notices')).toBeNull();
+    renderStores(el, stores, new Map<string, StoreStatus>([['a', { kind: 'login' }], ['b', { kind: 'challenge' }]]), null, new Set(['a']));
+    const rows = [...el.querySelectorAll('.notice')].map((n) => n.textContent);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toContain('Beta: wymaga weryfikacji');
+    expect(rows[0]).not.toContain('Alfa');
+  });
+});
