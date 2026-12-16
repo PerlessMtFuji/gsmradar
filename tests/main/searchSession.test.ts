@@ -196,6 +196,28 @@ describe('createSearchSession', () => {
     expect(updates.filter((u) => u.status.kind === 'ok').map((u) => u.searchId)).toEqual([first, first]);
   });
 
+  it('searches again for real, once, after it is told to forget the repeat', async () => {
+    const { session, updates, made } = setup(ON, () => 8);
+    const first = session.search('lcd');
+    await vi.advanceTimersByTimeAsync(300);
+    session.forgetRepeat();
+    const second = session.search('lcd');
+    expect(second).toBeGreaterThan(first);
+    expect(session.search('lcd')).toBe(second);
+    expect(made).toEqual(['a', 'b', 'a', 'b']);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(updates.filter((u) => u.status.kind === 'ok').map((u) => u.searchId)).toEqual([second, second]);
+  });
+
+  it('searches again for a store stopped and selected anew while another one still works', async () => {
+    const { session, made } = setup(ON, () => 8);
+    const first = session.search('lcd');
+    await vi.advanceTimersByTimeAsync(300);
+    session.cancel('a');
+    expect(session.search('lcd')).toBeGreaterThan(first);
+    expect(made).toEqual(['a', 'b', 'a', 'b']);
+  });
+
   it('runs the same search again once the previous run has finished', async () => {
     const { session, made } = setup();
     const first = session.search('lcd');

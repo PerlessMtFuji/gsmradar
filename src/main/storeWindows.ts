@@ -8,6 +8,23 @@ import { prepareStoreSession, storePartition } from './electronDriver';
 
 const windows = new Map<string, BrowserWindow>();
 
+let storeWindowLeft: () => void = () => undefined;
+
+/** Sets what to do when the user leaves a store's window (it loses focus or closes): they may have logged in there. */
+export function onStoreWindowLeft(handler: () => void): void {
+  storeWindowLeft = handler;
+}
+
+const reporting = new WeakSet<BrowserWindow>();
+
+function reportLeaving(win: BrowserWindow): void {
+  // A search page can be shown to the user more than once.
+  if (reporting.has(win)) return;
+  reporting.add(win);
+  win.on('blur', () => storeWindowLeft());
+  win.on('closed', () => storeWindowLeft());
+}
+
 /** Kept outside AppData on purpose: both the user and the adapter author must find these files. */
 export const diagnosticsDir = (): string => join(app.getPath('documents'), 'WycenaCzesci', 'diagnostyka');
 
@@ -81,6 +98,7 @@ export function openStoreWindow(a: StoreAdapter, url?: string): BrowserWindow {
       return { action: 'deny' };
     });
     created.on('closed', () => windows.delete(a.id));
+    reportLeaving(created);
     windows.set(a.id, created);
     void created.loadURL(url ?? a.homeUrl);
   } else {
@@ -102,6 +120,7 @@ export function closeStoreWindow(storeId: string): void {
 export function revealSearchWindow(a: StoreAdapter, win: BrowserWindow): void {
   win.setTitle(`${a.name} — weryfikacja`);
   win.setMenu(storeMenu(a, win));
+  reportLeaving(win);
   win.show();
   win.focus();
 }

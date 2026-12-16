@@ -53,6 +53,7 @@ let filters: Filters = NO_FILTERS;
 /** The store the results are narrowed to from the stores column, or null. */
 let storeFilter: string | null = null;
 
+/** The id of the search on screen; 0 before the first one. */
 let currentSearchId = 0;
 let currentQuery = '';
 const statuses = new Map<string, StoreStatus>();
@@ -305,9 +306,28 @@ async function search(): Promise<void> {
   const query = queryInput.value.trim();
   if (query === '') return;
   lexicon = await window.api.getLexicon();
+  // Until the id is known this may be a repeat of the running search, which changes nothing: what is on screen stays.
+  const id = await window.api.search(query);
+  // A newer search, submitted right after this one, is already on screen.
+  if (id < currentSearchId) return;
+  if (id > currentSearchId) {
+    currentSearchId = id;
+    resetResults(query);
+  }
+  picking = false;
+  // The results are what a search is for: open settings give way to them. Only now, with the query set,
+  // or the hint for the first search would show for a moment.
+  if (settingsPanel.hidden) render();
+  else closeSettings();
+  // What came for a still newer search goes back to waiting for its id.
+  for (const update of early.splice(0)) apply(update);
+}
+
+/** Empties the window for the results of `query`; nothing chosen for the previous results carries over. */
+function resetResults(query: string): void {
+  currentQuery = query;
   statuses.clear();
   productsByStore.clear();
-  currentQuery = query;
   filters = NO_FILTERS;
   storeFilter = null;
   // "pokaż" under the previous results switched these off for those results only.
@@ -316,27 +336,18 @@ async function search(): Promise<void> {
   toggled.clear();
   filtersBar.reset();
   resetThumbCache();
-  // Updates may arrive before the id resolves; 0 never matches a real search.
-  currentSearchId = 0;
-  const pending = window.api.search(query);
-  picking = false;
-  // The results are what a search is for: open settings give way to them. Only now, with the query set,
-  // or the hint for the first search would show for a moment.
-  if (settingsPanel.hidden) render();
-  else closeSettings();
-  currentSearchId = await pending;
-  for (const update of early.splice(0)) apply(update);
 }
 
-/** Updates that arrived while the search id was still on its way back. */
+/** Updates of a search whose id is still on its way back. */
 const early: Parameters<Parameters<Api['onStoreUpdate']>[0]>[0][] = [];
 
 function apply(update: (typeof early)[number]): void {
-  if (currentSearchId === 0) {
+  // Ids only grow: a higher one belongs to a search just started.
+  if (update.searchId > currentSearchId) {
     early.push(update);
     return;
   }
-  if (update.searchId !== currentSearchId) return;
+  if (update.searchId < currentSearchId) return;
   // A store removed while it was still searching stays gone.
   if (!storeNames.has(update.storeId)) return;
   // So does a store taken out of the selection meanwhile.

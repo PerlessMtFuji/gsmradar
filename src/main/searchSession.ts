@@ -20,6 +20,11 @@ export interface SearchSession {
   search(query: string): number;
   /** Stops the store's part of the running search (a removed store); nothing more is emitted for it. */
   cancel(storeId: string): void;
+  /**
+   * The next search is a real one even when it repeats the running one: the user was in a store's own window
+   * and may have logged in there. One search uses this up.
+   */
+  forgetRepeat(): void;
 }
 
 const DEFAULT_MAX_PARALLEL = 6;
@@ -36,6 +41,7 @@ export function createSearchSession(deps: SearchSessionDeps): SearchSession {
   let current = new Map<string, AbortController>();
   /** The running search's stores still waiting for a free slot. */
   let waiting: StoreAdapter[] = [];
+  /** The phrase whose repeat is not searched again while stores are working; undefined: the next search is a real one. */
   let currentQuery: string | undefined;
   /** The stores the running search was started for and how it words the query; a change makes the same phrase a new search. */
   let currentStores = '';
@@ -54,8 +60,15 @@ export function createSearchSession(deps: SearchSessionDeps): SearchSession {
     }
   };
 
+  const forgetRepeat = (): void => {
+    currentQuery = undefined;
+  };
+
   return {
+    forgetRepeat,
     cancel(storeId) {
+      // Selected again, the store has to be searched again, also while the others are still working.
+      forgetRepeat();
       current.get(storeId)?.abort();
       const at = waiting.findIndex((a) => a.id === storeId);
       if (at >= 0) {

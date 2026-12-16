@@ -20,7 +20,7 @@ import { removeStore } from './removeStore';
 import { createSearchSession } from './searchSession';
 import { isSelector, loadLexicon, loadRecipes, loadSettings, resetLexicon, saveLexicon, saveRecipes, saveSettings } from './settings';
 import { runSmoke } from './smoke';
-import { clearStoreSession, closeStoreWindow, logTimeout, openStoreWindow, revealSearchWindow } from './storeWindows';
+import { clearStoreSession, closeStoreWindow, logTimeout, onStoreWindowLeft, openStoreWindow, revealSearchWindow } from './storeWindows';
 import { closeTeachWindowFor, openTeachWindow } from './teachWindow';
 import { registerThumbScheme, serveThumbnails } from './thumbnails';
 
@@ -98,6 +98,8 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: {
       if (!mainWindow.isDestroyed()) mainWindow.webContents.send(CHANNELS.storeUpdate, outgoing);
     },
   });
+
+  onStoreWindowLeft(() => session.forgetRepeat());
 
   ipcMain.handle(CHANNELS.search, (_e, query: unknown) => {
     const q = typeof query === 'string' ? query.trim() : '';

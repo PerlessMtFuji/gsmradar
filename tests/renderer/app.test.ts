@@ -17,6 +17,8 @@ const product = (over: Partial<Product> = {}): Product => ({
   ...over,
 });
 
+/** The id of the newest search: like the main process, the stub gives every real search a new one. */
+let searchId = 0;
 let push: (u: StoreUpdate) => void;
 let changeStores: (stores: StoreInfo[]) => void;
 let api: { [K in keyof Api]: ReturnType<typeof vi.fn> };
@@ -27,10 +29,11 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
 async function start(delayed: Partial<Api> = {}): Promise<void> {
+  searchId = 0;
   const doc = new DOMParser().parseFromString(html, 'text/html');
   document.body.replaceChildren(...[...doc.body.children].filter((n) => n.tagName !== 'SCRIPT'));
   api = {
-    search: vi.fn(async () => 1),
+    search: vi.fn(async () => ++searchId),
     onStoreUpdate: vi.fn((cb: (u: StoreUpdate) => void) => (push = cb)),
     onStoresChanged: vi.fn((cb: (stores: StoreInfo[]) => void) => (changeStores = cb)),
     getStores: vi.fn(async () => initialStores),
@@ -57,7 +60,7 @@ async function searchFor(query: string, products: Product[]): Promise<void> {
   $<HTMLInputElement>('#query').value = query;
   $<HTMLFormElement>('#search-form').requestSubmit();
   await flush();
-  push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: products.length, guest: false }, products });
+  push({ searchId, storeId: 'gsmok', status: { kind: 'ok', count: products.length, guest: false }, products });
 }
 
 const pressed = () => document.querySelectorAll('#filters [aria-pressed="true"]').length;
@@ -82,9 +85,9 @@ describe('main window', () => {
     $<HTMLInputElement>('#query').value = 'lcd';
     $<HTMLFormElement>('#search-form').requestSubmit();
     await flush();
-    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'searching' }, products: [] });
+    push({ searchId, storeId: 'gsmok', status: { kind: 'searching' }, products: [] });
     expect($('#answered').textContent).toBe('0 z 1');
-    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: false }, products: [product()] });
+    push({ searchId, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: false }, products: [product()] });
     expect($('#answered').textContent).toBe('1 z 1');
     expect(document.querySelector('#stores h2.stores-title')?.textContent).toBe('Twoje hurtownie');
   });
@@ -171,7 +174,7 @@ describe('main window layout', () => {
     expect(api.openStore).toHaveBeenCalledWith('gsmok');
 
     await searchFor('lcd', [product()]);
-    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'login' }, products: [] });
+    push({ searchId, storeId: 'gsmok', status: { kind: 'login' }, products: [] });
     $('#stores .notice button.store').click();
     expect(api.openStore).toHaveBeenCalledTimes(2);
     expect(document.getElementById('status-bar')).toBeNull();
@@ -218,7 +221,7 @@ describe('main window layout', () => {
     expect($('#summary').textContent).toBe('');
     await searchFor('lcd', [product()]);
     expect($('#summary').textContent).toBe('1 oferta · ceny brutto · ≈ przeliczone z netto');
-    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 2, guest: false }, products: twoOffers });
+    push({ searchId, storeId: 'gsmok', status: { kind: 'ok', count: 2, guest: false }, products: twoOffers });
     expect($('#summary').textContent).toBe('2 oferty · ceny brutto · ≈ przeliczone z netto');
   });
 
@@ -254,7 +257,7 @@ describe('main window layout', () => {
     $('#settings-link').click();
     const timeout = $<HTMLInputElement>('#settings input[name=timeout]');
     timeout.value = '33';
-    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 2, guest: false }, products: twoOffers });
+    push({ searchId, storeId: 'gsmok', status: { kind: 'ok', count: 2, guest: false }, products: twoOffers });
     expect($('#settings input[name=timeout]')).toBe(timeout);
     expect(timeout.value).toBe('33');
     expect($('#settings').hidden).toBe(false);
@@ -294,7 +297,7 @@ describe('main window layout', () => {
     await searchFor('lcd', [product()]);
     $('#settings-link').click();
     expect($('#toolbar').hidden).toBe(true);
-    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 2, guest: false }, products: [product(), product({ title: 'LCD iPhone 13 biały' })] });
+    push({ searchId, storeId: 'gsmok', status: { kind: 'ok', count: 2, guest: false }, products: [product(), product({ title: 'LCD iPhone 13 biały' })] });
     expect($('#toolbar').hidden).toBe(true);
     $('#settings .close-settings').click();
     expect($('#toolbar').hidden).toBe(false);
@@ -324,7 +327,7 @@ describe('main window layout', () => {
       [...document.querySelectorAll<HTMLElement>('tr.result')].find((tr) => tr.dataset['url'] === url)!.querySelector<HTMLElement>('button.offer')!;
     const before = offerOf('https://gsmok.pl/p/2');
     before.focus();
-    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 3, guest: false }, products: [product({ title: 'LCD iPhone 13 zielony', url: 'https://gsmok.pl/p/3' }), product(), second] });
+    push({ searchId, storeId: 'gsmok', status: { kind: 'ok', count: 3, guest: false }, products: [product({ title: 'LCD iPhone 13 zielony', url: 'https://gsmok.pl/p/3' }), product(), second] });
     expect(document.activeElement).toBe(offerOf('https://gsmok.pl/p/2'));
     // An offer that did not change keeps its row, so the button is the one that was focused.
     expect(document.activeElement).toBe(before);
@@ -334,37 +337,37 @@ describe('main window layout', () => {
     await searchFor('lcd', [product()]);
     const inList = () => $<HTMLElement>('#stores .store-list button.store[data-store-id="gsmok"]');
     inList().focus();
-    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: true }, products: [product()] });
+    push({ searchId, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: true }, products: [product()] });
     expect(document.activeElement).toBe(inList());
 
     const inSlip = () => $<HTMLElement>('#stores .notices button.store[data-store-id="gsmok"]');
     inSlip().focus();
-    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: true }, products: [product()] });
+    push({ searchId, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: true }, products: [product()] });
     expect(document.activeElement).toBe(inSlip());
   });
 
   it('leaves focus alone when it is not on something redrawn', async () => {
     await searchFor('lcd', [product()]);
     $('#query').focus();
-    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: false }, products: [product()] });
+    push({ searchId, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: false }, products: [product()] });
     expect(document.activeElement).toBe($('#query'));
   });
 
   it('says no store found anything once all answered with nothing', async () => {
     await searchFor('lcd', []);
-    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'empty' }, products: [] });
+    push({ searchId, storeId: 'gsmok', status: { kind: 'empty' }, products: [] });
     expect($('#results .empty-note').textContent).toBe('Żadna hurtownia nie znalazła nic dla „lcd”.');
   });
 
   it('does not say it while a store is still searching', async () => {
     await searchFor('lcd', []);
-    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'searching' }, products: [] });
+    push({ searchId, storeId: 'gsmok', status: { kind: 'searching' }, products: [] });
     expect(document.querySelector('.empty-note')).toBeNull();
   });
 
   it('does not say nothing was found when "tylko pasujące" hides everything', async () => {
     await searchFor('lcd', [product({ title: 'Etui na telefon' })]);
-    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: false }, products: [product({ title: 'Etui na telefon' })] });
+    push({ searchId, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: false }, products: [product({ title: 'Etui na telefon' })] });
     expect(document.querySelector('.hidden-note')).not.toBeNull();
     expect(document.querySelector('.empty-note')).toBeNull();
   });
@@ -375,7 +378,7 @@ describe('the note under an empty result with two stores', () => {
     { id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN', supported: false, overridesSupported: false },
     { id: 'ccs', name: 'CCS', userAdded: false, currency: 'PLN', supported: false, overridesSupported: false },
   ];
-  const answer = (storeId: string, status: StoreUpdate['status']) => push({ searchId: 1, storeId, status, products: [] });
+  const answer = (storeId: string, status: StoreUpdate['status']) => push({ searchId, storeId, status, products: [] });
 
   beforeEach(async () => {
     const before = settings;
@@ -438,7 +441,7 @@ describe('main window with a store added by the user', () => {
   async function searchBoth(): Promise<void> {
     await searchFor('lcd', [product()]);
     push({
-      searchId: 1,
+      searchId,
       storeId: own.id,
       status: { kind: 'ok', count: 1, guest: true },
       products: [product({ storeId: own.id, title: 'LCD iPhone 13 biały', url: 'https://nowa.pl/p/1' })],
@@ -494,7 +497,7 @@ describe('main window with a store added by the user', () => {
   it('drops the filter when its store no longer has results', async () => {
     await searchBoth();
     filterOf('u-nowa-pl').click();
-    push({ searchId: 1, storeId: own.id, status: { kind: 'login' }, products: [] });
+    push({ searchId, storeId: own.id, status: { kind: 'login' }, products: [] });
     expect(rowStores()).toEqual(['gsmok']);
     expect(note()).toBeNull();
   });
@@ -518,7 +521,7 @@ describe('main window with a store added by the user', () => {
     await searchBoth();
     const open = () => $<HTMLElement>('#stores .store-list button.store-open[data-store-id="gsmok"]');
     open().focus();
-    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: false }, products: [product()] });
+    push({ searchId, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: false }, products: [product()] });
     expect(document.activeElement).toBe(open());
   });
 
@@ -532,7 +535,7 @@ describe('main window with a store added by the user', () => {
     expect(rowStores()).toEqual(['gsmok']);
 
     // A late answer from the removed store does not bring it back.
-    push({ searchId: 1, storeId: own.id, status: { kind: 'ok', count: 1, guest: true }, products: [product({ storeId: own.id })] });
+    push({ searchId, storeId: own.id, status: { kind: 'ok', count: 1, guest: true }, products: [product({ storeId: own.id })] });
     expect(chips().map((c) => c.dataset['storeId'])).toEqual(['gsmok']);
     expect(rowStores()).toEqual(['gsmok']);
   });
@@ -667,7 +670,7 @@ describe('main window and the selection of stores', () => {
   it('drops a store unticked in the settings at once: rows, chip, shipping fields, and late answers', async () => {
     await startWith(['gsmok', 'u-nowa-pl']);
     await searchFor('lcd', [product()]);
-    push({ searchId: 1, storeId: own.id, status: { kind: 'searching' }, products: [] });
+    push({ searchId, storeId: own.id, status: { kind: 'searching' }, products: [] });
     $('#settings-link').click();
     expect($('#settings .store-count').textContent).toBe('wybrano 2 z 2');
 
@@ -682,7 +685,7 @@ describe('main window and the selection of stores', () => {
     expect(document.querySelector('#settings input[name=shipCost][data-ship-store="gsmok"]')).toBeNull();
     expect(document.activeElement).toBe($('#settings input[name=store][value="gsmok"]'));
 
-    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: false }, products: [product()] });
+    push({ searchId, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: false }, products: [product()] });
     expect(rowStores()).toEqual([]);
 
     // Ticked again, it waits for the next search without its old status.
@@ -722,7 +725,7 @@ describe('a store without results in the stores column', () => {
 
   it('does not narrow the list when its row is clicked', async () => {
     await searchFor('lcd', [product()]);
-    push({ searchId: 1, storeId: 'gsmok', status: { kind: 'empty' }, products: [] });
+    push({ searchId, storeId: 'gsmok', status: { kind: 'empty' }, products: [] });
     $('#stores .store-list button.store-filter[data-store-id="gsmok"]').click();
     expect(document.querySelector('.store-filter-note')).toBeNull();
     expect(api.openStore).not.toHaveBeenCalled();
@@ -884,7 +887,7 @@ describe('onboarding', () => {
   const box = (id: string) => $<HTMLInputElement>(`#results input[name=start-store][value="${id}"]`);
   const chips = () => [...document.querySelectorAll<HTMLElement>('#stores ul.store-list button.store')].map((c) => c.dataset['storeId']);
   const loginRows = () => [...document.querySelectorAll<HTMLElement>('#start-card .start-login')].map((r) => r.dataset['storeId']);
-  const answer = (storeId: string, status: StoreUpdate['status'], products: Product[] = []) => push({ searchId: 1, storeId, status, products });
+  const answer = (storeId: string, status: StoreUpdate['status'], products: Product[] = []) => push({ searchId, storeId, status, products });
 
   async function tick(id: string): Promise<void> {
     box(id).click();
@@ -1184,5 +1187,101 @@ describe('onboarding', () => {
     await searchFor('lcd', []);
     answer('gsmok', { kind: 'login' });
     expect($('#start-card').hidden).toBe(true);
+  });
+});
+
+describe('a search the main process takes for a repeat of the running one', () => {
+  const ccs: StoreInfo = { id: 'ccs', name: 'CCS', userAdded: false, currency: 'PLN', supported: false, overridesSupported: false };
+  const before = { settings, initialStores };
+  const white = product({ title: 'LCD iPhone 13 biały', url: 'https://gsmok.pl/p/2' });
+  const rows = () => document.querySelectorAll('tr.result').length;
+  const submit = (query = 'lcd') => {
+    $<HTMLInputElement>('#query').value = query;
+    $<HTMLFormElement>('#search-form').requestSubmit();
+  };
+  const repeat = async () => {
+    api.search.mockResolvedValueOnce(searchId);
+    submit();
+    await flush();
+  };
+  const ccsAnswers = () => push({ searchId, storeId: 'ccs', status: { kind: 'ok', count: 1, guest: false }, products: [product({ storeId: 'ccs', url: 'https://ccs.pl/1' })] });
+
+  beforeEach(async () => {
+    initialStores = [...before.initialStores, ccs];
+    settings = { ...before.settings, enabledStores: ['gsmok', 'ccs'], startDone: false };
+    await start();
+  });
+  afterAll(() => ({ settings, initialStores } = before));
+
+  it('keeps the offers, statuses, filters and card, and still takes later updates', async () => {
+    submit();
+    await flush();
+    push({ searchId, storeId: 'gsmok', status: { kind: 'ok', count: 2, guest: true }, products: [product(), white] });
+    $('#filters button[data-color=czarny]').click();
+    expect(rows()).toBe(1);
+    await repeat();
+    expect(rows()).toBe(1);
+    expect(pressed()).toBe(1);
+    expect($('#answered').textContent).toBe('1 z 2');
+    expect($('.start-login').dataset['storeId']).toBe('gsmok');
+    ccsAnswers();
+    expect(rows()).toBe(2);
+    expect($('#answered').textContent).toBe('2 z 2');
+  });
+
+  it('closes open settings and shows the offers it had', async () => {
+    submit();
+    await flush();
+    push({ searchId, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: true }, products: [product()] });
+    $('#settings-link').click();
+    await repeat();
+    expect([$('#settings').hidden, $('#results').hidden, rows()]).toEqual([true, false, 1]);
+  });
+
+  it('takes an update of the running search that arrives while the repeat is being answered', async () => {
+    submit();
+    await flush();
+    let reply = (): void => undefined;
+    api.search.mockImplementationOnce(() => new Promise<number>((done) => (reply = () => done(searchId))));
+    submit();
+    await flush();
+    ccsAnswers();
+    reply();
+    await flush();
+    expect(rows()).toBe(1);
+  });
+
+  it('takes the updates that arrive before the id of a search submitted twice', async () => {
+    const replies: (() => void)[] = [];
+    api.search.mockImplementation(() => new Promise<number>((done) => replies.push(() => done(1))));
+    searchId = 1;
+    submit();
+    submit();
+    await flush();
+    ccsAnswers();
+    replies[0]!();
+    await flush();
+    expect(rows()).toBe(1);
+    replies[1]!();
+    await flush();
+    expect(rows()).toBe(1);
+  });
+
+  it('keeps the updates of the newer of two quick searches until its own id arrives', async () => {
+    const replies: (() => void)[] = [];
+    api.search.mockImplementation(() => {
+      const id = ++searchId;
+      return new Promise<number>((done) => replies.push(() => done(id)));
+    });
+    submit('lcd');
+    submit('lcd iphone');
+    await flush();
+    ccsAnswers();
+    replies[0]!();
+    await flush();
+    expect(rows()).toBe(0);
+    replies[1]!();
+    await flush();
+    expect(rows()).toBe(1);
   });
 });
