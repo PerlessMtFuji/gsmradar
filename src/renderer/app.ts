@@ -69,14 +69,18 @@ let picking = false;
 let asking = false;
 /** The rows of the login card: store id → whether "Zaloguj" was clicked. Outlives the statuses, which every search clears. */
 let loginRows = new Map<string, boolean>();
+/** A search was started since the program started; the hint is only for the time before it. */
+let searchedOnce = false;
 /** A store has finished searching since the program started; the login card waits for it. */
 let answeredOnce = false;
 
 /**
  * Changes the settings in memory at once and saves them. What comes back is taken only while nothing newer
  * stands in memory, so a late answer to an older save never undoes a later change.
+ * Until the saved settings have loaded nothing is changed: the defaults in memory would replace them all.
  */
 function save(next: Settings): void {
+  if (!loaded) return;
   settings = next;
   void window.api.setSettings(next).then((saved) => {
     if (settings === next) settings = saved;
@@ -142,8 +146,11 @@ function render(): void {
   // The results can be narrowed only to a store that has some: one that lost them, was deselected or removed lets go.
   if (storeFilter !== null && (statuses.get(storeFilter)?.kind !== 'ok' || !selected.some((s) => s.id === storeFilter))) storeFilter = null;
   // With nothing selected the sheet opens by itself; it stays until "Gotowe", a search or the closed settings.
-  if (selected.length === 0) picking = true;
-  else asking = false;
+  if (selected.length === 0) {
+    picking = true;
+    // A search of stores no longer selected has nothing left to show.
+    if (currentQuery !== '') resetResults('');
+  } else asking = false;
   const cardStores = renderCard(selected);
   renderStores(storesColumn, selected, statuses, storeFilter, cardStores);
   $('answered').textContent = answeredText(selected, statuses);
@@ -169,7 +176,7 @@ function render(): void {
   // The toolbar narrows and sorts results: without a search or under the sheet it has nothing to act on.
   // The open settings panel keeps it hidden too.
   toolbar.hidden = !settingsPanel.hidden || currentQuery === '' || picking;
-  if (picking || (!settings.startDone && currentQuery === '')) {
+  if (picking || (!settings.startDone && !searchedOnce)) {
     summary.textContent = '';
     applyLook();
     if (picking) renderPicker(results, stores, new Set(settings.enabledStores), asking);
@@ -312,6 +319,7 @@ async function search(): Promise<void> {
   if (id < currentSearchId) return;
   if (id > currentSearchId) {
     currentSearchId = id;
+    searchedOnce = true;
     resetResults(query);
   }
   picking = false;
@@ -323,7 +331,7 @@ async function search(): Promise<void> {
   for (const update of early.splice(0)) apply(update);
 }
 
-/** Empties the window for the results of `query`; nothing chosen for the previous results carries over. */
+/** Empties the window for the results of `query` ('': as before a search); nothing chosen for the previous results carries over. */
 function resetResults(query: string): void {
   currentQuery = query;
   statuses.clear();
@@ -606,6 +614,8 @@ function redrawSettings(): void {
 
 /** Every edit is saved at once and counts from the next search, like the rest of the settings. */
 async function editLexicon(edit: LexiconEdit): Promise<void> {
+  // As in save(): the empty lexicon in memory would replace the saved one.
+  if (!loaded) return;
   if (edit.type === 'reset') {
     if (!window.confirm('Przywrócić synonimy i warianty, z którymi program przychodzi? Twoje zmiany przepadną.')) return;
     lexicon = await window.api.resetLexicon();
@@ -659,7 +669,9 @@ async function init(): Promise<void> {
   window.api.onStoreUpdate(apply);
   window.api.onStoresChanged(storesChanged);
   render();
-  queryInput.focus();
+  // Settings opened that early show the defaults: drawn anew they show what was loaded.
+  if (settingsPanel.hidden) queryInput.focus();
+  else openSettings();
 }
 
 void init();

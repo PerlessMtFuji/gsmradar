@@ -44,14 +44,18 @@ const FOOTER_BUTTONS = ['start-add', 'start-all', 'start-done'];
 
 function buildPicker(stores: StoreInfo[]): HTMLElement {
   const section = el('section', 'start-picker');
+  const heading = el('h2', undefined, 'Wybierz swoje hurtownie');
+  heading.id = 'start-picker-title';
   const list = el('div', 'start-stores');
+  list.setAttribute('role', 'group');
+  list.setAttribute('aria-labelledby', heading.id);
   list.append(...stores.map(storeItem));
   const footer = el('div', 'start-footer');
   const add = button('start-add', 'Nie ma Twojej? Dodaj hurtownię');
   footer.append(el('span', 'store-count'), add, button('start-all', ''), button('start-done', 'Gotowe'));
   const lead = el('p', 'start-lead');
   lead.setAttribute('role', 'status');
-  section.append(el('h2', undefined, 'Wybierz swoje hurtownie'), lead, list, footer);
+  section.append(heading, lead, list, footer);
   return section;
 }
 
@@ -125,21 +129,39 @@ export interface LoginRow {
   opened: boolean;
 }
 
-function loginRow(row: LoginRow): HTMLElement {
+/** `index` is the row's place on the card: it makes the ids of the notes, which a store's id might not be fit for. */
+function loginRow(row: LoginRow, index: number): HTMLElement {
   const item = el('div', 'start-login');
   item.dataset['storeId'] = row.id;
   const open = button('start-login-open', 'Zaloguj');
   open.dataset['storeId'] = row.id;
   open.setAttribute('aria-label', `Zaloguj: ${row.name}`);
   item.append(el('span', 'start-name', row.name));
-  if (row.pricesNeedLogin) item.append(' ', el('small', 'start-note', 'bez konta nie pokazuje cen'));
-  if (row.opened) item.append(' ', el('small', 'start-note', 'zaloguj się w jej oknie, potem wyszukaj jeszcze raz'));
+  const texts = [
+    ...(row.pricesNeedLogin ? ['bez konta nie pokazuje cen'] : []),
+    ...(row.opened ? ['zaloguj się w jej oknie, potem wyszukaj jeszcze raz'] : []),
+  ];
+  const notes = texts.map((text, i) => {
+    const note = el('small', 'start-note', text);
+    note.id = `start-login-note-${index}-${i}`;
+    return note;
+  });
+  for (const note of notes) item.append(' ', note);
+  if (notes.length) open.setAttribute('aria-describedby', notes.map((n) => n.id).join(' '));
   item.append(open);
   return item;
 }
 
-/** The "Zobacz swoje ceny" card; redrawn in full each time. Hidden when it has neither rows nor stores whose login is unknown. */
+const drawnCard = new WeakMap<HTMLElement, string>();
+
+/**
+ * The "Zobacz swoje ceny" card; hidden when it has neither rows nor stores whose login is unknown. Drawn again only
+ * when something on it changes, so a store update does not take a button away from under the mouse.
+ */
 export function renderLoginCard(card: HTMLElement, rows: LoginRow[], anyUnchecked: boolean): void {
+  const key = JSON.stringify([rows.map((r) => [r.id, r.name, r.pricesNeedLogin, r.opened]), anyUnchecked]);
+  if (drawnCard.get(card) === key) return;
+  drawnCard.set(card, key);
   if (!rows.length && !anyUnchecked) {
     card.hidden = true;
     card.replaceChildren();

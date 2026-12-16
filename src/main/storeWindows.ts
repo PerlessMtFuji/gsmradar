@@ -8,6 +8,9 @@ import { prepareStoreSession, storePartition } from './electronDriver';
 
 const windows = new Map<string, BrowserWindow>();
 
+/** Windows that openLoginPage took to the login page and the program has not taken elsewhere since. */
+const atLogin = new WeakSet<BrowserWindow>();
+
 let storeWindowLeft: () => void = () => undefined;
 
 /** Sets what to do when the user leaves a store's window (it loses focus or closes): they may have logged in there. */
@@ -62,7 +65,9 @@ async function confirmAndClear(a: StoreAdapter, win: BrowserWindow): Promise<voi
   });
   if (response !== 0) return;
   await clearStoreSession(a.id);
-  if (!win.isDestroyed()) void win.loadURL(a.homeUrl);
+  if (win.isDestroyed()) return;
+  atLogin.delete(win);
+  void win.loadURL(a.homeUrl);
 }
 
 function storeMenu(a: StoreAdapter, win: BrowserWindow): Menu {
@@ -99,14 +104,28 @@ export function openStoreWindow(a: StoreAdapter, url?: string): BrowserWindow {
     });
     created.on('closed', () => windows.delete(a.id));
     reportLeaving(created);
+    // A login page that did not load is worth another try; -3 is only a redirect cancelling the first address.
+    created.webContents.on('did-fail-load', (_e, code, _description, _url, isMainFrame) => {
+      if (isMainFrame && code !== -3) atLogin.delete(created);
+    });
     windows.set(a.id, created);
     void created.loadURL(url ?? a.homeUrl);
   } else {
-    if (url) void win.loadURL(url);
+    if (url) {
+      atLogin.delete(win);
+      void win.loadURL(url);
+    }
     if (win.isMinimized()) win.restore();
     win.focus();
   }
   return win;
+}
+
+/** The store's own window on its login page. Already taken there, it only comes forward: a reload would lose what was typed. */
+export function openLoginPage(a: StoreAdapter): void {
+  const open = windows.get(a.id);
+  if (open && !open.isDestroyed() && atLogin.has(open)) openStoreWindow(a);
+  else atLogin.add(openStoreWindow(a, a.loginUrl));
 }
 
 /** Closes the store's own window, if open (the store is being removed). */

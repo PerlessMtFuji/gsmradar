@@ -20,7 +20,7 @@ import { removeStore } from './removeStore';
 import { createSearchSession } from './searchSession';
 import { isSelector, loadLexicon, loadRecipes, loadSettings, resetLexicon, saveLexicon, saveRecipes, saveSettings } from './settings';
 import { runSmoke } from './smoke';
-import { clearStoreSession, closeStoreWindow, logTimeout, onStoreWindowLeft, openStoreWindow, revealSearchWindow } from './storeWindows';
+import { clearStoreSession, closeStoreWindow, logTimeout, onStoreWindowLeft, openLoginPage, openStoreWindow, revealSearchWindow } from './storeWindows';
 import { closeTeachWindowFor, openTeachWindow } from './teachWindow';
 import { registerThumbScheme, serveThumbnails } from './thumbnails';
 
@@ -147,14 +147,16 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: {
     const searchWindow = searchWindows.get(adapter.id);
     if (status === 'challenge' && searchWindow && !searchWindow.isDestroyed()) {
       revealSearchWindow(adapter, searchWindow);
+    } else if (status === 'login') {
+      openLoginPage(adapter);
     } else {
-      openStoreWindow(adapter, status === 'login' ? adapter.loginUrl : undefined);
+      openStoreWindow(adapter);
     }
   });
 
   ipcMain.handle(CHANNELS.loginStore, (_e, storeId: unknown) => {
     const adapter = typeof storeId === 'string' ? registry.find(storeId) : undefined;
-    if (adapter) openStoreWindow(adapter, adapter.loginUrl);
+    if (adapter) openLoginPage(adapter);
   });
 
   // Only stores with a recipe (the user's or a supported one) can be taught again; built-in ones are ignored.

@@ -96,6 +96,12 @@ describe('renderPicker', () => {
     renderPicker(box, two, new Set(), true);
     expect(q('.start-lead').firstChild).not.toBe(sentence);
   });
+  it('names the group of checkboxes by the heading', () => {
+    renderPicker(box, two, new Set(), false);
+    const group = q('.start-stores');
+    expect(group.getAttribute('role')).toBe('group');
+    expect(document.getElementById(group.getAttribute('aria-labelledby')!)).toBe(q('h2'));
+  });
   it('writes names as text and marks own stores', () => {
     renderPicker(box, [store('x', { name: '<b>x</b>', userAdded: true, supported: false })], new Set(), false);
     expect(box.querySelector('b')).toBeNull();
@@ -128,5 +134,29 @@ describe('renderLoginCard', () => {
     expect(text('.start-hide')).toBe('Schowaj');
     renderLoginCard(box, [], false);
     expect(box.hidden).toBe(true);
+  });
+  it('keeps its elements when drawn again with nothing changed, and comes back after it was hidden', () => {
+    renderLoginCard(box, [row('a')], false);
+    const button = q('.start-login-open');
+    renderLoginCard(box, [row('a')], false);
+    expect(q('.start-login-open')).toBe(button);
+    renderLoginCard(box, [row('a', { opened: true })], false);
+    expect(text('.start-login')).toContain('zaloguj się w jej oknie');
+    renderLoginCard(box, [], false);
+    renderLoginCard(box, [row('a', { opened: true })], false);
+    expect([box.hidden, box.querySelectorAll('.start-login').length]).toEqual([false, 1]);
+  });
+  it("describes a row's button by its notes, whatever the store's id", () => {
+    renderLoginCard(box, [row('u a"b', { pricesNeedLogin: true, opened: true }), row('b', { opened: true }), row('c')], false);
+    const described = [...box.querySelectorAll('.start-login-open')].map((b) =>
+      b.getAttribute('aria-describedby')?.split(' ').map((id) => document.getElementById(id)?.textContent),
+    );
+    expect(described).toEqual([
+      ['bez konta nie pokazuje cen', 'zaloguj się w jej oknie, potem wyszukaj jeszcze raz'],
+      ['zaloguj się w jej oknie, potem wyszukaj jeszcze raz'],
+      undefined,
+    ]);
+    const ids = [...box.querySelectorAll('[id]')].map((e) => e.id);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });

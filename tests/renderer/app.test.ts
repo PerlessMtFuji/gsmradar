@@ -1180,6 +1180,35 @@ describe('onboarding', () => {
     expect([$('#toolbar').hidden, $('#summary').textContent]).toEqual([true, '']);
   });
 
+  it('is as before a search, without the hint, when the sheet is done with an empty field after a search', async () => {
+    await tick('gsmok');
+    await submit('lcd');
+    push({ searchId, storeId: 'gsmok', status: { kind: 'ok', count: 1, guest: true }, products: [product()] });
+    $('#filters button[data-color=czarny]').click();
+    $('#settings-link').click();
+    $('#settings .toggle-all-stores').click();
+    $('#settings .toggle-all-stores').click();
+    $('#settings .close-settings').click();
+    $<HTMLInputElement>('#query').value = '';
+    await tick('gsmok');
+    $('.start-done').click();
+    expect([$('#toolbar').hidden, $('#summary').textContent, $('#results').childElementCount]).toEqual([true, '', 0]);
+    expect(pressed()).toBe(0);
+    expect(document.querySelector('.start-hint')).toBeNull();
+  });
+
+  it('keeps "Zaloguj" the same button through an update that changes nothing on the card', async () => {
+    await tick('gsmok');
+    await tick(own.id);
+    await submit('lcd');
+    answer('gsmok', { kind: 'login' });
+    const button = $('.start-login-open');
+    answer(own.id, { kind: 'searching' });
+    expect($('.start-login-open')).toBe(button);
+    answer(own.id, { kind: 'login' });
+    expect(loginRows()).toEqual(['gsmok', own.id]);
+  });
+
   it('someone past onboarding sees neither hint nor card', async () => {
     settings = { ...settings, enabledStores: ['gsmok'], startDone: true };
     await start();
@@ -1283,5 +1312,52 @@ describe('a search the main process takes for a repeat of the running one', () =
     replies[1]!();
     await flush();
     expect(rows()).toBe(1);
+  });
+});
+
+describe('controls touched before the settings have loaded', () => {
+  const saved: Settings = { ...settings, enabledStores: ['gsmok'], sort: 'title', resultScale: 120, onlyAvailable: true, compareVat: 'netto' };
+  let load: () => void;
+
+  beforeEach(async () => {
+    const loading = new Promise<void>((done) => (load = done));
+    await start({ getSettings: () => loading.then(() => saved) });
+  });
+
+  it('save nothing, and show the loaded values afterwards', async () => {
+    const sort = $<HTMLSelectElement>('#sort');
+    sort.value = 'price-desc';
+    sort.dispatchEvent(new Event('change'));
+    const scale = $<HTMLInputElement>('#scale');
+    scale.value = '150';
+    scale.dispatchEvent(new Event('input'));
+    scale.dispatchEvent(new Event('change'));
+    $<HTMLInputElement>('#only-available').click();
+    $('#view-grid').click();
+    load();
+    await flush();
+    expect(api.setSettings).not.toHaveBeenCalled();
+    expect([sort.value, scale.value, $<HTMLInputElement>('#only-available').checked]).toEqual(['title', '120', true]);
+    expect([$('#results').dataset['view'], $('#view-grid').getAttribute('aria-pressed')]).toEqual(['list', 'false']);
+    // The next change keeps the stores the user had selected.
+    sort.value = 'price-asc';
+    sort.dispatchEvent(new Event('change'));
+    expect(api.setSettings).toHaveBeenLastCalledWith({ ...saved, sort: 'price-asc' });
+  });
+
+  it('in the open settings are drawn again with the loaded values, the lexicon left alone', async () => {
+    $('#settings-link').click();
+    $<HTMLInputElement>('#settings input[name=compareVat][value=brutto]').click();
+    $<HTMLInputElement>('#settings input[name=rawResults]').click();
+    const word = $<HTMLInputElement>('#settings .lex-input[data-add="variant"]');
+    word.value = 'pro';
+    word.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    load();
+    await flush();
+    expect([api.setSettings.mock.calls, api.setLexicon.mock.calls]).toEqual([[], []]);
+    expect($('#settings').hidden).toBe(false);
+    expect($<HTMLInputElement>('#settings input[name=compareVat][value=netto]').checked).toBe(true);
+    expect($<HTMLInputElement>('#settings input[name=rawResults]').checked).toBe(false);
+    expect($<HTMLInputElement>('#settings input[name=store][value=gsmok]').checked).toBe(true);
   });
 });
