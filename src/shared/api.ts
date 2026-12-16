@@ -14,6 +14,10 @@ export interface StoreInfo {
   currency: Currency;
   /** What the program knows about the store's shipping, as shipped with it or taught; absent when nothing is known. */
   shipping?: ShippingInfo;
+  /** The program cannot tell whether the user is logged in to this store; absent = it can (or the store has no login). */
+  loginUnchecked?: true;
+  /** Guests get no prices from this store; absent = they do. */
+  pricesNeedLogin?: true;
 }
 
 /** What the main window may ask the main process to do (exposed as `window.api`). */
@@ -29,6 +33,8 @@ export interface Api {
   getLexicon(): Promise<Lexicon>;
   /** Opens the store's own window, on `url` when given (product page) or where it makes sense for its state. */
   openStore(storeId: string, url?: string): Promise<void>;
+  /** Opens the store's own window on its login page. */
+  loginStore(storeId: string): Promise<void>;
   clearSession(storeId: string): Promise<void>;
   /** Saves the user's synonyms and variants; resolves to what was saved (a malformed lexicon leaves the saved one). */
   setLexicon(l: Lexicon): Promise<Lexicon>;
@@ -51,6 +57,7 @@ export const CHANNELS = {
   setSettings: 'set-settings',
   getLexicon: 'get-lexicon',
   openStore: 'open-store',
+  loginStore: 'login-store',
   clearSession: 'clear-session',
   setLexicon: 'set-lexicon',
   resetLexicon: 'reset-lexicon',

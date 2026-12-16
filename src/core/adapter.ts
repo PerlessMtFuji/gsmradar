@@ -17,6 +17,8 @@ export interface StoreAdapter {
   defaultVatMode: VatMode;
   /** True when the store shows nothing useful to guests. */
   requiresLogin: boolean;
+  /** False when guests get results without prices. */
+  guestPrices?: false;
   selectors: {
     /** Present once the product list has rendered. */
     results: string;

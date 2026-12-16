@@ -56,6 +56,7 @@ export const mobileparts: StoreAdapter = {
   defaultCurrency: 'EUR',
   defaultVatMode: 'nieznane',
   requiresLogin: false,
+  guestPrices: false,
   queryLang: 'en',
   selectors: {
     results: CARD,

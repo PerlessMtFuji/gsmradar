@@ -220,6 +220,7 @@ const api: Api = {
     return Promise.resolve(lexicon);
   },
   openStore: done,
+  loginStore: done,
   clearSession: done,
   addStore: done,
   reteachStore: done,

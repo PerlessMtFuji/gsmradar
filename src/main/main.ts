@@ -7,6 +7,7 @@ import { adapters } from '../adapters';
 import { offerDestination } from '../core/diagnostics';
 import { createStoreRegistry, sanitizeSupported, type StoreRegistry } from '../core/recipeStore';
 import { readingInDoubt } from '../core/runner';
+import { storeInfos } from '../core/storeInfo';
 import { createThumbRegistry, withThumbnails } from '../core/thumbnails';
 import { CHANNELS, type StoreInfo } from '../shared/api';
 import { dropStore, enableStore, sanitizeSettings } from '../shared/settings';
@@ -22,17 +23,6 @@ import { runSmoke } from './smoke';
 import { clearStoreSession, closeStoreWindow, logTimeout, openStoreWindow, revealSearchWindow } from './storeWindows';
 import { closeTeachWindowFor, openTeachWindow } from './teachWindow';
 import { registerThumbScheme, serveThumbnails } from './thumbnails';
-
-const storeInfos = (registry: StoreRegistry): StoreInfo[] =>
-  registry.all().map(({ id, name, userAdded, defaultCurrency, shipping }) => ({
-    id,
-    name,
-    userAdded: userAdded === true,
-    supported: registry.source(id) === 'supported',
-    overridesSupported: registry.source(id) === 'user-over-supported',
-    currency: defaultCurrency,
-    ...(shipping ? { shipping } : {}),
-  }));
 
 function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -158,6 +148,11 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: {
     } else {
       openStoreWindow(adapter, status === 'login' ? adapter.loginUrl : undefined);
     }
+  });
+
+  ipcMain.handle(CHANNELS.loginStore, (_e, storeId: unknown) => {
+    const adapter = typeof storeId === 'string' ? registry.find(storeId) : undefined;
+    if (adapter) openStoreWindow(adapter, adapter.loginUrl);
   });
 
   // Only stores with a recipe (the user's or a supported one) can be taught again; built-in ones are ignored.

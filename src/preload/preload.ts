@@ -14,6 +14,7 @@ const api: Api = {
   setSettings: (s) => ipcRenderer.invoke(CHANNELS.setSettings, s),
   getLexicon: () => ipcRenderer.invoke(CHANNELS.getLexicon),
   openStore: (storeId, url) => ipcRenderer.invoke(CHANNELS.openStore, storeId, url),
+  loginStore: (storeId) => ipcRenderer.invoke(CHANNELS.loginStore, storeId),
   clearSession: (storeId) => ipcRenderer.invoke(CHANNELS.clearSession, storeId),
   setLexicon: (l) => ipcRenderer.invoke(CHANNELS.setLexicon, l),
   resetLexicon: () => ipcRenderer.invoke(CHANNELS.resetLexicon),

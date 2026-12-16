@@ -38,6 +38,7 @@ async function start(): Promise<void> {
     setSettings: vi.fn(async (s: Settings) => s),
     getLexicon: vi.fn(async () => ({ synonyms: [], variants: [] })),
     openStore: vi.fn(async () => undefined),
+    loginStore: vi.fn(async () => undefined),
     clearSession: vi.fn(async () => undefined),
     setLexicon: vi.fn(async (l) => l),
     resetLexicon: vi.fn(async () => ({ synonyms: [], variants: [] })),
