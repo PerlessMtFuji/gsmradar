@@ -26,7 +26,7 @@ let settings: Settings = { ...DEFAULT_SETTINGS, enabledStores: ['gsmok', 'u-nowa
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
-async function start(): Promise<void> {
+async function start(delayed: Partial<Api> = {}): Promise<void> {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   document.body.replaceChildren(...[...doc.body.children].filter((n) => n.tagName !== 'SCRIPT'));
   api = {
@@ -46,6 +46,7 @@ async function start(): Promise<void> {
     reteachStore: vi.fn(async () => undefined),
     removeStore: vi.fn(async () => undefined),
   };
+  Object.assign(api, delayed);
   (window as unknown as { api: unknown }).api = api;
   vi.resetModules();
   await import('../../src/renderer/app');
@@ -62,7 +63,7 @@ async function searchFor(query: string, products: Product[]): Promise<void> {
 const pressed = () => document.querySelectorAll('#filters [aria-pressed="true"]').length;
 
 describe('main window', () => {
-  beforeEach(start);
+  beforeEach(() => start());
 
   it('shows the remembered sort order', () => {
     expect($<HTMLSelectElement>('#sort').value).toBe('title');
@@ -162,7 +163,7 @@ describe('main window layout', () => {
   const head = () => document.querySelector<HTMLElement>('.sec-head');
   const heads = () => [...document.querySelectorAll<HTMLElement>('.sec-head')];
 
-  beforeEach(start);
+  beforeEach(() => start());
 
   it("shows the stores in the side column and opens a store's window on click", async () => {
     expect($('#stores').textContent).toContain('GSMOK');
@@ -717,7 +718,7 @@ describe('main window and the selection of stores', () => {
 });
 
 describe('a store without results in the stores column', () => {
-  beforeEach(start);
+  beforeEach(() => start());
 
   it('does not narrow the list when its row is clicked', async () => {
     await searchFor('lcd', [product()]);
@@ -824,7 +825,7 @@ describe('size and view of the results', () => {
 });
 
 describe('filtering on our side', () => {
-  beforeEach(start);
+  beforeEach(() => start());
   const gone = product({ title: 'LCD iPhone 13 biały', url: 'https://gsmok.pl/p/2', inStock: false, availabilityText: 'Brak' });
   const other = product({ title: 'Bateria iPhone 13', url: 'https://gsmok.pl/p/3' });
   const rows = () => document.querySelectorAll('tr.result').length;
@@ -1070,6 +1071,82 @@ describe('onboarding', () => {
     login().focus();
     answer('gsmok', { kind: 'ok', count: 1, guest: false }, [product()]);
     expect(loginRows()).toEqual([own.id]);
+    expect(document.activeElement).toBe($(`.start-login-open[data-store-id="${own.id}"]`));
+  });
+
+  it('moves the focus to the row in the place of the one that left, else to the last one', async () => {
+    const third: StoreInfo = { ...own, id: 'u-inna-pl', name: 'inna.pl' };
+    changeStores([gsmok, own, third]);
+    await tick('gsmok');
+    await tick(own.id);
+    await submit('lcd');
+    const login = (id: string) => $<HTMLElement>(`.start-login-open[data-store-id="${id}"]`);
+    for (const id of ['gsmok', own.id, third.id]) answer(id, { kind: 'login' });
+    login(own.id).focus();
+    answer(own.id, { kind: 'ok', count: 1, guest: false });
+    expect(document.activeElement).toBe(login(third.id));
+    answer(third.id, { kind: 'ok', count: 1, guest: false });
+    expect(document.activeElement).toBe(login('gsmok'));
+  });
+
+  it('moves the focus to the button that hides the card when no row is left, and to the query when the card goes', async () => {
+    const unchecked: StoreInfo = { ...own, loginUnchecked: true };
+    changeStores([gsmok, unchecked]);
+    await tick('gsmok');
+    await tick(own.id);
+    await submit('lcd');
+    answer('gsmok', { kind: 'login' });
+    $('.start-login-open').focus();
+    answer('gsmok', { kind: 'ok', count: 1, guest: false }, [product()]);
+    expect($('#start-card').hidden).toBe(false);
+    expect(document.activeElement).toBe($('.start-hide'));
+    changeStores([gsmok]);
+    expect($('#start-card').hidden).toBe(true);
+    expect(document.activeElement).toBe($('#query'));
+  });
+
+  it('does not take the focus when a row leaves while the keyboard is elsewhere', async () => {
+    await tick('gsmok');
+    await submit('lcd');
+    answer('gsmok', { kind: 'login' });
+    $('#settings-link').focus();
+    answer('gsmok', { kind: 'ok', count: 1, guest: false }, [product()]);
+    expect($('#start-card').hidden).toBe(true);
+    expect(document.activeElement).toBe($('#settings-link'));
+  });
+
+  it('a search submitted before the stores are loaded does not leave the sheet open', async () => {
+    let load = (): void => undefined;
+    const loading = new Promise<void>((done) => (load = done));
+    const saved: Settings = { ...settings, enabledStores: ['gsmok'], startDone: true };
+    await start({ getStores: () => loading.then(() => [gsmok, own]), getSettings: () => loading.then(() => saved) });
+    await submit('lcd');
+    expect(document.querySelector('.start-picker')).toBeNull();
+    // Opening and closing the settings that early draws the window too.
+    $('#settings-link').click();
+    $('#settings-link').click();
+    load();
+    await flush();
+    expect(document.querySelector('.start-picker')).toBeNull();
+    expect(chips()).toEqual(['gsmok']);
+  });
+
+  it('the first search from open settings goes to the results without the hint in between', async () => {
+    $('#settings-link').click();
+    $('#settings input[name=store][value="gsmok"]').click();
+    await flush();
+    const hints: Node[] = [];
+    const watch = new MutationObserver((changes) => {
+      for (const node of changes.flatMap((c) => [...c.addedNodes])) if (node instanceof HTMLElement && node.matches('.start-hint')) hints.push(node);
+    });
+    watch.observe($('#results'), { childList: true });
+    await submit('lcd');
+    watch.disconnect();
+    expect(hints).toEqual([]);
+    expect(api.search).toHaveBeenCalledWith('lcd');
+    expect([$('#settings').hidden, $('#results').hidden, $('#toolbar').hidden]).toEqual([true, false, false]);
+    expect($('#settings-link').getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe($('#query'));
   });
 
   it('a store added by the wizard appears ticked in the open sheet', () => {

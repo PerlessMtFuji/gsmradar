@@ -45,6 +45,8 @@ let stores: StoreInfo[] = [];
 let storeNames = new Map<string, string>();
 let ownStores = new Set<string>();
 let settings: Settings = DEFAULT_SETTINGS;
+/** The stores and settings have arrived; until then nothing is known about the selection. */
+let loaded = false;
 let lexicon: Lexicon = { synonyms: [], variants: [] };
 /** Narrows the current results only; every new search starts unfiltered. */
 let filters: Filters = NO_FILTERS;
@@ -104,12 +106,17 @@ function focusedTarget(): (() => HTMLElement | undefined) | null {
     const kind = active.matches('button.store-filter') ? 'button.store-filter' : 'button.store-open';
     return () => [...storesColumn.querySelectorAll<HTMLElement>(`${within} ${kind}`)].find((b) => b.dataset['storeId'] === storeId);
   }
-  if (active.matches('button.start-login-open') && startCard.contains(active)) {
+  if (active.matches('button.start-login-open, button.start-hide') && startCard.contains(active)) {
+    const logins = (): HTMLElement[] => [...startCard.querySelectorAll<HTMLElement>('button.start-login-open')];
+    const hide = (): HTMLElement => startCard.querySelector<HTMLElement>('button.start-hide') ?? queryInput;
+    const place = logins().indexOf(active);
+    if (place < 0) return hide;
     const storeId = active.dataset['storeId'];
-    return () => [...startCard.querySelectorAll<HTMLElement>('button.start-login-open')].find((b) => b.dataset['storeId'] === storeId);
-  }
-  if (active.matches('button.start-hide') && startCard.contains(active)) {
-    return () => startCard.querySelector<HTMLElement>('button.start-hide') ?? undefined;
+    // A row that left hands the keyboard to the one now in its place, else to the last one.
+    return () => {
+      const now = logins();
+      return now.find((b) => b.dataset['storeId'] === storeId) ?? now[place] ?? now.at(-1) ?? hide();
+    };
   }
   return null;
 }
@@ -286,6 +293,7 @@ function toggleSettings(): void {
 }
 
 async function search(): Promise<void> {
+  if (!loaded) return;
   // With no store selected there is nothing to search: the sheet says so, whatever the phrase.
   if (selectedStores(stores, settings).length === 0) {
     asking = true;
@@ -296,9 +304,6 @@ async function search(): Promise<void> {
   }
   const query = queryInput.value.trim();
   if (query === '') return;
-  picking = false;
-  // The results are what a search is for; bring them back first.
-  if (!settingsPanel.hidden) closeSettings();
   lexicon = await window.api.getLexicon();
   statuses.clear();
   productsByStore.clear();
@@ -314,7 +319,11 @@ async function search(): Promise<void> {
   // Updates may arrive before the id resolves; 0 never matches a real search.
   currentSearchId = 0;
   const pending = window.api.search(query);
-  render();
+  picking = false;
+  // The results are what a search is for: open settings give way to them. Only now, with the query set,
+  // or the hint for the first search would show for a moment.
+  if (settingsPanel.hidden) render();
+  else closeSettings();
   currentSearchId = await pending;
   for (const update of early.splice(0)) apply(update);
 }
@@ -389,9 +398,10 @@ results.addEventListener('click', (event) => {
     return;
   }
   if (target.closest('.start-done')) {
-    picking = false;
-    if (queryInput.value.trim() === '') render();
-    else void search();
+    if (queryInput.value.trim() === '') {
+      picking = false;
+      render();
+    } else void search();
     // The button goes away with the sheet.
     queryInput.focus();
     return;
@@ -629,6 +639,9 @@ async function init(): Promise<void> {
     window.api.getLexicon(),
   ]);
   setStores(initial);
+  loaded = true;
+  // Anything drawn before this saw no stores and opened the sheet.
+  picking = false;
   sortSelect.value = settings.sort;
   scaleInput.value = String(settings.resultScale);
   onlyAvailable.checked = settings.onlyAvailable;

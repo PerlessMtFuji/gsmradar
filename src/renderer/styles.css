@@ -1702,9 +1702,9 @@ table.sheet.ghost {
   #toolbar { order: 1; }
   #stores { order: 2; }
   #results { order: 4; }
-  /* Under the offers, so it does not push them down. */
-  #start-card { order: 5; }
-  #settings { order: 6; }
+  #settings { order: 5; }
+  /* Under the offers, so it does not push them down, and under the settings that take their place. */
+  #start-card { order: 6; }
 
   /* A compact band: the title and what needs the user on one line, the list as a wrapping row under it. */
   #stores {
