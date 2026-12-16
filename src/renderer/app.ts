@@ -1,6 +1,6 @@
 import type { Api, StoreInfo } from '../shared/api';
 import { arrangeResults, NO_FILTERS, type Filters, type ResultSection } from '../shared/arrange';
-import { clampScale, enableStore, selectedStores } from '../shared/settings';
+import { clampScale, dropStore, enableStore, selectedStores } from '../shared/settings';
 import { effectiveShipping } from '../shared/shipping';
 import { DEFAULT_SETTINGS, type Lexicon, type Product, type Quality, type ResultView, type Settings, type SortKey, type StoreStatus } from '../shared/types';
 import { createFilterBar } from './filtersView';
@@ -8,6 +8,8 @@ import { play, snapshot } from './motion';
 import { addGroup, addSynonym, addVariant, removeGroup, removeSynonym, removeVariant } from '../shared/lexicon';
 import { lexiconAdd, lexiconClick, type LexiconEdit } from './lexiconView';
 import { openList, readSettings, renderSettings, toggleList } from './settingsView';
+import { loginRowsAfter, startEnds } from './startState';
+import { firstSearchHint, renderLoginCard, renderPicker } from './startView';
 import { observeThumbs, resetThumbCache } from './thumbs';
 import { answeredText, renderStores, storeState } from './storesView';
 import { offersText, renderResults, sectionOpen } from './view';
@@ -35,6 +37,7 @@ const results = $('results');
 const toolbar = $('toolbar');
 const summary = $('summary');
 const storesColumn = $('stores');
+const startCard = $('start-card');
 const settingsPanel = $('settings');
 const settingsToggles = [$('settings-link')];
 
@@ -56,10 +59,31 @@ const productsByStore = new Map<string, Product[]>();
 const toggled = new Map<Quality, boolean>();
 let sections: ResultSection[] = [];
 
+// Onboarding: what the window remembers until it closes. Only `settings.startDone` is saved.
+/** The sheet for choosing stores stands in place of the results. */
+let picking = false;
+/** The sheet asks for a store: a search was started with none selected. */
+let asking = false;
+/** The rows of the login card: store id → whether "Zaloguj" was clicked. Outlives the statuses, which every search clears. */
+let loginRows = new Map<string, boolean>();
+/** A store has finished searching since the program started; the login card waits for it. */
+let answeredOnce = false;
+
 /**
- * The stores column and the results are drawn anew on every render. When the keyboard is on an offer,
- * a store or a notice action, this remembers which one and returns how to find its new element; null
- * when focus is anywhere else.
+ * Changes the settings in memory at once and saves them. What comes back is taken only while nothing newer
+ * stands in memory, so a late answer to an older save never undoes a later change.
+ */
+function save(next: Settings): void {
+  settings = next;
+  void window.api.setSettings(next).then((saved) => {
+    if (settings === next) settings = saved;
+  });
+}
+
+/**
+ * The stores column, the login card and the results are drawn anew on every render. When the keyboard is on
+ * an offer, a store, a notice action or a button of the card, this remembers which one and returns how to
+ * find its new element; null when focus is anywhere else.
  */
 function focusedTarget(): (() => HTMLElement | undefined) | null {
   const active = document.activeElement;
@@ -79,6 +103,13 @@ function focusedTarget(): (() => HTMLElement | undefined) | null {
     // In the list a store has two buttons: the row that narrows the results and the one that opens its window.
     const kind = active.matches('button.store-filter') ? 'button.store-filter' : 'button.store-open';
     return () => [...storesColumn.querySelectorAll<HTMLElement>(`${within} ${kind}`)].find((b) => b.dataset['storeId'] === storeId);
+  }
+  if (active.matches('button.start-login-open') && startCard.contains(active)) {
+    const storeId = active.dataset['storeId'];
+    return () => [...startCard.querySelectorAll<HTMLElement>('button.start-login-open')].find((b) => b.dataset['storeId'] === storeId);
+  }
+  if (active.matches('button.start-hide') && startCard.contains(active)) {
+    return () => startCard.querySelector<HTMLElement>('button.start-hide') ?? undefined;
   }
   return null;
 }
@@ -102,7 +133,11 @@ function render(): void {
   const selected = selectedStores(stores, settings);
   // The results can be narrowed only to a store that has some: one that lost them, was deselected or removed lets go.
   if (storeFilter !== null && (statuses.get(storeFilter)?.kind !== 'ok' || !selected.some((s) => s.id === storeFilter))) storeFilter = null;
-  renderStores(storesColumn, selected, statuses, storeFilter);
+  // With nothing selected the sheet opens by itself; it stays until "Gotowe", a search or the closed settings.
+  if (selected.length === 0) picking = true;
+  else asking = false;
+  const cardStores = renderCard(selected);
+  renderStores(storesColumn, selected, statuses, storeFilter, cardStores);
   $('answered').textContent = answeredText(selected, statuses);
   const shown = storeFilter === null ? [...productsByStore.values()].flat() : (productsByStore.get(storeFilter) ?? []);
   const arranged = arrangeResults(shown, {
@@ -123,6 +158,18 @@ function render(): void {
   const shippingByStore = new Map(stores.map((s) => [s.id, effectiveShipping(s.shipping, settings.shippingOverrides[s.id], s.currency)]));
   sections = arranged.sections;
   const anyConverted = sections.some((s) => s.groups.some((g) => g.rows.some((r) => r.converted)));
+  // The toolbar narrows and sorts results: without a search or under the sheet it has nothing to act on.
+  // The open settings panel keeps it hidden too.
+  toolbar.hidden = !settingsPanel.hidden || currentQuery === '' || picking;
+  if (picking || (!settings.startDone && currentQuery === '')) {
+    summary.textContent = '';
+    applyLook();
+    if (picking) renderPicker(results, stores, new Set(settings.enabledStores), asking);
+    // Drawn once: nothing in it changes, and the focus on an example stays.
+    else if (!results.querySelector('.start-hint')) results.replaceChildren(firstSearchHint());
+    refocus?.()?.focus({ preventScroll: true });
+    return;
+  }
   // Where the offers are now, so they can move to their new places instead of jumping.
   const before = snapshot(results);
   applyLook();
@@ -131,14 +178,10 @@ function render(): void {
   // A price is converted when the store gave it in the other VAT mode than the one compared; "≈" marks it.
   const legend = anyConverted ? ` · ≈ przeliczone z ${settings.compareVat === 'brutto' ? 'netto' : 'brutto'}` : '';
   summary.textContent =
-    currentQuery === '' || selected.length === 0
+    currentQuery === ''
       ? ''
       : `${offersText(sections.reduce((sum, s) => sum + s.count, 0))} · ceny ${settings.compareVat}${legend}${settings.rawResults ? ' · bez filtrowania' : ''}`;
-  // The toolbar narrows and sorts results: without a search or without stores it has nothing to act on.
-  // The open settings panel keeps it hidden too.
-  toolbar.hidden = !settingsPanel.hidden || currentQuery === '' || selected.length === 0;
-  if (selected.length === 0) results.replaceChildren(noStoresNote());
-  else if (sections.length === 0 && arranged.hidden.notMatching === 0 && arranged.hidden.unavailable === 0 && arranged.hidden.filtered === 0) {
+  if (sections.length === 0 && arranged.hidden.notMatching === 0 && arranged.hidden.unavailable === 0 && arranged.hidden.filtered === 0) {
     const note = emptyNote(selected);
     if (note) results.replaceChildren(note);
   }
@@ -146,6 +189,18 @@ function render(): void {
   play(results, before);
   // A store update must not take the keyboard away, nor scroll the list to follow it.
   refocus?.()?.focus({ preventScroll: true });
+}
+
+/**
+ * Draws the login card once a store has answered, as long as onboarding lasts. Returns the stores with a row
+ * on the card, whose login the red slip then leaves out.
+ */
+function renderCard(selected: StoreInfo[]): ReadonlySet<string> {
+  const shown = !settings.startDone && answeredOnce;
+  const inCard = shown ? selected.filter((s) => loginRows.has(s.id)) : [];
+  const rows = inCard.map((s) => ({ id: s.id, name: s.name, pricesNeedLogin: s.pricesNeedLogin === true, opened: loginRows.get(s.id) === true }));
+  renderLoginCard(startCard, rows, shown && selected.some((s) => s.loginUnchecked && !loginRows.has(s.id)));
+  return new Set(rows.map((r) => r.id));
 }
 
 /** Says the list holds one store's offers only, with the way back to all of them. */
@@ -181,18 +236,6 @@ function emptyNote(selected: StoreInfo[]): HTMLElement | null {
   return note;
 }
 
-/** Shown instead of results while no store is selected: nothing is searched until the user chooses. */
-function noStoresNote(): HTMLElement {
-  const note = document.createElement('p');
-  note.className = 'no-stores';
-  const choose = document.createElement('button');
-  choose.type = 'button';
-  choose.className = 'choose-stores';
-  choose.textContent = 'Wybierz hurtownie';
-  note.append('Wybierz hurtownie, które chcesz przeszukiwać. ', choose);
-  return note;
-}
-
 /** Forgets what the stores outside the selection last said, so a store ticked again starts clean. */
 function pruneUnselected(): void {
   for (const storeId of [...statuses.keys(), ...productsByStore.keys()]) {
@@ -200,6 +243,12 @@ function pruneUnselected(): void {
     statuses.delete(storeId);
     productsByStore.delete(storeId);
   }
+  updateLoginRows();
+}
+
+/** Brings the rows of the login card in step with the selection and the statuses. */
+function updateLoginRows(): void {
+  loginRows = loginRowsAfter(loginRows, selectedStores(stores, settings).map((s) => s.id), statuses);
 }
 
 /** The settings panel takes the place of the toolbar and the results. */
@@ -213,7 +262,6 @@ function openSettings(): void {
   renderSettings(settingsPanel, stores, settings, lexicon);
   // With no store chosen yet, choosing them is what the panel was opened for.
   if (selectedStores(stores, settings).length === 0) openList(settingsPanel, 'stores');
-  // The button that opened the panel may be the one now hidden ("Wybierz hurtownie").
   settingsPanel.querySelector<HTMLElement>('.close-settings')?.focus();
 }
 
@@ -225,6 +273,8 @@ function closeSettings(): void {
   settingsPanel.hidden = true;
   syncSettingsToggles();
   results.hidden = false;
+  // Stores chosen in the settings need no sheet.
+  if (selectedStores(stores, settings).length > 0) picking = false;
   // Draws the toolbar again as the current results want them.
   render();
   queryInput.focus();
@@ -236,10 +286,17 @@ function toggleSettings(): void {
 }
 
 async function search(): Promise<void> {
+  // With no store selected there is nothing to search: the sheet says so, whatever the phrase.
+  if (selectedStores(stores, settings).length === 0) {
+    asking = true;
+    if (settingsPanel.hidden) render();
+    else closeSettings();
+    results.querySelector<HTMLElement>('input[name=start-store]')?.focus();
+    return;
+  }
   const query = queryInput.value.trim();
   if (query === '') return;
-  // With no store selected there is nothing to ask; the request to choose stores stays on screen.
-  if (selectedStores(stores, settings).length === 0) return;
+  picking = false;
   // The results are what a search is for; bring them back first.
   if (!settingsPanel.hidden) closeSettings();
   lexicon = await window.api.getLexicon();
@@ -277,6 +334,10 @@ function apply(update: (typeof early)[number]): void {
   if (!settings.enabledStores.includes(update.storeId)) return;
   statuses.set(update.storeId, update.status);
   productsByStore.set(update.storeId, update.products);
+  const state = storeState(update.status);
+  if (state === 'done' || state === 'action') answeredOnce = true;
+  updateLoginRows();
+  if (!settings.startDone && startEnds(selectedStores(stores, settings), statuses, loginRows)) save({ ...settings, startDone: true });
   render();
 }
 
@@ -285,14 +346,14 @@ form.addEventListener('submit', (event) => {
   void search();
 });
 onlyMatching.addEventListener('change', render);
-onlyAvailable.addEventListener('change', async () => {
-  settings = await window.api.setSettings({ ...settings, onlyAvailable: onlyAvailable.checked });
+onlyAvailable.addEventListener('change', () => {
+  save({ ...settings, onlyAvailable: onlyAvailable.checked });
   render();
 });
 
 // The sort order is remembered between runs.
-sortSelect.addEventListener('change', async () => {
-  settings = await window.api.setSettings({ ...settings, sort: sortSelect.value as SortKey });
+sortSelect.addEventListener('change', () => {
+  save({ ...settings, sort: sortSelect.value as SortKey });
   render();
 });
 
@@ -301,27 +362,45 @@ scaleInput.addEventListener('input', () => {
   settings = { ...settings, resultScale: clampScale(Number(scaleInput.value)) };
   applyLook();
 });
-scaleInput.addEventListener('change', async () => {
-  settings = await window.api.setSettings({ ...settings, resultScale: clampScale(Number(scaleInput.value)) });
+scaleInput.addEventListener('change', () => {
+  save({ ...settings, resultScale: clampScale(Number(scaleInput.value)) });
   applyLook();
 });
 
 window.addEventListener('resize', applyLook);
 
 for (const [view, button] of Object.entries(viewButtons) as [ResultView, HTMLElement][]) {
-  button.addEventListener('click', async () => {
+  button.addEventListener('click', () => {
     if (settings.resultView === view) return;
-    settings = { ...settings, resultView: view };
-    // Drawn before it is saved: the offers move to their new places at the click.
+    save({ ...settings, resultView: view });
     render();
-    settings = await window.api.setSettings(settings);
   });
 }
 
 results.addEventListener('click', (event) => {
   const target = event.target as HTMLElement;
-  if (target.closest('.choose-stores')) {
-    openSettings();
+  if (target.closest('.start-add')) {
+    void window.api.addStore();
+    return;
+  }
+  if (target.closest('.start-all')) {
+    const all = selectedStores(stores, settings).length === stores.length;
+    selectStores({ ...settings, enabledStores: all ? [] : stores.map((s) => s.id) });
+    return;
+  }
+  if (target.closest('.start-done')) {
+    picking = false;
+    if (queryInput.value.trim() === '') render();
+    else void search();
+    // The button goes away with the sheet.
+    queryInput.focus();
+    return;
+  }
+  const example = target.closest<HTMLElement>('.start-example')?.dataset['query'];
+  if (example !== undefined) {
+    queryInput.value = example;
+    void search();
+    queryInput.focus();
     return;
   }
   const quality = target.closest<HTMLElement>('.sec-head')?.closest<HTMLElement>('.sec')?.dataset['quality'] as Quality | undefined;
@@ -358,6 +437,33 @@ results.addEventListener('click', (event) => {
   if (storeId) void window.api.openStore(storeId, row?.dataset['url']);
 });
 
+results.addEventListener('change', (event) => {
+  const box = event.target;
+  if (!(box instanceof HTMLInputElement) || box.name !== 'start-store') return;
+  selectStores(box.checked ? enableStore(settings, box.value) : dropStore(settings, box.value));
+});
+
+/** A selection changed in the sheet is saved and applied at once, like one changed in the settings. */
+function selectStores(next: Settings): void {
+  save(next);
+  pruneUnselected();
+  render();
+}
+
+startCard.addEventListener('click', (event) => {
+  const target = event.target as HTMLElement;
+  const login = target.closest<HTMLElement>('button.start-login-open')?.dataset['storeId'];
+  if (login) {
+    void window.api.loginStore(login);
+    loginRows.set(login, true);
+    render();
+  } else if (target.closest('button.start-hide')) {
+    save({ ...settings, startDone: true });
+    render();
+    queryInput.focus();
+  }
+});
+
 storesColumn.addEventListener('click', (event) => {
   const target = event.target as HTMLElement;
   const open = target.closest<HTMLElement>('button.store-open')?.dataset['storeId'];
@@ -378,13 +484,13 @@ document.addEventListener('keydown', (event) => {
 });
 
 // Every change is saved at once; the VAT mode re-sorts the list that is already on screen.
-settingsPanel.addEventListener('change', async (event) => {
+settingsPanel.addEventListener('change', (event) => {
   const changed = event.target;
   // The synonym editor saves on its own buttons and Enter, not when a half-typed word loses focus.
   const lexiconSwitch = changed instanceof HTMLInputElement && changed.classList.contains('lex-switch') ? changed.name : undefined;
   if (lexiconSwitch === undefined && changed instanceof HTMLElement && changed.closest('.lexicon')) return;
   const storeId = changed instanceof HTMLInputElement && changed.name === 'store' ? changed.value : undefined;
-  settings = await window.api.setSettings(readSettings(settingsPanel, settings));
+  save(readSettings(settingsPanel, settings));
   pruneUnselected();
   // A changed selection changes the count and the shipping fields; other fields leave the panel as typed.
   if (storeId !== undefined && !settingsPanel.hidden) {
@@ -404,7 +510,7 @@ settingsPanel.addEventListener('click', (event) => {
   const edit = lexiconClick(target);
   if (edit) void editLexicon(edit);
   else if (target.closest<HTMLButtonElement>('.list-more')) toggleList(target.closest<HTMLButtonElement>('.list-more')!);
-  else if (target.closest('.toggle-all-stores')) void toggleAllStores();
+  else if (target.closest('.toggle-all-stores')) toggleAllStores();
   else if (target.closest('.close-settings')) closeSettings();
   else if (target.closest('.add-store')) void window.api.addStore();
   else {
@@ -416,11 +522,11 @@ settingsPanel.addEventListener('click', (event) => {
 });
 
 /** Ticks every store, or none when all are ticked; saved and applied like a single tick. */
-async function toggleAllStores(): Promise<void> {
+function toggleAllStores(): void {
   const boxes = [...settingsPanel.querySelectorAll<HTMLInputElement>('input[name=store]')];
   const tick = !boxes.every((b) => b.checked);
   for (const box of boxes) box.checked = tick;
-  settings = await window.api.setSettings(readSettings(settingsPanel, settings));
+  save(readSettings(settingsPanel, settings));
   pruneUnselected();
   if (!settingsPanel.hidden) {
     renderSettings(settingsPanel, stores, settings, lexicon);
@@ -502,15 +608,11 @@ function setStores(next: StoreInfo[]): void {
 function storesChanged(next: StoreInfo[]): void {
   const added = next.filter((s) => !storeNames.has(s.id));
   setStores(next);
-  for (const storeId of [...statuses.keys(), ...productsByStore.keys()]) {
-    if (storeNames.has(storeId)) continue;
-    statuses.delete(storeId);
-    productsByStore.delete(storeId);
-  }
   // The main process drops a removed store from the saved selection and selects one the user has just added;
   // the copy here follows.
   settings = { ...settings, enabledStores: settings.enabledStores.filter((id) => storeNames.has(id)) };
   for (const store of added) settings = enableStore(settings, store.id);
+  pruneUnselected();
   if (!settingsPanel.hidden) {
     renderSettings(settingsPanel, stores, settings, lexicon);
     // A store just added stands at the end of the list: show it.

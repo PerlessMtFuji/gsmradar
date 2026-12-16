@@ -84,6 +84,18 @@ describe('renderPicker', () => {
     renderPicker(box, [store('a'), store('b', { name: 'B' })], new Set(['b']), false);
     expect(document.activeElement).toBe(q('.start-all'));
   });
+  it('separates the note from the name, for the accessible name of the checkbox', () => {
+    renderPicker(box, [store('a', { name: 'GSMOK', currency: 'EUR' })], new Set(), false);
+    expect(text('label.start-store').trim()).toBe('GSMOK ceny w euro');
+  });
+  it('writes the sentence only when it changes, so screen readers do not repeat it', () => {
+    renderPicker(box, two, new Set(), false);
+    const sentence = q('.start-lead').firstChild;
+    renderPicker(box, two, new Set(['a']), false);
+    expect(q('.start-lead').firstChild).toBe(sentence);
+    renderPicker(box, two, new Set(), true);
+    expect(q('.start-lead').firstChild).not.toBe(sentence);
+  });
   it('writes names as text and marks own stores', () => {
     renderPicker(box, [store('x', { name: '<b>x</b>', userAdded: true, supported: false })], new Set(), false);
     expect(box.querySelector('b')).toBeNull();

@@ -29,7 +29,8 @@ function storeItem(store: StoreInfo): HTMLElement {
   label.append(box, ' ', el('span', 'start-name', store.name));
   if (store.userAdded && !store.supported) label.append(' ', ownStoreMarker());
   const note = storeNote(store);
-  if (note) label.append(el('small', 'start-note', note));
+  // The space keeps the accessible name readable: "GSMOK ceny w euro".
+  if (note) label.append(' ', el('small', 'start-note', note));
   return label;
 }
 
@@ -93,7 +94,9 @@ function update(section: HTMLElement, stores: StoreInfo[], selected: ReadonlySet
     if (input.checked) count += 1;
   }
   const lead = section.querySelector<HTMLElement>('.start-lead') as HTMLElement;
-  lead.textContent = asking ? LEAD_ASK : LEAD;
+  const sentence = asking ? LEAD_ASK : LEAD;
+  // A live region: written again, the same sentence would be read out again.
+  if (lead.textContent !== sentence) lead.textContent = sentence;
   lead.classList.toggle('start-ask', asking);
   (section.querySelector('.store-count') as HTMLElement).textContent = `wybrano ${count} z ${stores.length}`;
   (section.querySelector('.start-all') as HTMLElement).textContent = count === stores.length && count > 0 ? 'Odznacz wszystkie' : 'Zaznacz wszystkie';

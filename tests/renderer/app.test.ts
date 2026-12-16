@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Api, StoreInfo } from '../../src/shared/api';
 import { DEFAULT_SETTINGS, type Product, type Settings, type StoreUpdate } from '../../src/shared/types';
 
@@ -312,7 +312,7 @@ describe('main window layout', () => {
     $('#settings-link').click();
     $<HTMLInputElement>('#settings input[name=store][value="gsmok"]').click();
     await flush();
-    expect($('#results .no-stores')).not.toBeNull();
+    expect($('#results .start-picker')).not.toBeNull();
     expect($('#summary').textContent).toBe('');
   });
 
@@ -624,35 +624,26 @@ describe('main window and the selection of stores', () => {
 
   it('asks to choose stores when none is selected, and sends no search', async () => {
     await startWith([]);
-    expect($('#results .no-stores').textContent).toContain('Wybierz hurtownie, które chcesz przeszukiwać.');
+    expect($('#results .start-picker h2').textContent).toBe('Wybierz swoje hurtownie');
     expect(chips()).toEqual([]);
 
     $<HTMLInputElement>('#query').value = 'lcd';
     $<HTMLFormElement>('#search-form').requestSubmit();
     await flush();
     expect(api.search).not.toHaveBeenCalled();
-    expect($('#results .no-stores')).not.toBeNull();
+    expect($('#results .start-picker')).not.toBeNull();
     expect($('#toolbar').hidden).toBe(true);
-  });
-
-  it('opens the settings from the request to choose stores', async () => {
-    await startWith([]);
-    expect($('#settings').hidden).toBe(true);
-    $('#results button.choose-stores').click();
-    expect($('#settings').hidden).toBe(false);
-    expect($('#settings input[name=store]')).not.toBeNull();
-    expect($('#results button.choose-stores').textContent).toBe('Wybierz hurtownie');
   });
 
   it('counts a selected id the program no longer knows as nothing selected', async () => {
     await startWith(['zzz']);
-    expect($('#results .no-stores')).not.toBeNull();
+    expect($('#results .start-picker')).not.toBeNull();
   });
 
   it('shows only the selected stores in the store bar and ignores answers of the others', async () => {
     await startWith(['u-nowa-pl']);
     expect(chips()).toEqual(['u-nowa-pl']);
-    expect(document.querySelector('#results .no-stores')).toBeNull();
+    expect(document.querySelector('#results .start-picker')).toBeNull();
     await searchFor('lcd', [product()]);
     expect(chips()).toEqual(['u-nowa-pl']);
     expect(rowStores()).toEqual([]);
@@ -707,7 +698,7 @@ describe('main window and the selection of stores', () => {
     $('#settings-link').click();
     $<HTMLInputElement>('#settings input[name=store][value="gsmok"]').click();
     await flush();
-    expect($('#results .no-stores')).not.toBeNull();
+    expect($('#results .start-picker')).not.toBeNull();
     expect(rowStores()).toEqual([]);
     // The query is still there, but with no store left the toolbar has nothing to act on.
     $('#settings .close-settings').click();
@@ -794,6 +785,26 @@ describe('size and view of the results', () => {
     expect(results.hasAttribute('data-stack')).toBe(false);
   });
 
+  it('measures where the offers are before the view changes, so they slide from their old places', async () => {
+    await start();
+    await searchFor('lcd', [product()]);
+    const views: (string | undefined)[] = [];
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => {
+      views.push($('#results').dataset['view']);
+      return new DOMRect();
+    });
+    // motion.ts measures only where the browser can animate; jsdom cannot.
+    Element.prototype.animate = vi.fn();
+    try {
+      $('#view-grid').click();
+    } finally {
+      rect.mockRestore();
+      delete (Element.prototype as { animate?: unknown }).animate;
+    }
+    expect(views[0]).toBe('list');
+    expect(views.at(-1)).toBe('grid');
+  });
+
   it('switches between list and grid and remembers the choice', async () => {
     await start();
     await searchFor('lcd', [product()]);
@@ -862,5 +873,239 @@ describe('filtering on our side', () => {
     expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ useSynonyms: false, useVariants: true }));
     expect(document.querySelector('#settings .lex-new')).toBeNull();
     expect((document.activeElement as HTMLInputElement).name).toBe('useSynonyms');
+  });
+});
+
+describe('onboarding', () => {
+  const gsmok: StoreInfo = { id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN', supported: false, overridesSupported: false };
+  const own: StoreInfo = { id: 'u-nowa-pl', name: 'Nowa', userAdded: true, currency: 'PLN', supported: false, overridesSupported: false };
+  const before = { settings, initialStores };
+  const box = (id: string) => $<HTMLInputElement>(`#results input[name=start-store][value="${id}"]`);
+  const chips = () => [...document.querySelectorAll<HTMLElement>('#stores ul.store-list button.store')].map((c) => c.dataset['storeId']);
+  const loginRows = () => [...document.querySelectorAll<HTMLElement>('#start-card .start-login')].map((r) => r.dataset['storeId']);
+  const answer = (storeId: string, status: StoreUpdate['status'], products: Product[] = []) => push({ searchId: 1, storeId, status, products });
+
+  async function tick(id: string): Promise<void> {
+    box(id).click();
+    await flush();
+  }
+
+  async function submit(query: string): Promise<void> {
+    $<HTMLInputElement>('#query').value = query;
+    $<HTMLFormElement>('#search-form').requestSubmit();
+    await flush();
+  }
+
+  beforeEach(async () => {
+    initialStores = [gsmok, own];
+    settings = { ...before.settings, enabledStores: [], startDone: false };
+    await start();
+  });
+  afterAll(() => ({ settings, initialStores } = before));
+
+  it('keeps the sheet and the focus after a tick, and saves it at once', async () => {
+    box('gsmok').focus();
+    await tick('gsmok');
+    expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ enabledStores: ['gsmok'], startDone: false }));
+    expect(document.activeElement).toBe(box('gsmok'));
+    expect(chips()).toEqual(['gsmok']);
+  });
+
+  it('keeps both stores ticked before the first save came back', async () => {
+    const replies: (() => void)[] = [];
+    api.setSettings.mockImplementation((s: Settings) => new Promise((done) => replies.push(() => done({ ...s }))));
+    await tick('gsmok');
+    await tick(own.id);
+    expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ enabledStores: ['gsmok', own.id] }));
+    replies[0]!();
+    await flush();
+    const sort = $<HTMLSelectElement>('#sort');
+    sort.value = 'price-desc';
+    sort.dispatchEvent(new Event('change'));
+    expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'price-desc', enabledStores: ['gsmok', own.id] }));
+    expect([box('gsmok').checked, box(own.id).checked]).toEqual([true, true]);
+  });
+
+  it('keeps the end of onboarding when an older save comes back after it', async () => {
+    await tick('gsmok');
+    await submit('lcd');
+    answer('gsmok', { kind: 'login' });
+    const replies: (() => void)[] = [];
+    api.setSettings.mockImplementation((s: Settings) => new Promise((done) => replies.push(() => done({ ...s }))));
+    $('#view-grid').click();
+    $('.start-hide').click();
+    replies[0]!();
+    await flush();
+    answer('gsmok', { kind: 'login' });
+    expect($('#start-card').hidden).toBe(true);
+    expect($('#results').dataset['view']).toBe('grid');
+  });
+
+  it('ticks and unticks every store with one button, keeping the sheet', async () => {
+    $('.start-all').click();
+    await flush();
+    expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ enabledStores: ['gsmok', own.id] }));
+    expect($('.start-all').textContent).toBe('Odznacz wszystkie');
+    $('.start-all').click();
+    await flush();
+    expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ enabledStores: [] }));
+    expect($<HTMLButtonElement>('.start-done').disabled).toBe(true);
+  });
+
+  it('opens the wizard from the sheet', () => {
+    $('.start-add').click();
+    expect(api.addStore).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for a store instead of searching in silence, also from open settings', async () => {
+    $('#settings-link').click();
+    await submit('lcd');
+    expect(api.search).not.toHaveBeenCalled();
+    expect($('#settings').hidden).toBe(true);
+    expect($('.start-lead').textContent).toBe('Zaznacz co najmniej jedną hurtownię.');
+    expect(document.activeElement).toBe($('input[name=start-store]'));
+    await tick('gsmok');
+    expect($('.start-lead').classList.contains('start-ask')).toBe(false);
+  });
+
+  it('asks for a store also when the phrase is empty', async () => {
+    await submit('');
+    expect($('.start-lead').classList.contains('start-ask')).toBe(true);
+  });
+
+  it('leaves the open sheet as it is when an empty phrase is submitted with a store ticked', async () => {
+    await tick('gsmok');
+    await submit('');
+    expect(api.search).not.toHaveBeenCalled();
+    expect(box('gsmok').checked).toBe(true);
+    expect($('.start-lead').classList.contains('start-ask')).toBe(false);
+  });
+
+  it('done shows the hint, an example searches', async () => {
+    await tick('gsmok');
+    $('.start-done').click();
+    expect(document.activeElement).toBe($('#query'));
+    $('.start-example').click();
+    await flush();
+    expect(api.search).toHaveBeenCalledWith('lcd iphone 13');
+    expect($<HTMLInputElement>('#query').value).toBe('lcd iphone 13');
+    expect(document.querySelector('.start-hint')).toBeNull();
+  });
+
+  it('done with a phrase typed searches', async () => {
+    $<HTMLInputElement>('#query').value = 'bateria';
+    await tick('gsmok');
+    $('.start-done').click();
+    await flush();
+    expect(api.search).toHaveBeenCalledWith('bateria');
+    expect(document.querySelector('.start-picker')).toBeNull();
+  });
+
+  it('shows the card after the first answer, keeps its row through the next search, drops it once logged in', async () => {
+    await tick('gsmok');
+    await submit('lcd');
+    expect($('#start-card').hidden).toBe(true);
+    answer('gsmok', { kind: 'ok', count: 1, guest: true }, [product()]);
+    expect(document.querySelector('#stores .notices')).toBeNull();
+    $('.start-login-open').click();
+    expect(api.loginStore).toHaveBeenCalledWith('gsmok');
+    expect($('.start-login').textContent).toContain('zaloguj się w jej oknie, potem wyszukaj jeszcze raz');
+    await submit('lcd');
+    expect($('#start-card').hidden).toBe(false);
+    answer('gsmok', { kind: 'ok', count: 1, guest: false }, [product()]);
+    expect($('#start-card').hidden).toBe(true);
+    expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ startDone: true }));
+  });
+
+  it('hiding the card ends onboarding and gives the login back to the red slip', async () => {
+    await tick('gsmok');
+    await submit('lcd');
+    answer('gsmok', { kind: 'login' });
+    $('.start-hide').click();
+    await flush();
+    expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ startDone: true }));
+    expect($('#start-card').hidden).toBe(true);
+    expect($('#stores .notices').textContent).toContain('zaloguj');
+    expect(document.activeElement).toBe($('#query'));
+  });
+
+  it('a store unticked or removed leaves the card', async () => {
+    await tick('gsmok');
+    await tick(own.id);
+    await submit('lcd');
+    answer('gsmok', { kind: 'login' });
+    answer(own.id, { kind: 'login' });
+    expect(loginRows()).toEqual(['gsmok', own.id]);
+    $('#settings-link').click();
+    $('#settings input[name=store][value="u-nowa-pl"]').click();
+    await flush();
+    expect(loginRows()).toEqual(['gsmok']);
+    changeStores([own]);
+    expect(document.querySelector('.start-login')).toBeNull();
+  });
+
+  it('leaves a doubtful price reading in the red slip while the login is on the card', async () => {
+    await tick('gsmok');
+    await submit('lcd');
+    answer('gsmok', { kind: 'ok', count: 1, guest: true, priceDoubt: true }, [product()]);
+    expect(loginRows()).toEqual(['gsmok']);
+    expect($('#stores .notices').textContent).toContain('odczyt cen niepewny');
+    expect($('#stores .notices').textContent).not.toContain('ceny bez logowania');
+  });
+
+  it("keeps the focus on the card's buttons through a store update, and survives losing them", async () => {
+    await tick('gsmok');
+    await tick(own.id);
+    await submit('lcd');
+    answer('gsmok', { kind: 'login' });
+    const login = () => $<HTMLElement>('.start-login-open[data-store-id="gsmok"]');
+    login().focus();
+    login().click();
+    expect(document.activeElement).toBe(login());
+    answer(own.id, { kind: 'login' });
+    expect(document.activeElement).toBe(login());
+    $('.start-hide').focus();
+    answer(own.id, { kind: 'login' });
+    expect(document.activeElement).toBe($('.start-hide'));
+    login().focus();
+    answer('gsmok', { kind: 'ok', count: 1, guest: false }, [product()]);
+    expect(loginRows()).toEqual([own.id]);
+  });
+
+  it('a store added by the wizard appears ticked in the open sheet', () => {
+    changeStores([gsmok, own, { ...own, id: 'u-inna-pl', name: 'inna.pl' }]);
+    expect(box('u-inna-pl').checked).toBe(true);
+    expect($('#results .start-picker')).not.toBeNull();
+  });
+
+  it('stores ticked in the settings close the sheet', async () => {
+    $('#settings-link').click();
+    $('#settings input[name=store][value="gsmok"]').click();
+    await flush();
+    $('#settings .close-settings').click();
+    expect(document.querySelector('.start-picker')).toBeNull();
+  });
+
+  it('opens the sheet again, without toolbar and summary, once every store is unticked', async () => {
+    await tick('gsmok');
+    await submit('lcd');
+    answer('gsmok', { kind: 'ok', count: 1, guest: true }, [product()]);
+    $('#settings-link').click();
+    $('#settings input[name=store][value="gsmok"]').click();
+    await flush();
+    $('#settings .close-settings').click();
+    await tick(own.id);
+    expect($('#results').children).toHaveLength(1);
+    expect($('#results .start-picker')).not.toBeNull();
+    expect([$('#toolbar').hidden, $('#summary').textContent]).toEqual([true, '']);
+  });
+
+  it('someone past onboarding sees neither hint nor card', async () => {
+    settings = { ...settings, enabledStores: ['gsmok'], startDone: true };
+    await start();
+    expect(document.querySelector('.start-hint')).toBeNull();
+    await searchFor('lcd', []);
+    answer('gsmok', { kind: 'login' });
+    expect($('#start-card').hidden).toBe(true);
   });
 });
