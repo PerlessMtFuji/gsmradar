@@ -36,9 +36,9 @@ Sklepy zagraniczne (mobilesentrix, mobileparts) szukają po angielsku — dla ni
 
 Po pierwszym szukaniu pojawia się karta **Zobacz swoje ceny** z hurtowniami, które pokazały ceny dla gościa albo proszą o zalogowanie. Kliknij przy hurtowni **Zaloguj**: otworzy się jej okno na stronie logowania (Mobileparts otwiera stronę główną, tam kliknij „Zaloguj się” u góry). Zaloguj się jak w zwykłej przeglądarce i wyszukaj jeszcze raz. Hurtownia znika z karty, gdy wyniki potwierdzą zalogowanie.
 
-Karta wraca przy kolejnych szukaniach, także po ponownym uruchomieniu, dopóki nie klikniesz **Nie teraz** (albo **Schowaj**). Wtedy znika na stałe, a o logowaniu przypomina już tylko czerwona ramka nad listą hurtowni.
+Karta wraca przy kolejnych szukaniach, także po ponownym uruchomieniu, dopóki nie klikniesz **Nie teraz** (albo **Schowaj**). Wtedy znika na stałe, a o logowaniu przypomina już tylko czerwona ramka nad listą hurtowni. Karta kończy się też sama: gdy wszystkie wybrane hurtownie odpowiedzą, co najmniej jedna da wyniki, żadna nie czeka na zalogowanie i w każdej program umie sprawdzić logowanie.
 
-Gdy karty już nie ma albo program nie umie sprawdzić logowania w danej hurtowni, kliknij „otwórz” przy hurtowni w kolumnie „Twoje hurtownie”, zaloguj się w jej oknie i wyszukaj jeszcze raz. W sześciu wbudowanych hurtowniach do logowania prowadzi też menu okna, **Strona logowania**.
+Gdy karty już nie ma albo program nie umie sprawdzić logowania w danej hurtowni, kliknij „otwórz” przy hurtowni w kolumnie „Twoje hurtownie”, zaloguj się w jej oknie i wyszukaj jeszcze raz. Menu okna każdej hurtowni ma też pozycję **Strona logowania**; w 17 wspieranych i w Mobileparts otwiera ona stronę główną, bo program nie zna tam osobnego adresu logowania.
 
 Program nie zna Twoich haseł — pamięta tylko sesję, tak jak przeglądarka. Logowanie w programie jest potrzebne tylko po to, żeby lista pokazywała Twoje ceny; kupować możesz w swojej przeglądarce. **Wyczyść sesję** w menu wylogowuje.
 
