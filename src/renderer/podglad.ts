@@ -10,16 +10,22 @@
 //   podglad.html?szukaj&logowanie    six stores ask for a login
 //   podglad.html?szukaj&dlugie       about 80 more offers, for scrolling
 //   podglad.html?szukaj&duzo         14 more stores selected, for the long lists in the settings
-//   podglad.html?puste        no store selected
+//   podglad.html?puste        the first run: the program's own 23 stores, none selected. GSMOK answers as to a guest and
+//                             CCS Online asks for a login, until "Zaloguj" is clicked and the search repeated
 //
 // Without ?szukaj a search typed by hand answers over about two seconds, as the stores would.
 
+import { adapters } from '../adapters';
+import { createStoreRegistry, sanitizeSupported } from '../core/recipeStore';
+import { storeInfos } from '../core/storeInfo';
 import type { Api, StoreInfo } from '../shared/api';
 import type { ShippingInfo } from '../shared/shipping';
 import { DEFAULT_SETTINGS, type Currency, type Lexicon, type Product, type Settings, type StoreStatus, type StoreUpdate, type VatMode } from '../shared/types';
+import { supportedRaw } from '../stores/supported';
 
 const params = new URLSearchParams(location.search);
 const instant = params.has('szukaj');
+const firstRun = params.has('puste');
 
 const shipping = (cost: number, freeFrom?: number): ShippingInfo => ({
   currency: 'PLN',
@@ -40,7 +46,11 @@ const store = (id: string, name: string, extra: Partial<StoreInfo> = {}): StoreI
   ...extra,
 });
 
-const STORES: StoreInfo[] = [
+/** The stores as the program itself lists them, with their real currencies and login facts. */
+const programStores = (): StoreInfo[] =>
+  storeInfos(createStoreRegistry({ builtIn: adapters, supported: sanitizeSupported(supportedRaw, () => true), load: () => [], save: () => {} }));
+
+const STORES: StoreInfo[] = firstRun ? programStores() : [
   store('magboss', 'magboss.pl', { shipping: shipping(15.99, 300) }),
   store('ccsonline', 'ccsonline.biz.pl'),
   store('marcell', 'mar-cell.pl', { shipping: shipping(13.99) }),
@@ -67,7 +77,9 @@ let lexicon = startLexicon();
 
 let settings: Settings = {
   ...DEFAULT_SETTINGS,
-  enabledStores: params.has('puste') ? [] : STORES.slice(0, params.has('duzo') ? STORES.length : 9).map((s) => s.id),
+  // Outside ?puste the user is past onboarding, as anyone with stores chosen in an earlier version.
+  startDone: !firstRun,
+  enabledStores: firstRun ? [] : STORES.slice(0, params.has('duzo') ? STORES.length : 9).map((s) => s.id),
 };
 
 interface Offer {
@@ -179,6 +191,19 @@ const answers = params.has('logowanie')
   ? ANSWERS.map((a) => (LOGGED_IN.includes(a.storeId) ? a : { ...a, status: { kind: 'login' } as StoreStatus, products: [] }))
   : ANSWERS;
 
+/** ?puste: the stores whose "Zaloguj" was clicked; from the next search on they answer as to a logged-in user. */
+const loginsOpened = new Set<string>();
+
+/** ?puste: what every store of the program answers now; one without data here finds nothing. */
+const firstRunAnswers = (): typeof ANSWERS =>
+  STORES.map((s, i) => {
+    const answer = ANSWERS.find((a) => a.storeId === s.id);
+    if (!answer) return { storeId: s.id, after: 400 + i * 70, status: { kind: 'empty' }, products: [] };
+    if (s.id === 'ccsonline' && !loginsOpened.has(s.id)) return { ...answer, status: { kind: 'login' }, products: [] };
+    if (s.id === 'gsmok' && loginsOpened.has(s.id)) return { ...answer, status: { kind: 'ok', count: answer.products.length, guest: false } };
+    return answer;
+  });
+
 const listeners: ((u: StoreUpdate) => void)[] = [];
 let searchId = 0;
 
@@ -193,7 +218,7 @@ const api: Api = {
   search() {
     const id = ++searchId;
     for (const s of STORES) push({ searchId: id, storeId: s.id, status: { kind: 'searching' }, products: [] });
-    for (const a of answers) {
+    for (const a of firstRun ? firstRunAnswers() : answers) {
       const update: StoreUpdate = { searchId: id, storeId: a.storeId, status: a.status, products: a.products };
       if (instant) push(update);
       else setTimeout(() => push(update), a.after);
@@ -220,7 +245,10 @@ const api: Api = {
     return Promise.resolve(lexicon);
   },
   openStore: done,
-  loginStore: done,
+  loginStore(storeId) {
+    loginsOpened.add(storeId);
+    return Promise.resolve();
+  },
   clearSession: done,
   addStore: done,
   reteachStore: done,

@@ -862,6 +862,9 @@ button.show-hidden,
 button.show-unavailable,
 button.show-all-stores,
 #results button.clear-filters,
+button.start-add,
+button.start-login-open,
+button.start-hide,
 .notices .notice button.store {
   padding: 0;
   border: 0;
@@ -871,6 +874,121 @@ button.show-all-stores,
   font-weight: 800;
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+/* ---- Onboarding: the sheet for choosing stores, the hint before the first search, the login card ---- */
+
+.start-picker {
+  margin-bottom: 12px;
+  border: var(--frame);
+  border-radius: var(--r);
+  background: var(--panel);
+}
+
+.start-picker h2 {
+  margin: 0;
+  padding: 9px 14px 8px;
+  border-bottom: 1px solid var(--text);
+  font: 800 20px/1.1 var(--font-head);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.start-lead {
+  margin: 0;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+/* A search was started with no store ticked: the user has to react. */
+.start-ask {
+  color: var(--bad);
+  font-weight: 700;
+}
+
+/* Read down the columns, whatever the number of stores. */
+.start-stores {
+  columns: 3;
+  column-gap: 0;
+  /* The first row of each column lays its line over the lead's, so no column starts with a double one. */
+  margin-top: -1px;
+}
+
+.start-store {
+  display: grid;
+  grid-template-columns: 16px minmax(0, auto) 1fr;
+  align-content: center;
+  align-items: center;
+  column-gap: 9px;
+  min-height: 42px;
+  padding: 3px 14px;
+  border-top: 1px solid var(--line);
+  line-height: 1.2;
+  cursor: pointer;
+  break-inside: avoid;
+  transition: background-color 0.12s;
+}
+
+.start-store:hover {
+  background: var(--hover);
+}
+
+/* Beside both lines: the name and the note under it. */
+.start-store input {
+  grid-row: span 2;
+}
+
+/* After a click on "Szukaj" the browser shows no ring of its own; here it points at where to start. */
+.start-picker:has(.start-ask) input:focus {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.start-store .own-store {
+  justify-self: start;
+}
+
+.start-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.start-note {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.start-store .start-note {
+  grid-column: 2 / -1;
+}
+
+.start-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.start-footer .store-count {
+  margin-right: auto;
+}
+
+.start-all,
+.start-example {
+  flex: none;
+  padding: 5px 12px;
+  border: 1px solid var(--text);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  font-size: 14px;
+  transition: background-color 0.12s;
+}
+
+.start-all:hover,
+.start-example:hover {
+  background: var(--hover);
 }
 
 .start-done {
@@ -886,6 +1004,75 @@ button.show-all-stores,
 
 .start-done:hover {
   background: #2a2f34;
+}
+
+/* Nothing ticked yet. */
+.start-done:disabled {
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--muted);
+  cursor: default;
+}
+
+.start-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 2px 24px;
+  font-size: 16px;
+}
+
+/* An offer to log in, not a demand: the plain ink frame, never the red of the slip. */
+#start-card {
+  margin-bottom: 10px;
+  border: var(--frame);
+  border-radius: var(--r);
+  background: var(--panel);
+  font-size: 14px;
+}
+
+#start-card h2 {
+  margin: 0;
+  padding: 9px 12px 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.start-guest,
+.start-unchecked {
+  margin: 0;
+  padding: 2px 12px 9px;
+  border-bottom: 1px solid var(--line);
+}
+
+.start-unchecked {
+  color: var(--muted);
+}
+
+.start-login + .start-unchecked {
+  padding-top: 9px;
+}
+
+.start-login {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 12px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.start-login .start-note {
+  grid-column: 1;
+}
+
+.start-login-open {
+  grid-area: 1 / 2;
+}
+
+.start-hide {
+  margin: 7px 12px 9px;
 }
 
 /* ---- Stores column ---- */
@@ -1704,7 +1891,20 @@ table.sheet.ghost {
   #results { order: 4; }
   #settings { order: 5; }
   /* Under the offers, so it does not push them down, and under the settings that take their place. */
-  #start-card { order: 6; }
+  #start-card {
+    order: 6;
+    margin-bottom: 0;
+  }
+
+  /* As in the settings, the buttons stay near the names in a wide row. */
+  .start-login {
+    grid-template-columns: minmax(0, 400px) auto;
+    justify-content: start;
+  }
+
+  .start-stores {
+    columns: 2;
+  }
 
   /* A compact band: the title and what needs the user on one line, the list as a wrapping row under it. */
   #stores {
@@ -1770,6 +1970,11 @@ table.sheet.ghost {
     padding: 2px 4px;
   }
 
+  /* A row is as wide as its content here: room kept for the square would break a name that has no status after it. */
+  .store-name {
+    max-width: 100%;
+  }
+
   .store-status {
     flex: 0 1 auto;
     min-width: 0;
@@ -1782,6 +1987,10 @@ table.sheet.ghost {
 }
 
 @media (max-width: 760px) {
+  .start-stores {
+    columns: 1;
+  }
+
   /* The label wraps: field and button on the first line, the count on a second one under a rule. */
   .label {
     flex-wrap: wrap;
