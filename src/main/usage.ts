@@ -2,7 +2,7 @@ import { PERIOD_KINDS, type PeriodKind, type Periods } from '../shared/periods';
 import { dataFile, readJson, writeJson } from './settings';
 
 /** Address of the counter (licznik/); empty = nothing is sent. */
-export const USAGE_URL: string = '';
+export const USAGE_URL: string = 'https://wycena-licznik.perlessmtfuji.workers.dev/';
 
 const SEND_TIMEOUT_MS = 10_000;
 const FILE = 'usage.json';

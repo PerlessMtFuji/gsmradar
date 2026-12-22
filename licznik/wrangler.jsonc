@@ -10,8 +10,7 @@
     {
       "binding": "DB",
       "database_name": "wycena-licznik",
-      // Filled in once the database exists (README.md, step 2).
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "421af2cd-6891-4d33-8343-3ea4857d1e81",
       "migrations_dir": "migrations"
     }
   ],
