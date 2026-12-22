@@ -20,6 +20,8 @@ export function createUpdates(source: UpdateSource, emit: (s: UpdateState) => vo
   let busy = false;
   /** The user waits for the outcome of what is under way. */
   let asked = false;
+  /** The installer was started; a second click must not start another. */
+  let installing = false;
 
   function set(next: UpdateState): void {
     state = next;
@@ -35,7 +37,11 @@ export function createUpdates(source: UpdateSource, emit: (s: UpdateState) => vo
   }
 
   source.on((e) => {
-    if (state.kind === 'ready') return;
+    if (state.kind === 'ready') {
+      // The installer did not start: the user may try again.
+      if (e.type === 'error') installing = false;
+      return;
+    }
     if (e.type === 'available') set({ kind: 'downloading', version: e.version });
     else if (e.type === 'downloaded') {
       busy = false;
@@ -67,7 +73,9 @@ export function createUpdates(source: UpdateSource, emit: (s: UpdateState) => vo
       }
     },
     restart() {
-      if (state.kind === 'ready') source.install();
+      if (state.kind !== 'ready' || installing) return;
+      installing = true;
+      source.install();
     },
   };
 }

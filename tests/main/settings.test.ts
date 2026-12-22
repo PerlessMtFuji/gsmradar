@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { loadRecipes, saveRecipes } from '../../src/main/settings';
+import { loadRecipes, saveRecipes, saveSettings } from '../../src/main/settings';
 import type { StoreRecipe } from '../../src/shared/recipe';
 import { dropStore, enableStore, sanitizeLexicon, sanitizeSettings, selectedStores } from '../../src/shared/settings';
 import { DEFAULT_SETTINGS } from '../../src/shared/types';
@@ -45,6 +45,23 @@ describe('loadRecipes / saveRecipes', () => {
     expect(loadRecipes()).toEqual([sample]);
     writeFileSync(join(userData.dir, 'stores.json'), JSON.stringify([{ ...sample, card: '..' }, sample]), 'utf8');
     expect(loadRecipes()).toEqual([sample]);
+  });
+});
+
+describe('saveSettings', () => {
+  it('gives the new settings back even when they cannot be written, so switching the counter off holds until the program closes', () => {
+    const dir = userData.dir;
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    // A file where the folder should be: nothing can be written under it.
+    userData.dir = join(dir, 'plik');
+    writeFileSync(userData.dir, '');
+    try {
+      expect(saveSettings({ ...DEFAULT_SETTINGS, countUse: false }).countUse).toBe(false);
+      expect(log).toHaveBeenCalledTimes(1);
+    } finally {
+      userData.dir = dir;
+      log.mockRestore();
+    }
   });
 });
 

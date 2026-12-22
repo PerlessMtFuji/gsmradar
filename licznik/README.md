@@ -15,6 +15,8 @@ W katalogu głównym projektu:
 npm run licznik
 ```
 
+Pokazuje po 31 ostatnich miesięcy, tygodni i dni, od najnowszych.
+
 „Użytkownik” to instalacja, w której program był włączony. Dwa komputery to dwa. Liczba może być trochę za duża: ktoś
 skasował dane programu, potwierdzenie zginęło po drodze albo ktoś celowo wysyła żądania.
 

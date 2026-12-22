@@ -27,9 +27,14 @@ export function loadSettings(): Settings {
   return sanitizeSettings(readJson(dataFile('settings.json')));
 }
 
+/** The settings to use from now on. They hold until the program closes even when the disk refuses them: a switched-off counter stays off. */
 export function saveSettings(s: Settings): Settings {
   const clean = sanitizeSettings(s);
-  writeJson(dataFile('settings.json'), clean);
+  try {
+    writeJson(dataFile('settings.json'), clean);
+  } catch (e) {
+    console.error('nie zapisano ustawień', e);
+  }
   return clean;
 }
 

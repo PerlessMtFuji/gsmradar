@@ -127,4 +127,15 @@ describe('createUpdates', () => {
     updates.restart();
     expect(source.install).toHaveBeenCalledTimes(1);
   });
+
+  it('starts one installer on a double click, and another only after the first failed', async () => {
+    const { updates, source, fire } = setup();
+    fire({ type: 'downloaded', version: '1.1.0' });
+    updates.restart();
+    updates.restart();
+    expect(source.install).toHaveBeenCalledTimes(1);
+    fire({ type: 'error' });
+    updates.restart();
+    expect(source.install).toHaveBeenCalledTimes(2);
+  });
 });

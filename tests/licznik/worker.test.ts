@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { periodsAt } from '../../src/shared/periods';
 import worker, { type Env, handle } from '../../licznik/src/index';
 
 const migration = readFileSync(resolve(__dirname, '../../licznik/migrations/0001_counts.sql'), 'utf8');
@@ -29,6 +30,19 @@ beforeEach(() => {
 const rows = () => Object.fromEntries(db.prepare('SELECT period, count FROM counts').all().map((r) => [r['period'], r['count']]));
 const post = (body: string, init: RequestInit = {}, path = '/') =>
   handle(new Request(`https://licznik.test${path}`, { method: 'POST', body, headers: { 'cf-connecting-ip': '203.0.113.7' }, ...init }), env, NOW);
+
+describe('npm run licznik', () => {
+  it('shows days, weeks and months also at the end of a year', () => {
+    const { scripts } = JSON.parse(readFileSync(resolve(__dirname, '../../package.json'), 'utf8')) as { scripts: Record<string, string> };
+    const query = /--command "([^"]+)"/.exec(scripts['licznik']!)![1]!;
+    const add = db.prepare('INSERT OR IGNORE INTO counts (period, count) VALUES (?, 1)');
+    for (let day = Date.UTC(2027, 0, 1); day <= Date.UTC(2027, 11, 15); day += 86_400_000) {
+      for (const period of Object.values(periodsAt(new Date(day)))) add.run(period);
+    }
+    const shown = db.prepare(query).all().map((r) => String(r['period']));
+    expect(shown).toEqual(expect.arrayContaining(['2027-12-15', '2027-12-01', '2027-W50', '2027-W40', '2027-12', '2027-01']));
+  });
+});
 
 describe('the counter', () => {
   it("adds one to each reported period, dated by the server's clock in Poland", async () => {
