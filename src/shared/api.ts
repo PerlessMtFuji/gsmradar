@@ -55,6 +55,12 @@ export interface Api {
   reteachStore(storeId: string): Promise<void>;
   /** Asks for confirmation, then removes a store the user added and logs the program out of it. */
   removeStore(storeId: string): Promise<void>;
+  getAppInfo(): Promise<{ version: string; update: UpdateState }>;
+  onUpdateState(cb: (s: UpdateState) => void): void;
+  /** Looks for a newer version now; the answer comes through `onUpdateState`. */
+  checkUpdates(): Promise<void>;
+  /** Closes the program, installs the downloaded version and starts it; does nothing until one is ready. */
+  restartToUpdate(): Promise<void>;
 }
 
 export const CHANNELS = {
@@ -73,6 +79,10 @@ export const CHANNELS = {
   addStore: 'add-store',
   reteachStore: 'reteach-store',
   removeStore: 'remove-store',
+  getAppInfo: 'get-app-info',
+  updateState: 'update-state',
+  checkUpdates: 'check-updates',
+  restartToUpdate: 'restart-to-update',
   teachState: 'teach-state',
   teachSend: 'teach-send',
 } as const;

@@ -2,7 +2,7 @@ import { defineConfig } from 'electron-vite';
 import { resolve } from 'node:path';
 
 export default defineConfig({
-  main: { build: { rollupOptions: { input: resolve(__dirname, 'src/main/main.ts'), external: ['jsdom'] } } },
+  main: { build: { rollupOptions: { input: resolve(__dirname, 'src/main/main.ts'), external: ['jsdom', 'electron-updater'] } } },
   preload: {
     build: {
       // Sandboxed preloads cannot load shared chunks: each one must be a single file.

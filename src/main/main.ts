@@ -9,6 +9,7 @@ import { createStoreRegistry, sanitizeSupported, type StoreRegistry } from '../c
 import { readingInDoubt } from '../core/runner';
 import { storeInfos } from '../core/storeInfo';
 import { createThumbRegistry, withThumbnails } from '../core/thumbnails';
+import { createUpdates, type UpdateSource } from '../core/updates';
 import { createUsageReporter } from '../core/usageReporter';
 import { CHANNELS, type StoreInfo } from '../shared/api';
 import { dropStore, enableStore, sanitizeSettings } from '../shared/settings';
@@ -24,9 +25,11 @@ import { runSmoke } from './smoke';
 import { clearStoreSession, closeStoreWindow, logTimeout, onStoreWindowLeft, openLoginPage, openStoreWindow, revealSearchWindow } from './storeWindows';
 import { closeTeachWindowFor, openTeachWindow } from './teachWindow';
 import { registerThumbScheme, serveThumbnails } from './thumbnails';
+import { configureUpdater, noUpdates } from './updater';
 import { loadReported, saveReported, sendUsage } from './usage';
 
 const USAGE_CHECK_MS = 10 * 60_000;
+const UPDATE_CHECK_MS = 4 * 60 * 60_000;
 
 function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -211,6 +214,19 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: {
   return () => settings;
 }
 
+/** Lets the window follow and steer the program's own update; the installed program also looks for one by itself. */
+function startUpdates(mainWindow: BrowserWindow, source: UpdateSource): void {
+  const updates = createUpdates(source, (state) => {
+    if (!mainWindow.isDestroyed()) mainWindow.webContents.send(CHANNELS.updateState, state);
+  });
+  ipcMain.handle(CHANNELS.getAppInfo, () => ({ version: app.getVersion(), update: updates.state() }));
+  ipcMain.handle(CHANNELS.checkUpdates, () => updates.check(true));
+  ipcMain.handle(CHANNELS.restartToUpdate, () => updates.restart());
+  if (!app.isPackaged) return;
+  void updates.check(false);
+  setInterval(() => void updates.check(false), UPDATE_CHECK_MS);
+}
+
 /** Tells the counter about each new day, week and month, as long as the user was told about it and did not switch it off. */
 function startUsageReports(getSettings: () => Settings): void {
   const reporter = createUsageReporter({
@@ -305,8 +321,12 @@ async function main(): Promise<void> {
   // The installed program reads its pages from files and never uses this cache for them.
   if (process.env['ELECTRON_RENDERER_URL']) await session.defaultSession.clearCache().catch(() => undefined);
 
+  // Loaded before the window exists: once it does, its requests must find their handlers at once.
+  const updateSource = app.isPackaged ? configureUpdater((await import('electron-updater')).autoUpdater) : noUpdates();
+
   const mainWindow = createMainWindow();
   const getSettings = registerIpc(mainWindow, registry, { smoke: smokeAt !== -1 });
+  startUpdates(mainWindow, updateSource);
 
   if (smokeAt !== -1) {
     const [query, screenshot] = process.argv.slice(smokeAt + 1);

@@ -25,6 +25,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "jsdom": "^31.0.1"
   },
   "build": {

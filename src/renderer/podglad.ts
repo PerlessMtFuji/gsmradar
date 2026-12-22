@@ -254,6 +254,10 @@ const api: Api = {
   addStore: done,
   reteachStore: done,
   removeStore: done,
+  getAppInfo: () => Promise.resolve({ version: '1.0.0', update: { kind: 'idle' } }),
+  onUpdateState() {},
+  checkUpdates: done,
+  restartToUpdate: done,
 };
 
 window.api = api;

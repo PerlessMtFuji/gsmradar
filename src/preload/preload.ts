@@ -21,6 +21,12 @@ const api: Api = {
   addStore: () => ipcRenderer.invoke(CHANNELS.addStore),
   reteachStore: (storeId) => ipcRenderer.invoke(CHANNELS.reteachStore, storeId),
   removeStore: (storeId) => ipcRenderer.invoke(CHANNELS.removeStore, storeId),
+  getAppInfo: () => ipcRenderer.invoke(CHANNELS.getAppInfo),
+  onUpdateState: (cb) => {
+    ipcRenderer.on(CHANNELS.updateState, (_event, state) => cb(state));
+  },
+  checkUpdates: () => ipcRenderer.invoke(CHANNELS.checkUpdates),
+  restartToUpdate: () => ipcRenderer.invoke(CHANNELS.restartToUpdate),
 };
 
 contextBridge.exposeInMainWorld('api', api);

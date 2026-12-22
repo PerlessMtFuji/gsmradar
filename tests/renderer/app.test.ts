@@ -48,6 +48,10 @@ async function start(delayed: Partial<Api> = {}): Promise<void> {
     addStore: vi.fn(async () => undefined),
     reteachStore: vi.fn(async () => undefined),
     removeStore: vi.fn(async () => undefined),
+    getAppInfo: vi.fn(async () => ({ version: '1.0.0', update: { kind: 'idle' } })),
+    onUpdateState: vi.fn(),
+    checkUpdates: vi.fn(async () => undefined),
+    restartToUpdate: vi.fn(async () => undefined),
   };
   Object.assign(api, delayed);
   (window as unknown as { api: unknown }).api = api;
