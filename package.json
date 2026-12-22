@@ -1,6 +1,6 @@
 {
   "name": "wycena-czesci",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Wyszukiwarka części w hurtowniach GSM",
   "private": true,
   "license": "SEE LICENSE IN LICENSE.md",
