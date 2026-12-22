@@ -8,9 +8,9 @@ import type { StoreRecipe } from '../shared/recipe';
 import { sanitizeLexicon, sanitizeSettings } from '../shared/settings';
 import type { Lexicon, Settings } from '../shared/types';
 
-const dataFile = (name: string): string => join(app.getPath('userData'), name);
+export const dataFile = (name: string): string => join(app.getPath('userData'), name);
 
-function readJson(path: string): unknown {
+export function readJson(path: string): unknown {
   try {
     return JSON.parse(readFileSync(path, 'utf8'));
   } catch {
@@ -18,7 +18,7 @@ function readJson(path: string): unknown {
   }
 }
 
-function writeJson(path: string, value: unknown): void {
+export function writeJson(path: string, value: unknown): void {
   mkdirSync(app.getPath('userData'), { recursive: true });
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
 }

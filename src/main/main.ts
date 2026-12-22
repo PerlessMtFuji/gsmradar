@@ -9,6 +9,7 @@ import { createStoreRegistry, sanitizeSupported, type StoreRegistry } from '../c
 import { readingInDoubt } from '../core/runner';
 import { storeInfos } from '../core/storeInfo';
 import { createThumbRegistry, withThumbnails } from '../core/thumbnails';
+import { createUsageReporter } from '../core/usageReporter';
 import { CHANNELS, type StoreInfo } from '../shared/api';
 import { dropStore, enableStore, sanitizeSettings } from '../shared/settings';
 import type { Settings, StoreStatus } from '../shared/types';
@@ -23,6 +24,9 @@ import { runSmoke } from './smoke';
 import { clearStoreSession, closeStoreWindow, logTimeout, onStoreWindowLeft, openLoginPage, openStoreWindow, revealSearchWindow } from './storeWindows';
 import { closeTeachWindowFor, openTeachWindow } from './teachWindow';
 import { registerThumbScheme, serveThumbnails } from './thumbnails';
+import { loadReported, saveReported, sendUsage } from './usage';
+
+const USAGE_CHECK_MS = 10 * 60_000;
 
 function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -43,7 +47,8 @@ function createMainWindow(): BrowserWindow {
   return win;
 }
 
-function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: { smoke: boolean }): void {
+/** Answers the window's requests; returns how to read the settings as they are now. */
+function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: { smoke: boolean }): () => Settings {
   let settings = loadSettings();
   // The smoke check searches every store it runs on, whatever the user selected; the selection on disk stays.
   // Its clicked offer must open in the store's own window, never in the developer's browser.
@@ -202,6 +207,22 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: {
       storeId,
     ),
   );
+
+  return () => settings;
+}
+
+/** Tells the counter about each new day, week and month, as long as the user was told about it and did not switch it off. */
+function startUsageReports(getSettings: () => Settings): void {
+  const reporter = createUsageReporter({
+    now: () => new Date(),
+    load: loadReported,
+    save: saveReported,
+    send: (kinds) => sendUsage(kinds),
+    allowed: () => getSettings().countUse && getSettings().countNoticeSeen,
+  });
+  void reporter.check();
+  // With no new period this only compares dates.
+  setInterval(() => void reporter.check(), USAGE_CHECK_MS);
 }
 
 async function main(): Promise<void> {
@@ -285,7 +306,7 @@ async function main(): Promise<void> {
   if (process.env['ELECTRON_RENDERER_URL']) await session.defaultSession.clearCache().catch(() => undefined);
 
   const mainWindow = createMainWindow();
-  registerIpc(mainWindow, registry, { smoke: smokeAt !== -1 });
+  const getSettings = registerIpc(mainWindow, registry, { smoke: smokeAt !== -1 });
 
   if (smokeAt !== -1) {
     const [query, screenshot] = process.argv.slice(smokeAt + 1);
@@ -299,6 +320,8 @@ async function main(): Promise<void> {
   });
   // Closing the main window ends the program, hidden search pages and store windows included.
   mainWindow.on('closed', () => app.quit());
+
+  if (app.isPackaged) startUsageReports(getSettings);
 }
 
 void main();

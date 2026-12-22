@@ -68,6 +68,10 @@ export interface Settings {
   resultView: ResultView;
   /** The first-run onboarding is over (or was never needed); a settings file from before it counts as done when it has stores. */
   startDone: boolean;
+  /** The program may tell the counter that it is in use (see src/main/usage.ts). */
+  countUse: boolean;
+  /** The window has told the user about the counter; nothing is sent before that. */
+  countNoticeSeen: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -84,6 +88,8 @@ export const DEFAULT_SETTINGS: Settings = {
   resultScale: 100,
   resultView: 'list',
   startDone: false,
+  countUse: true,
+  countNoticeSeen: false,
 };
 
 export interface StoreUpdate {

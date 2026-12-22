@@ -78,6 +78,8 @@ describe('sanitizeSettings', () => {
       resultScale: 100,
       resultView: 'list',
       startDone: true,
+      countUse: true,
+      countNoticeSeen: false,
     });
   });
   it('starts onboarding only for someone without stores from an earlier version', () => {
@@ -190,5 +192,17 @@ describe('sanitizeSettings: where offers open', () => {
     expect(sanitizeSettings({}).openOffersInBrowser).toBe(true);
     expect(sanitizeSettings({ openOffersInBrowser: false }).openOffersInBrowser).toBe(false);
     expect(sanitizeSettings({ openOffersInBrowser: 'yes' }).openOffersInBrowser).toBe(true);
+  });
+});
+
+describe('sanitizeSettings: the usage counter', () => {
+  it('counts by default, but only once the user has been told', () => {
+    expect(sanitizeSettings({})).toMatchObject({ countUse: true, countNoticeSeen: false });
+  });
+  it('keeps the choice of a user who switched it off', () => {
+    expect(sanitizeSettings({ countUse: false, countNoticeSeen: true })).toMatchObject({ countUse: false, countNoticeSeen: true });
+  });
+  it('falls back to the defaults for anything that is not true or false', () => {
+    expect(sanitizeSettings({ countUse: 'nie', countNoticeSeen: 1 })).toMatchObject({ countUse: true, countNoticeSeen: false });
   });
 });

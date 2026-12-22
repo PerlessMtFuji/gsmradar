@@ -32,7 +32,7 @@ function sanitizeOverrides(raw: unknown): Record<string, ShippingOverride> {
   return out;
 }
 
-type Flag = 'onlyAvailable' | 'rawResults' | 'useSynonyms' | 'useVariants' | 'openOffersInBrowser';
+type Flag = 'onlyAvailable' | 'rawResults' | 'useSynonyms' | 'useVariants' | 'openOffersInBrowser' | 'countUse' | 'countNoticeSeen';
 
 /** Turns whatever was stored on disk into valid settings; anything malformed falls back to its default. */
 export function sanitizeSettings(raw: unknown): Settings {
@@ -54,6 +54,8 @@ export function sanitizeSettings(raw: unknown): Settings {
     resultScale: clampScale(r['resultScale']),
     resultView: r['resultView'] === 'grid' || r['resultView'] === 'list' ? r['resultView'] : DEFAULT_SETTINGS.resultView,
     startDone: typeof r['startDone'] === 'boolean' ? r['startDone'] : enabledStores.length > 0,
+    countUse: flag('countUse'),
+    countNoticeSeen: flag('countNoticeSeen'),
   };
 }
 
