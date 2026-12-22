@@ -20,6 +20,15 @@ export interface StoreInfo {
   pricesNeedLogin?: true;
 }
 
+/** Where the program stands with its own update; `idle` = nothing to say. */
+export type UpdateState =
+  | { kind: 'idle' }
+  | { kind: 'checking' }
+  | { kind: 'current' }
+  | { kind: 'failed' }
+  | { kind: 'downloading'; version: string }
+  | { kind: 'ready'; version: string };
+
 /** What the main window may ask the main process to do (exposed as `window.api`). */
 export interface Api {
   /** Starts a search across the stores the user selected, cancelling the previous one. Resolves to the search id. */
