@@ -12,7 +12,7 @@ const text = (el: Element | null): string => el?.textContent?.replace(/\s+/g, ' 
  * Guests can search and see product cards, but never a price. Hence requiresLogin.
  * The shop's search knows Polish names: "wyświetlacz iphone 13" finds cards, "lcd iphone 13" none.
  *
- * Everything below is read from saved pages, guest and logged-in — see docs/stores.md.
+ * Everything below is read from saved pages, guest and logged-in.
  */
 export const ccsonline: StoreAdapter = {
   id: 'ccsonline',

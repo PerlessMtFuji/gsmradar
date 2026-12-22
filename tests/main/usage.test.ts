@@ -45,7 +45,7 @@ describe('sendUsage', () => {
     const received = requests[0]!;
     expect(received.method).toBe('POST');
     expect(received.body).toBe('{"periods":["day","week"]}');
-    expect(received.headers['user-agent']).toBe('wycena-czesci');
+    expect(received.headers['user-agent']).toBe('gsmradar');
     expect(received.headers['cookie']).toBeUndefined();
     // Anything beyond the protocol's own headers would be a new thing sent about the user.
     expect(Object.keys(received.headers).sort()).toEqual(

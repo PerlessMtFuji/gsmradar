@@ -1,7 +1,6 @@
 // The store wizard's panel: one question at a time for the current TeachState. Pure DOM, no IPC.
 // Buttons carry their event as JSON in `data-event`; a button with `data-input` sends the text of the field
 // with that name. Everything read from the store page goes in through textContent or an input's value.
-// See docs/superpowers/specs/2026-12-09-kreator-hurtowni-design.md, "Jak to wygląda dla użytkownika".
 import { MSG_CHALLENGE, MSG_DIAGNOSTICS_WARNING, MSG_FAILED, type FixTarget, type TeachEvent, type TeachState } from '../core/teachFlow';
 import type { Currency, VatMode } from '../shared/types';
 

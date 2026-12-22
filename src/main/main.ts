@@ -36,7 +36,7 @@ function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1200,
     height: 800,
-    title: 'Wycena Części',
+    title: 'GSMRadar',
     webPreferences: {
       preload: join(__dirname, '../preload/preload.js'),
       contextIsolation: true,

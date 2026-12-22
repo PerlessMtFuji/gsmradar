@@ -29,7 +29,7 @@ function reportLeaving(win: BrowserWindow): void {
 }
 
 /** Kept outside AppData on purpose: both the user and the adapter author must find these files. */
-export const diagnosticsDir = (): string => join(app.getPath('documents'), 'WycenaCzesci', 'diagnostyka');
+export const diagnosticsDir = (): string => join(app.getPath('documents'), 'GSMRadar', 'diagnostyka');
 
 /** Saves the page shown in `wc` to the diagnostics folder and shows the file. */
 export async function saveForDiagnostics(storeId: string, wc: Electron.WebContents): Promise<void> {

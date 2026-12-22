@@ -1,6 +1,6 @@
 // The wizard's decision gate: how often does the card guesser get a store right on its own, measured against
-// the hand-written adapters on the six saved store pages. See docs/superpowers/specs/2026-12-09-kreator-hurtowni-design.md,
-// "Etapy" point 1. Nothing here may tune the guesser to these stores; the per-store constants below only say
+// the hand-written adapters on the six saved store pages.
+// Nothing here may tune the guesser to these stores; the per-store constants below only say
 // where the adapter's own elements are (what a user would click) and where a card's second labelled price is.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

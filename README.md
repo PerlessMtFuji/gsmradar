@@ -1,13 +1,14 @@
-# Wycena Części
+# GSMRadar
 
 Jedno wyszukanie części w kilku hurtowniach GSM naraz, z cenami takimi, jakie widzisz po zalogowaniu.
 
-Wbudowane hurtownie: mar-cell.pl, gsmok.pl, magboss.pl, mobilesentrix.eu, mobileparts.shop, ccsonline.biz.pl. Do tego 17 wspieranych
-(opisane w `docs/stores.md`) i własne, które dodasz sam.
+Wbudowane hurtownie: mar-cell.pl, gsmok.pl, magboss.pl, mobilesentrix.eu, mobileparts.shop, ccsonline.biz.pl. Do tego możesz dodać własne.
+
+Wspierane, sprawdzone bez logowania (17): a-parts.shop, arm-tel.sklep2.pl, el-telgsm.pl, elgar.pl, fonparts.pl, gsm-club.pl, gsmforyou.pl, ishoptor.pl, lcdpartner.com, mobilepart.pl, parts-store.pl, parts4phones.eu, serwistelefonow.com.pl, techpolis.pl, telehurt.pl, telesalon.pl, tkom.pl.
 
 ## Instalacja
 
-Pobierz `Wycena-Czesci-Setup-….exe` z [wydań na GitHubie](https://github.com/PerlessMtFuji/wycena-czesci/releases) i uruchom.
+Pobierz `GSMRadar-Setup-….exe` z [wydań na GitHubie](https://github.com/PerlessMtFuji/gsmradar/releases) i uruchom.
 Instalator nie jest podpisany, więc Windows pokaże okno „System Windows ochronił ten komputer”. Kliknij **Więcej informacji**,
 a potem **Uruchom mimo to**. Program instaluje się tylko dla Twojego konta i nie wymaga uprawnień administratora.
 
@@ -17,8 +18,7 @@ Program sam sprawdza po starcie i co 4 godziny, czy jest nowsza wersja, i pobier
 pojawia się pasek z przyciskiem **Uruchom ponownie**. Bez klikania zainstaluje się przy zamknięciu programu. Program nigdy
 nie uruchamia się ponownie sam, a ustawienia i logowania do hurtowni zostają.
 
-W ustawieniach, w grupie **Program**, widać numer wersji i jest przycisk **Sprawdź aktualizacje**. Wersja 0.1.0 nie umie się
-aktualizować: kto ją ma, raz instaluje nowszą ręcznie.
+W ustawieniach, w grupie **Program**, widać numer wersji i jest przycisk **Sprawdź aktualizacje**.
 
 ## Używanie
 
@@ -113,7 +113,7 @@ Licznik go nie zapisuje.
 ## Gdy hurtownia przestaje działać
 
 W oknie hurtowni wyszukaj cokolwiek ręcznie i wybierz **Zapisz stronę do diagnostyki**.
-Plik trafia do `Dokumenty\WycenaCzesci\diagnostyka` — na jego podstawie poprawia się wtyczkę.
+Plik trafia do `Dokumenty\GSMRadar\diagnostyka` — na jego podstawie poprawia się wtyczkę.
 Zapis może zawierać Twoje ceny hurtowe i dane konta, więc nie udostępniaj go publicznie.
 
 ## Dla programisty
@@ -131,10 +131,9 @@ npm run dist       # instalator Windows w dist/
 
 1. Podnieś `version` w `package.json` (postać `1.2.3`) i zacommituj wszystko.
 2. Oznacz ten commit i wypchnij go razem z tagiem: `git tag v1.2.3`, `git push origin HEAD v1.2.3`.
-3. Daj budowaniu dostęp do GitHuba, w PowerShellu: `$env:GH_TOKEN = gh auth token`.
-4. `npm run release` — sprawdza adres licznika, niezacommitowane zmiany, wersję i tag, uruchamia testy, buduje i wysyła na
-   GitHuba **szkic** wydania z plikami `.exe`, `.exe.blockmap` i `latest.yml`.
-5. Obejrzyj szkic na GitHubie i kliknij **Publish release**. Dopiero wtedy programy użytkowników zobaczą nową wersję.
+3. `npm run release` — sprawdza adres licznika, niezacommitowane zmiany, wersję i tag, uruchamia testy, buduje i wysyła na
+   GitHuba jeden **szkic** wydania z plikami `.exe`, `.exe.blockmap` i `latest.yml`. Potrzebuje programu `gh` z zalogowanym kontem.
+4. Obejrzyj szkic na GitHubie i kliknij **Publish release**. Dopiero wtedy programy użytkowników zobaczą nową wersję.
 
 Nie zmieniaj `name` ani `appId` w `package.json`: od nich zależy folder z ustawieniami i logowaniami użytkowników.
 Aktualizacje nie są podpisane, więc ich bezpieczeństwo zależy od konta na GitHubie — włącz w nim logowanie dwuskładnikowe.
@@ -177,8 +176,7 @@ Każdy wpis wymaga `note` z dowodem (cytat z regulaminu i adres strony); wpis be
 VAT sprzeczna z etykietą na stronie blokuje przepis.
 
 Przepis wchodzi do repozytorium dopiero po porównaniu z prawdziwym sklepem: 3 pierwsze produkty (tytuł, cena,
-dostępność), produkt niedostępny, jeśli sklep go oznacza, i warunki dostawy. Co już sprawdzono i co pominięto:
-`docs/stores.md`.
+dostępność), produkt niedostępny, jeśli sklep go oznacza, i warunki dostawy.
 
 `npx electron . --smoke "lcd iphone 13" zrzut.png` (po `npm run build`) wykonuje wyszukanie w prawdziwym oknie,
 wypisuje stany hurtowni i zapisuje zrzut ekranu.
@@ -196,8 +194,6 @@ npm run update-phones -- sciezka.json    # inne źródło
 Skrypt wypisuje liczbę wpisów, liczbę wpisów z kodami oraz liczbę nazw dodanych i usuniętych względem poprzedniego pliku. Przy
 błędzie (brak pliku, zły kształt) kończy się kodem 1 i nie zmienia `resources/phones.json`. Po aktualizacji obejrzyj
 `git diff resources/phones.json`, uruchom `npm test` i zacommituj plik.
-
-Co wiadomo o poszczególnych sklepach: `docs/stores.md`. Projekt i plan: `docs/superpowers/`.
 
 ## Licencja
 

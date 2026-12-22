@@ -1,6 +1,5 @@
 // Pure checks the store-teaching wizard runs before saving a store: turning an observed search into a recipe
 // search, judging a reading run, and finding the "no results" and "logged in" markers by comparing saved pages.
-// See docs/superpowers/specs/2026-12-09-kreator-hurtowni-design.md, "Kontrole przed zapisaniem".
 // Form field values are never read here: only element text, href, class and id.
 import { MAX_RECIPE_TEXT, type RecipeSearch } from '../shared/recipe';
 import { normalize } from '../shared/text';

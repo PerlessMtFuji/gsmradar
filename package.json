@@ -1,5 +1,5 @@
 {
-  "name": "wycena-czesci",
+  "name": "gsmradar",
   "version": "1.0.0",
   "description": "Wyszukiwarka części w hurtowniach GSM",
   "private": true,
@@ -13,9 +13,9 @@
     "update-phones": "node scripts/update-phones.mjs",
     "capture": "electron-vite build && electron . --capture",
     "onboard": "electron-vite build && electron . --onboard",
-    "licznik": "npx wrangler d1 execute wycena-licznik --remote --config licznik/wrangler.jsonc --command \"SELECT period, count FROM (SELECT period, count, ROW_NUMBER() OVER (PARTITION BY length(period) ORDER BY period DESC) AS n FROM counts) WHERE n BETWEEN 1 AND 31 ORDER BY length(period), period DESC\"",
+    "licznik": "npx wrangler d1 execute gsmradar-licznik --remote --config licznik/wrangler.jsonc --command \"SELECT period, count FROM (SELECT period, count, ROW_NUMBER() OVER (PARTITION BY length(period) ORDER BY period DESC) AS n FROM counts) WHERE n BETWEEN 1 AND 31 ORDER BY length(period), period DESC\"",
     "dist": "electron-vite build && electron-builder --win nsis --x64 --publish never",
-    "release": "node scripts/check-release.mjs && npm test && electron-vite build && electron-builder --win nsis --x64 --publish always"
+    "release": "node scripts/check-release.mjs && npm test && npm run dist && node scripts/publish-draft.mjs"
   },
   "devDependencies": {
     "@types/jsdom": "^30.0.0",
@@ -32,8 +32,8 @@
     "jsdom": "^31.0.1"
   },
   "build": {
-    "appId": "pl.wycenaczesci.app",
-    "productName": "Wycena Części",
+    "appId": "pl.gsmradar.app",
+    "productName": "GSMRadar",
     "directories": {
       "output": "dist"
     },
@@ -47,11 +47,11 @@
     "publish": {
       "provider": "github",
       "owner": "PerlessMtFuji",
-      "repo": "wycena-czesci",
+      "repo": "gsmradar",
       "releaseType": "draft"
     },
     "win": {
-      "artifactName": "Wycena-Czesci-Setup-${version}.${ext}",
+      "artifactName": "GSMRadar-Setup-${version}.${ext}",
       "target": [
         {
           "target": "nsis",
@@ -66,6 +66,10 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": false,
       "include": "scripts/installer.nsh"
-    }
+    },
+    "electronLanguages": [
+      "pl",
+      "en-US"
+    ]
   }
 }

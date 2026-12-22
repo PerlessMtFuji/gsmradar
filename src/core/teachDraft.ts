@@ -1,5 +1,4 @@
 // The store-teaching wizard's recipe draft: pure helpers the teach controller builds the recipe with.
-// See docs/superpowers/specs/2026-12-09-kreator-hurtowni-design.md, "Przepis hurtowni".
 import { isStoreUrl } from './diagnostics';
 import type { CardGuess } from './guess';
 import { type CardRun, readCards } from './recipeAdapter';

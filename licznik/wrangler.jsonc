@@ -1,5 +1,5 @@
 {
-  "name": "wycena-licznik",
+  "name": "gsmradar-licznik",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-17",
   "workers_dev": true,
@@ -9,8 +9,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "wycena-licznik",
-      "database_id": "421af2cd-6891-4d33-8343-3ea4857d1e81",
+      "database_name": "gsmradar-licznik",
+      "database_id": "49516864-099d-4895-bab7-62d6383e7e77",
       "migrations_dir": "migrations"
     }
   ],

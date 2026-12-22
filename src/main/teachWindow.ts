@@ -1,6 +1,5 @@
 // The store wizard's window: the store page on the left (the store's own session, sandboxed, no program API),
 // the wizard panel on the right (our page with a narrow preload). One wizard window at a time.
-// See docs/superpowers/specs/2026-12-09-kreator-hurtowni-design.md, "Okno kreatora", "Bezpieczeństwo".
 import { BaseWindow, ipcMain, Menu, session, WebContentsView } from 'electron';
 import { join } from 'node:path';
 import type { SearchStart } from '../core/adapter';

@@ -1,4 +1,4 @@
-Required Notice: Copyright 2026 PerlessMtFuji (https://github.com/PerlessMtFuji/wycena-czesci)
+Required Notice: Copyright 2026 PerlessMtFuji (https://github.com/PerlessMtFuji/gsmradar)
 
 # PolyForm Shield License 1.0.0
 

@@ -1,7 +1,6 @@
 // Drives the store-teaching wizard: feeds events to the pure reducer (teachFlow) and runs its effects against
 // an abstract store page, answering with events. Holds the recipe draft, the proposal lists and both trial pages.
 // The phrase typed in step 3 lives only in memory here: it is used to find it in the result address, never saved.
-// See docs/superpowers/specs/2026-12-09-kreator-hurtowni-design.md, "Kroki", "Kontrole przed zapisaniem", "Okno kreatora".
 import { CHALLENGE_SELECTORS, type SearchStart } from './adapter';
 import { type CardGuess, badgeFromPick, cardFromPicks, fieldFromPick, guessCards } from './guess';
 import { type CardRun, adapterFromRecipe } from './recipeAdapter';

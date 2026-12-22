@@ -1,6 +1,5 @@
 // The store-teaching wizard's flow as a pure reducer: (state, event) -> { state, effects }.
 // A controller runs the effects against the store page and answers with events; the panel renders the state.
-// See docs/superpowers/specs/2026-12-09-kreator-hurtowni-design.md, "Kroki", "Gdy się nie uda", "Po dodaniu".
 import type { Currency, VatMode } from '../shared/types';
 import type { RunProblem } from './teachChecks';
 

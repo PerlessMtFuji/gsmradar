@@ -1,6 +1,6 @@
 // The developer tool that onboards a store on its own: from pages already loaded it proposes a recipe, the
 // language of the words the store's search understands, and its shipping terms. Pure: no browser, no network.
-// See docs/superpowers/specs (wspierane hurtownie, §6). A wrong price or a wrong "in stock" is worse than no
+// A wrong price or a wrong "in stock" is worse than no
 // recipe, and made-up shipping data is worse than none: everything not read on the page is left out.
 import { createMatcher } from '../shared/filter';
 import { withPartWords } from '../shared/partWords';

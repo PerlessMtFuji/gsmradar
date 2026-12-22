@@ -29,7 +29,7 @@ export function prepareSession(partition: string): Electron.Session {
     // The language is the store's own and fixed, never the system's; a session that is no store's asks for Polish.
     const storeId = storeIdOfPartition(partition);
     const lang = storeId === null ? undefined : pageLangOf(storeId);
-    ses.setUserAgent(ses.getUserAgent().replace(/\s(Electron|wycena-czesci)\/\S+/gi, ''), acceptLanguage(lang));
+    ses.setUserAgent(ses.getUserAgent().replace(/\s(Electron|gsmradar)\/\S+/gi, ''), acceptLanguage(lang));
     // Shop pages get no camera, microphone, location, notifications or anything else that asks.
     ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     ses.setPermissionCheckHandler(() => false);

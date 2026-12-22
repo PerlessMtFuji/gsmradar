@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { releaseProblems } from '../../scripts/check-release.mjs';
 
-const ready = { version: '1.0.0', usageUrl: 'https://wycena-licznik.example.workers.dev/', dirty: false, tag: 'v1.0.0' };
+const ready = { version: '1.0.0', usageUrl: 'https://gsmradar-licznik.example.workers.dev/', dirty: false, tag: 'v1.0.0' };
 
 describe('releaseProblems', () => {
   it('has nothing against a tagged, committed version with the counter set', () => {

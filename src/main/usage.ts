@@ -2,7 +2,7 @@ import { PERIOD_KINDS, type PeriodKind, type Periods } from '../shared/periods';
 import { dataFile, readJson, writeJson } from './settings';
 
 /** Address of the counter (licznik/); empty = nothing is sent. */
-export const USAGE_URL: string = 'https://wycena-licznik.perlessmtfuji.workers.dev/';
+export const USAGE_URL: string = 'https://gsmradar-licznik.perlessmtfuji.workers.dev/';
 
 const SEND_TIMEOUT_MS = 10_000;
 const FILE = 'usage.json';
@@ -32,7 +32,7 @@ export async function sendUsage(kinds: PeriodKind[], url: string = USAGE_URL): P
   try {
     const response = await fetch(url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'user-agent': 'wycena-czesci' },
+      headers: { 'content-type': 'application/json', 'user-agent': 'gsmradar' },
       body: JSON.stringify({ periods: kinds }),
       redirect: 'manual',
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),

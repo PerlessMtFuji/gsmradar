@@ -2,7 +2,6 @@
 // Everything that touches the page runs in a separate isolated world, so the store's own scripts cannot see or
 // change our state; what comes back (an observed search, a pick result) is treated as untrusted data.
 // The page scripts are self-contained functions turned into strings: they must not use anything from this module.
-// See docs/superpowers/specs/2026-12-09-kreator-hurtowni-design.md, "Okno kreatora", "Bezpieczeństwo".
 import { randomUUID } from 'node:crypto';
 import { CHALLENGE_SELECTORS, type SearchStart } from '../core/adapter';
 import type { PageDriver } from '../core/runner';
