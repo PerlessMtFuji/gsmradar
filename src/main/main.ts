@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { adapters } from '../adapters';
@@ -322,7 +323,10 @@ async function main(): Promise<void> {
   if (process.env['ELECTRON_RENDERER_URL']) await session.defaultSession.clearCache().catch(() => undefined);
 
   // Loaded before the window exists: once it does, its requests must find their handlers at once.
-  const updateSource = app.isPackaged ? configureUpdater((await import('electron-updater')).autoUpdater) : noUpdates();
+  // Required, not imported: Electron's import() of this package does not see its lazily defined `autoUpdater`.
+  const updateSource = app.isPackaged
+    ? configureUpdater((createRequire(__filename)('electron-updater') as typeof import('electron-updater')).autoUpdater)
+    : noUpdates();
 
   const mainWindow = createMainWindow();
   const getSettings = registerIpc(mainWindow, registry, { smoke: smokeAt !== -1 });
