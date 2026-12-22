@@ -278,6 +278,11 @@ async function main(): Promise<void> {
   }
 
   registerThumbScheme();
+  // Packaged windows inherit the icon embedded in GSMRadar.exe.
+  if (!app.isPackaged && process.platform === 'win32') {
+    const icon = join(app.getAppPath(), 'resources/icon.ico');
+    app.on('browser-window-created', (_, window) => window.setIcon(icon));
+  }
   await app.whenReady();
 
   if (onboardAt !== -1) {

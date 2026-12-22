@@ -51,6 +51,7 @@
       "releaseType": "draft"
     },
     "win": {
+      "icon": "resources/icon.ico",
       "artifactName": "GSMRadar-Setup-${version}.${ext}",
       "target": [
         {

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>GSMRadar</title>
+  <rect x="8" y="8" width="240" height="240" rx="32" fill="#fff" stroke="#111315" stroke-width="16"/>
+  <path fill="#111315" d="M112 41.467 A88 88 0 1 0 216 128 H112 V160 H171.497
+    A54 54 0 1 1 112 76.425 Z"/>
+  <path fill="#f26a1b" d="M128 112 V32 A80 80 0 0 1 208 112 H176 A48 48 0 0 0 128 64 V80 A32 32 0 0 1 160 112 Z"/>
+</svg>
