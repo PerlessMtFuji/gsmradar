@@ -12,6 +12,7 @@
     "update-phones": "node scripts/update-phones.mjs",
     "capture": "electron-vite build && electron . --capture",
     "onboard": "electron-vite build && electron . --onboard",
+    "licznik": "npx wrangler d1 execute wycena-licznik --remote --config licznik/wrangler.jsonc --command \"SELECT period, count FROM counts ORDER BY period DESC LIMIT 60\"",
     "dist": "electron-vite build && electron-builder --win nsis --x64"
   },
   "devDependencies": {

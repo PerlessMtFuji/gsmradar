@@ -3,5 +3,6 @@ out
 dist
 tests/fixtures/private
 .superpowers
+.wrangler
 onboarding/pages/
 onboarding/report.md
