@@ -5,6 +5,21 @@ Jedno wyszukanie części w kilku hurtowniach GSM naraz, z cenami takimi, jakie 
 Wbudowane hurtownie: mar-cell.pl, gsmok.pl, magboss.pl, mobilesentrix.eu, mobileparts.shop, ccsonline.biz.pl. Do tego 17 wspieranych
 (opisane w `docs/stores.md`) i własne, które dodasz sam.
 
+## Instalacja
+
+Pobierz `Wycena-Czesci-Setup-….exe` z [wydań na GitHubie](https://github.com/PerlessMtFuji/wycena-czesci/releases) i uruchom.
+Instalator nie jest podpisany, więc Windows pokaże okno „System Windows ochronił ten komputer”. Kliknij **Więcej informacji**,
+a potem **Uruchom mimo to**. Program instaluje się tylko dla Twojego konta i nie wymaga uprawnień administratora.
+
+### Aktualizacje
+
+Program sam sprawdza po starcie i co 4 godziny, czy jest nowsza wersja, i pobiera ją w tle. Gdy jest gotowa, nad wynikami
+pojawia się pasek z przyciskiem **Uruchom ponownie**. Bez klikania zainstaluje się przy zamknięciu programu. Program nigdy
+nie uruchamia się ponownie sam, a ustawienia i logowania do hurtowni zostają.
+
+W ustawieniach, w grupie **Program**, widać numer wersji i jest przycisk **Sprawdź aktualizacje**. Wersja 0.1.0 nie umie się
+aktualizować: kto ją ma, raz instaluje nowszą ręcznie.
+
 ## Używanie
 
 1. Przy pierwszym uruchomieniu zaznacz swoje hurtownie na arkuszu „Wybierz swoje hurtownie” i kliknij **Gotowe**. Nic nie jest zaznaczone z góry, a na początek nie musisz się nigdzie logować. Pod nazwą widać wyjątki: „ceny tylko po zalogowaniu” i ceny w obcej walucie. Wybór zmienisz później przyciskiem **Hurtownie i ustawienia**.
@@ -73,6 +88,28 @@ Co znaczą napisy:
 - Niektórych hurtowni nie da się dodać: mają nietypową budowę, wyniki bez powtarzalnych kart albo cenę widoczną dopiero na stronie produktu. Kreator powie to wprost.
 - Każda dodana hurtownia to jedno ukryte okno więcej przy każdym szukaniu. Przy kilkunastu hurtowniach wyszukiwanie będzie wolniejsze. Limitu w tej wersji nie ma.
 
+## Co program wysyła
+
+**Do hurtowni** — to, co przeglądarka: wpisaną frazę i sesję logowania, tylko do hurtowni, które wybrałeś.
+
+**Licznik użycia** — żeby autor wiedział, ile osób używa programu. Gdy zaczyna się nowy dzień, tydzień albo miesiąc, włączony
+program wysyła dokładnie to, z tymi okresami, które właśnie się zaczęły:
+
+```
+{"periods":["day","week","month"]}
+```
+
+Nie ma w tym identyfikatora, wersji programu, systemu, fraz, hurtowni ani cen. Serwer dodaje 1 do licznika dnia, tygodnia
+i miesiąca; nie da się z niego odczytać, kto to był ani czy to ta sama osoba co wczoraj. Program mówi o liczniku przy pierwszym uruchomieniu
+i nic nie wysyła, zanim tego nie pokaże. Wyłączysz go przyciskiem **Nie wysyłaj** albo w ustawieniach, w grupie **Program**
+(„Wysyłaj anonimową informację, że program jest używany”). Kod serwera jest w `licznik/`.
+
+**Sprawdzanie aktualizacji** — pyta GitHuba o najnowsze wydanie. Identyfikator, który używana do tego biblioteka zwykle losuje
+dla każdej instalacji, jest zastąpiony samymi zerami.
+
+GitHub i Cloudflare (tam działa licznik) technicznie widzą adres IP, z którego przychodzi połączenie, jak każda strona w internecie.
+Licznik go nie zapisuje.
+
 ## Gdy hurtownia przestaje działać
 
 W oknie hurtowni wyszukaj cokolwiek ręcznie i wybierz **Zapisz stronę do diagnostyki**.
@@ -88,7 +125,23 @@ npm test           # testy
 npm run dist       # instalator Windows w dist/
 ```
 
-Dodanie hurtowni:
+### Wydanie nowej wersji
+
+`npm run dist` buduje instalator tylko u Ciebie. Wydanie dla użytkowników:
+
+1. Podnieś `version` w `package.json` (postać `1.2.3`) i zacommituj wszystko.
+2. Oznacz ten commit i wypchnij go razem z tagiem: `git tag v1.2.3`, `git push origin HEAD v1.2.3`.
+3. Daj budowaniu dostęp do GitHuba, w PowerShellu: `$env:GH_TOKEN = gh auth token`.
+4. `npm run release` — sprawdza adres licznika, niezacommitowane zmiany, wersję i tag, uruchamia testy, buduje i wysyła na
+   GitHuba **szkic** wydania z plikami `.exe`, `.exe.blockmap` i `latest.yml`.
+5. Obejrzyj szkic na GitHubie i kliknij **Publish release**. Dopiero wtedy programy użytkowników zobaczą nową wersję.
+
+Nie zmieniaj `name` ani `appId` w `package.json`: od nich zależy folder z ustawieniami i logowaniami użytkowników.
+Aktualizacje nie są podpisane, więc ich bezpieczeństwo zależy od konta na GitHubie — włącz w nim logowanie dwuskładnikowe.
+
+Ile osób używa programu: `npm run licznik` (opis w `licznik/README.md`).
+
+### Dodanie hurtowni
 
 1. Nowy plik `src/adapters/<id>.ts` zgodny z `StoreAdapter` (`src/core/adapter.ts`) i wpis w `src/adapters/index.ts`.
 2. Zapis strony wyników i strony bez wyników:
@@ -145,3 +198,8 @@ błędzie (brak pliku, zły kształt) kończy się kodem 1 i nie zmienia `resour
 `git diff resources/phones.json`, uruchom `npm test` i zacommituj plik.
 
 Co wiadomo o poszczególnych sklepach: `docs/stores.md`. Projekt i plan: `docs/superpowers/`.
+
+## Licencja
+
+Kod jest dostępny publicznie na licencji [PolyForm Shield 1.0.0](LICENSE.md). Wolno go używać, także w pracy serwisu, zmieniać
+i przekazywać dalej. Nie wolno wydawać z niego programu, który konkuruje z tym, nawet za darmo. To nie jest licencja open source.

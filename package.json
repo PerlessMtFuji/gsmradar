@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Wyszukiwarka części w hurtowniach GSM",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE.md",
   "main": "out/main/main.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -13,7 +14,8 @@
     "capture": "electron-vite build && electron . --capture",
     "onboard": "electron-vite build && electron . --onboard",
     "licznik": "npx wrangler d1 execute wycena-licznik --remote --config licznik/wrangler.jsonc --command \"SELECT period, count FROM counts ORDER BY period DESC LIMIT 60\"",
-    "dist": "electron-vite build && electron-builder --win nsis --x64"
+    "dist": "electron-vite build && electron-builder --win nsis --x64 --publish never",
+    "release": "node scripts/check-release.mjs && npm test && electron-vite build && electron-builder --win nsis --x64 --publish always"
   },
   "devDependencies": {
     "@types/jsdom": "^30.0.0",
@@ -39,7 +41,17 @@
       "out/**/*",
       "package.json"
     ],
+    "extraFiles": [
+      "LICENSE.md"
+    ],
+    "publish": {
+      "provider": "github",
+      "owner": "PerlessMtFuji",
+      "repo": "wycena-czesci",
+      "releaseType": "draft"
+    },
     "win": {
+      "artifactName": "Wycena-Czesci-Setup-${version}.${ext}",
       "target": [
         {
           "target": "nsis",
