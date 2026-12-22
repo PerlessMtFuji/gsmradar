@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { openList, readSettings, renderSettings, toggleList } from '../../src/renderer/settingsView';
+import { openList, readSettings, renderSettings, renderUpdateLine, toggleList } from '../../src/renderer/settingsView';
 import type { StoreInfo } from '../../src/shared/api';
 import type { ShippingInfo } from '../../src/shared/shipping';
 import { DEFAULT_SETTINGS, type Settings } from '../../src/shared/types';
@@ -365,5 +365,42 @@ describe('switches of the filtering', () => {
     el.querySelector<HTMLInputElement>('input[name=useSynonyms]')!.checked = true;
     el.querySelector<HTMLInputElement>('input[name=rawResults]')!.checked = false;
     expect(readSettings(el, s)).toMatchObject({ useSynonyms: true, useVariants: false, rawResults: false });
+  });
+});
+
+describe('the program itself in the settings', () => {
+  const withApp = (over: Partial<Settings> = {}): HTMLElement => {
+    const el = document.createElement('section');
+    renderSettings(el, stores, { ...settings, ...over }, undefined, { version: '1.0.0', update: { kind: 'current' } });
+    return el;
+  };
+  const group = (el: HTMLElement) => [...el.querySelectorAll('fieldset')].find((f) => f.querySelector('legend')?.textContent === 'Program');
+  const count = (el: HTMLElement) => el.querySelector<HTMLInputElement>('input[name=countUse]')!;
+
+  it('shows the version, a button to look for a newer one and what came of it', () => {
+    const set = group(withApp())!;
+    expect(set.textContent).toContain('Wersja 1.0.0');
+    expect(set.querySelector('button.check-updates')?.textContent).toBe('Sprawdź aktualizacje');
+    expect(set.querySelector('[role=status]')?.textContent).toBe('Masz najnowszą wersję.');
+  });
+  it('is left out when nothing is known about the program', () => {
+    expect(group(panel())).toBeUndefined();
+  });
+  it('replaces only the text of the status line', () => {
+    const el = withApp();
+    const line = el.querySelector('[role=status]')!;
+    renderUpdateLine(el, { kind: 'downloading', version: '<i>2</i>' });
+    expect(el.querySelector('[role=status]')).toBe(line);
+    expect(line.textContent).toBe('Pobieram wersję <i>2</i>…');
+    expect(() => renderUpdateLine(panel(), { kind: 'idle' })).not.toThrow();
+  });
+  it('reads the switch of the counter back, and leaves it alone when it is not shown', () => {
+    const el = withApp();
+    expect(count(el).checked).toBe(true);
+    expect(count(el).closest('label')?.textContent).toContain('Wysyłaj anonimową informację, że program jest używany');
+    count(el).checked = false;
+    expect(readSettings(el, settings).countUse).toBe(false);
+    expect(count(withApp({ countUse: false })).checked).toBe(false);
+    expect(readSettings(panel(), { ...settings, countUse: false, countNoticeSeen: true })).toMatchObject({ countUse: false, countNoticeSeen: true });
   });
 });

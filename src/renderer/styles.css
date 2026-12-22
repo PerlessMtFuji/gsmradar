@@ -269,6 +269,34 @@ header {
   color: #fff;
 }
 
+/* ---- What the program itself has to say: one sheet in the page's own flow, never over the results ---- */
+
+#banner {
+  flex: none;
+  margin: 4px var(--pad) 8px;
+  border: var(--frame);
+  border-radius: var(--r);
+  background: var(--panel);
+  font-size: 14px;
+}
+
+.banner-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 7px 14px;
+}
+
+.banner-row + .banner-row {
+  border-top: 1px solid var(--line);
+}
+
+.banner-row p {
+  flex: 1 1 320px;
+  margin: 0;
+}
+
 /* ---- Two columns: the list scrolls, the stores stand beside it ---- */
 
 #layout {
@@ -349,6 +377,7 @@ header {
 #toolbar button,
 #toolbar .options label:has(input[type='checkbox']),
 #settings button,
+#banner button,
 .start-all,
 .start-example {
   padding: 5px 12px;
@@ -364,6 +393,7 @@ header {
 #toolbar button:hover,
 #toolbar .options label:has(input[type='checkbox']):hover,
 #settings button:hover,
+#banner button:hover,
 .start-all:hover,
 .start-example:hover {
   background: var(--hover);
@@ -1288,6 +1318,7 @@ button.store[data-state='action'] .store-status {
 /* Each entry is a row of the sheet. */
 #settings fieldset > label,
 #settings .store-entry,
+#settings .app-entry,
 #settings .ship-entry {
   clear: both;
   display: flex;
@@ -1349,6 +1380,21 @@ button.store[data-state='action'] .store-status {
   width: 84px;
   color: var(--text);
   text-align: right;
+}
+
+#settings .app-entry {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+#settings .app-entry button {
+  padding: 3px 10px;
+  font-size: 14px;
+}
+
+.update-line {
+  font-size: 14px;
+  color: var(--muted);
 }
 
 #settings fieldset > button {

@@ -12,13 +12,14 @@
 //   podglad.html?szukaj&duzo         14 more stores selected, for the long lists in the settings
 //   podglad.html?puste        the first run: the program's own 23 stores, none selected. GSMOK answers as to a guest and
 //                             CCS Online asks for a login, until "Zaloguj" is clicked and the search repeated
+//   podglad.html?pasek        an update is ready and the counter is announced (also with ?szukaj&ustawienia)
 //
 // Without ?szukaj a search typed by hand answers over about two seconds, as the stores would.
 
 import { adapters } from '../adapters';
 import { createStoreRegistry, sanitizeSupported } from '../core/recipeStore';
 import { storeInfos } from '../core/storeInfo';
-import type { Api, StoreInfo } from '../shared/api';
+import type { Api, StoreInfo, UpdateState } from '../shared/api';
 import type { ShippingInfo } from '../shared/shipping';
 import { DEFAULT_SETTINGS, type Currency, type Lexicon, type Product, type Settings, type StoreStatus, type StoreUpdate, type VatMode } from '../shared/types';
 import { supportedRaw } from '../stores/supported';
@@ -26,6 +27,8 @@ import { supportedRaw } from '../stores/supported';
 const params = new URLSearchParams(location.search);
 const instant = params.has('szukaj');
 const firstRun = params.has('puste');
+const withBanner = params.has('pasek');
+const update: UpdateState = withBanner ? { kind: 'ready', version: '1.1.0' } : { kind: 'idle' };
 
 const shipping = (cost: number, freeFrom?: number): ShippingInfo => ({
   currency: 'PLN',
@@ -79,6 +82,7 @@ let settings: Settings = {
   ...DEFAULT_SETTINGS,
   // Outside ?puste the user is past onboarding, as anyone with stores chosen in an earlier version.
   startDone: !firstRun,
+  countNoticeSeen: !withBanner,
   enabledStores: firstRun ? [] : STORES.slice(0, params.has('duzo') ? STORES.length : 9).map((s) => s.id),
 };
 
@@ -254,7 +258,7 @@ const api: Api = {
   addStore: done,
   reteachStore: done,
   removeStore: done,
-  getAppInfo: () => Promise.resolve({ version: '1.0.0', update: { kind: 'idle' } }),
+  getAppInfo: () => Promise.resolve({ version: '1.0.0', update }),
   onUpdateState() {},
   checkUpdates: done,
   restartToUpdate: done,

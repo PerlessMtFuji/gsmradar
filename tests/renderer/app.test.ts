@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Api, StoreInfo } from '../../src/shared/api';
+import type { Api, StoreInfo, UpdateState } from '../../src/shared/api';
 import { DEFAULT_SETTINGS, type Product, type Settings, type StoreUpdate } from '../../src/shared/types';
 
 const html = readFileSync(resolve(__dirname, '../../src/renderer/index.html'), 'utf-8');
@@ -23,7 +23,7 @@ let push: (u: StoreUpdate) => void;
 let changeStores: (stores: StoreInfo[]) => void;
 let api: { [K in keyof Api]: ReturnType<typeof vi.fn> };
 let initialStores: StoreInfo[] = [{ id: 'gsmok', name: 'GSMOK', userAdded: false, currency: 'PLN', supported: false, overridesSupported: false }];
-let settings: Settings = { ...DEFAULT_SETTINGS, enabledStores: ['gsmok', 'u-nowa-pl'], sort: 'title', startDone: true };
+let settings: Settings = { ...DEFAULT_SETTINGS, enabledStores: ['gsmok', 'u-nowa-pl'], sort: 'title', startDone: true, countNoticeSeen: true };
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -1363,5 +1363,117 @@ describe('controls touched before the settings have loaded', () => {
     expect($<HTMLInputElement>('#settings input[name=compareVat][value=netto]').checked).toBe(true);
     expect($<HTMLInputElement>('#settings input[name=rawResults]').checked).toBe(false);
     expect($<HTMLInputElement>('#settings input[name=store][value=gsmok]').checked).toBe(true);
+  });
+});
+
+describe('the banner: a ready update and the notice about the counter', () => {
+  const before = settings;
+  let updateState: (s: UpdateState) => void;
+  const watch = { onUpdateState: (cb: (s: UpdateState) => void) => void (updateState = cb) };
+  const open = async (over: Partial<Settings> = {}, delayed: Partial<Api> = {}): Promise<void> => {
+    settings = { ...before, ...over };
+    await start({ ...watch, ...delayed });
+  };
+  afterAll(() => {
+    settings = before;
+  });
+  const banner = () => $('#banner');
+  const notice = () => banner().textContent!.includes('Program raz dziennie wysyła');
+  const press = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent === text)!.click();
+  const saved = () => api.setSettings.mock.lastCall?.[0] as Settings;
+
+  it('shows the notice once and remembers at once that it was shown, with the counter left on', async () => {
+    await open({ countNoticeSeen: false });
+    expect(notice()).toBe(true);
+    expect(api.setSettings).toHaveBeenCalledTimes(1);
+    expect(saved()).toEqual({ ...settings, countNoticeSeen: true, countUse: true });
+  });
+
+  it('does not show the notice again', async () => {
+    await open({ countNoticeSeen: true });
+    expect(banner().hidden).toBe(true);
+    expect(api.setSettings).not.toHaveBeenCalled();
+  });
+
+  it('keeps the notice until it is clicked, whatever else is saved', async () => {
+    await open({ countNoticeSeen: false });
+    $('#view-grid').click();
+    await flush();
+    expect(saved()).toMatchObject({ resultView: 'grid', countNoticeSeen: true });
+    expect(notice()).toBe(true);
+  });
+
+  it('"Rozumiem" only hides it and gives the keyboard back to the query', async () => {
+    await open({ countNoticeSeen: false });
+    press('Rozumiem');
+    expect(banner().hidden).toBe(true);
+    expect(api.setSettings).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe($('#query'));
+  });
+
+  it('"Nie wysyłaj" hides it and switches the counter off', async () => {
+    await open({ countNoticeSeen: false });
+    press('Nie wysyłaj');
+    await flush();
+    expect(banner().hidden).toBe(true);
+    expect(saved()).toMatchObject({ countUse: false, countNoticeSeen: true });
+    expect(document.activeElement).toBe($('#query'));
+  });
+
+  it('"Nie wysyłaj" holds when the settings are open and another field is changed next', async () => {
+    await open({ countNoticeSeen: false });
+    $('#settings-link').click();
+    press('Nie wysyłaj');
+    expect($<HTMLInputElement>('#settings input[name=countUse]').checked).toBe(false);
+    $('#settings input[name=rawResults]').click();
+    await flush();
+    expect(saved()).toMatchObject({ rawResults: true, countUse: false });
+  });
+
+  it('shows an update that was ready before the window asked', async () => {
+    await open({ countNoticeSeen: true }, { getAppInfo: async () => ({ version: '1.0.0', update: { kind: 'ready', version: '1.1.0' } }) });
+    expect(banner().textContent).toContain('Nowa wersja 1.1.0 jest gotowa.');
+  });
+
+  it('does not lose an update that gets ready while the rest is still loading', async () => {
+    let load = (): void => undefined;
+    const stores = new Promise<StoreInfo[]>((done) => (load = () => done(initialStores)));
+    await open({ countNoticeSeen: true }, { getStores: () => stores });
+    updateState({ kind: 'ready', version: '1.1.0' });
+    load();
+    await flush();
+    expect(banner().textContent).toContain('Nowa wersja 1.1.0 jest gotowa.');
+  });
+
+  it('does not take the focus from the query being typed', async () => {
+    await open({ countNoticeSeen: true });
+    $('#query').focus();
+    updateState({ kind: 'ready', version: '1.1.0' });
+    expect(banner().hidden).toBe(false);
+    expect(document.activeElement).toBe($('#query'));
+  });
+
+  it('restarts and checks only on a click', async () => {
+    await open({ countNoticeSeen: true });
+    updateState({ kind: 'ready', version: '1.1.0' });
+    expect(api.restartToUpdate).not.toHaveBeenCalled();
+    press('Uruchom ponownie');
+    expect(api.restartToUpdate).toHaveBeenCalledTimes(1);
+    $('#settings-link').click();
+    expect($('#settings').textContent).toContain('Wersja 1.0.0');
+    expect(api.checkUpdates).not.toHaveBeenCalled();
+    press('Sprawdź aktualizacje');
+    expect(api.checkUpdates).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes only the status line of open settings, so a half-typed cost stays', async () => {
+    await open({ countNoticeSeen: true });
+    $('#settings-link').click();
+    const cost = $<HTMLInputElement>('#settings input[name=shipCost]');
+    cost.value = '12,';
+    updateState({ kind: 'checking' });
+    expect($('#settings [role=status]').textContent).toBe('Sprawdzam…');
+    expect($<HTMLInputElement>('#settings input[name=shipCost]')).toBe(cost);
+    expect(cost.value).toBe('12,');
   });
 });

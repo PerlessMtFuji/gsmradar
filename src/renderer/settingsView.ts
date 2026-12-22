@@ -1,8 +1,9 @@
-import type { StoreInfo } from '../shared/api';
+import type { StoreInfo, UpdateState } from '../shared/api';
 import { sanitizeSettings, selectedStores } from '../shared/settings';
 import { convertVat } from '../shared/price';
 import type { ShippingInfo, ShippingOverride } from '../shared/shipping';
 import type { Lexicon, Settings } from '../shared/types';
+import { updateText } from './bannerView';
 import { renderLexicon } from './lexiconView';
 
 function fieldset(legend: string): HTMLFieldSetElement {
@@ -163,8 +164,37 @@ function readShipping(container: HTMLElement, base: Settings['shippingOverrides'
   return out;
 }
 
+/** The program itself: its version, its updates and the counter it reports to. */
+function programFieldset(app: { version: string; update: UpdateState }, settings: Settings): HTMLFieldSetElement {
+  const set = fieldset('Program');
+  const row = document.createElement('div');
+  row.className = 'app-entry';
+  const version = document.createElement('span');
+  version.textContent = `Wersja ${app.version}`;
+  const line = document.createElement('span');
+  line.className = 'update-line';
+  line.setAttribute('role', 'status');
+  line.textContent = updateText(app.update);
+  row.append(version, button('check-updates', 'Sprawdź aktualizacje'), line);
+  const count = input('checkbox', { name: 'countUse', checked: settings.countUse });
+  set.append(row, labelled(count, 'Wysyłaj anonimową informację, że program jest używany'));
+  return set;
+}
+
+/** Says anew where the update stands; the rest of the panel, half-typed fields included, stays as it is. */
+export function renderUpdateLine(container: HTMLElement, s: UpdateState): void {
+  const line = container.querySelector('.update-line');
+  if (line) line.textContent = updateText(s);
+}
+
 /** The whole panel; with a lexicon, its synonym editor at the end. A list the user unfolded stays so when the panel is drawn again. */
-export function renderSettings(container: HTMLElement, stores: StoreInfo[], settings: Settings, lexicon?: Lexicon): void {
+export function renderSettings(
+  container: HTMLElement,
+  stores: StoreInfo[],
+  settings: Settings,
+  lexicon?: Lexicon,
+  app?: { version: string; update: UpdateState },
+): void {
   const isOpen = (name: ListName): boolean => container.querySelector<HTMLElement>(`[data-list=${name}]`)?.dataset['open'] === 'true';
   // Nothing is ticked for the user: a store is searched only once they tick it here.
   const selected = selectedStores(stores, settings);
@@ -201,6 +231,7 @@ export function renderSettings(container: HTMLElement, stores: StoreInfo[], sett
     ...(selected.length > 0 ? [shippingFieldset(selected, settings, isOpen('shipping'))] : []),
     vatSet,
     otherSet,
+    ...(app ? [programFieldset(app, settings)] : []),
     ...(lexicon ? renderLexicon(lexicon, settings) : []),
   );
 }
@@ -209,13 +240,14 @@ export function renderSettings(container: HTMLElement, stores: StoreInfo[], sett
 export function readSettings(container: HTMLElement, base: Settings): Settings {
   const stores = [...container.querySelectorAll<HTMLInputElement>('input[name=store]')];
   const seconds = Number.parseFloat(container.querySelector<HTMLInputElement>('input[name=timeout]')?.value ?? '');
-  const ticked = (name: 'rawResults' | 'useSynonyms' | 'useVariants'): boolean =>
+  const ticked = (name: 'rawResults' | 'useSynonyms' | 'useVariants' | 'countUse'): boolean =>
     container.querySelector<HTMLInputElement>(`input[name=${name}]`)?.checked ?? base[name];
   return sanitizeSettings({
     ...base,
     rawResults: ticked('rawResults'),
     useSynonyms: ticked('useSynonyms'),
     useVariants: ticked('useVariants'),
+    countUse: ticked('countUse'),
     enabledStores: stores.filter((s) => s.checked).map((s) => s.value),
     timeoutMs: Number.isFinite(seconds) ? seconds * 1000 : undefined,
     compareVat: container.querySelector<HTMLInputElement>('input[name=compareVat]:checked')?.value,

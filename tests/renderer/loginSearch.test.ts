@@ -71,6 +71,8 @@ beforeEach(async () => {
     setSettings: async (next) => (settings = next),
     getLexicon: async () => ({ synonyms: [], variants: [] }),
     loginStore: async () => undefined,
+    getAppInfo: async () => ({ version: '1.0.0', update: { kind: 'idle' } }),
+    onUpdateState: () => undefined,
   };
   (window as unknown as { api: unknown }).api = api;
   const doc = new DOMParser().parseFromString(html, 'text/html');

@@ -1,13 +1,14 @@
-import type { Api, StoreInfo } from '../shared/api';
+import type { Api, StoreInfo, UpdateState } from '../shared/api';
 import { arrangeResults, NO_FILTERS, type Filters, type ResultSection } from '../shared/arrange';
 import { clampScale, dropStore, enableStore, selectedStores } from '../shared/settings';
 import { effectiveShipping } from '../shared/shipping';
 import { DEFAULT_SETTINGS, type Lexicon, type Product, type Quality, type ResultView, type Settings, type SortKey, type StoreStatus } from '../shared/types';
+import { renderBanner } from './bannerView';
 import { createFilterBar } from './filtersView';
 import { play, snapshot } from './motion';
 import { addGroup, addSynonym, addVariant, removeGroup, removeSynonym, removeVariant } from '../shared/lexicon';
 import { lexiconAdd, lexiconClick, type LexiconEdit } from './lexiconView';
-import { openList, readSettings, renderSettings, toggleList } from './settingsView';
+import { openList, readSettings, renderSettings, renderUpdateLine, toggleList } from './settingsView';
 import { loginRowsAfter, startEnds } from './startState';
 import { firstSearchHint, renderLoginCard, renderPicker } from './startView';
 import { observeThumbs, resetThumbCache } from './thumbs';
@@ -39,6 +40,7 @@ const summary = $('summary');
 const storesColumn = $('stores');
 const startCard = $('start-card');
 const settingsPanel = $('settings');
+const banner = $('banner');
 const settingsToggles = [$('settings-link')];
 
 let stores: StoreInfo[] = [];
@@ -48,6 +50,9 @@ let settings: Settings = DEFAULT_SETTINGS;
 /** The stores and settings have arrived; until then nothing is known about the selection. */
 let loaded = false;
 let lexicon: Lexicon = { synonyms: [], variants: [] };
+let appInfo: { version: string; update: UpdateState } = { version: '', update: { kind: 'idle' } };
+/** The notice about the counter is on screen: from the first run that has one until a click on it. */
+let countNotice = false;
 /** Narrows the current results only; every new search starts unfiltered. */
 let filters: Filters = NO_FILTERS;
 /** The store the results are narrowed to from the stores column, or null. */
@@ -274,7 +279,7 @@ function openSettings(): void {
   syncSettingsToggles();
   // Opened anew, the long lists start folded, so the settings under them are in reach.
   settingsPanel.replaceChildren();
-  renderSettings(settingsPanel, stores, settings, lexicon);
+  renderSettings(settingsPanel, stores, settings, lexicon, appInfo);
   // With no store chosen yet, choosing them is what the panel was opened for.
   if (selectedStores(stores, settings).length === 0) openList(settingsPanel, 'stores');
   settingsPanel.querySelector<HTMLElement>('.close-settings')?.focus();
@@ -523,7 +528,7 @@ settingsPanel.addEventListener('change', (event) => {
   pruneUnselected();
   // A changed selection changes the count and the shipping fields; other fields leave the panel as typed.
   if (storeId !== undefined && !settingsPanel.hidden) {
-    renderSettings(settingsPanel, stores, settings, lexicon);
+    renderSettings(settingsPanel, stores, settings, lexicon, appInfo);
     [...settingsPanel.querySelectorAll<HTMLInputElement>('input[name=store]')].find((box) => box.value === storeId)?.focus();
   }
   // Switched off, the editor folds down to its switch.
@@ -542,6 +547,7 @@ settingsPanel.addEventListener('click', (event) => {
   else if (target.closest('.toggle-all-stores')) toggleAllStores();
   else if (target.closest('.close-settings')) closeSettings();
   else if (target.closest('.add-store')) void window.api.addStore();
+  else if (target.closest('.check-updates')) void window.api.checkUpdates();
   else {
     const reteach = target.closest<HTMLElement>('button.reteach-store')?.dataset['storeId'];
     const remove = target.closest<HTMLElement>('button.remove-store')?.dataset['storeId'];
@@ -558,7 +564,7 @@ function toggleAllStores(): void {
   save(readSettings(settingsPanel, settings));
   pruneUnselected();
   if (!settingsPanel.hidden) {
-    renderSettings(settingsPanel, stores, settings, lexicon);
+    renderSettings(settingsPanel, stores, settings, lexicon, appInfo);
     settingsPanel.querySelector<HTMLElement>('.toggle-all-stores')?.focus({ preventScroll: true });
   }
   render();
@@ -608,7 +614,7 @@ function focusAfter(edit: LexiconEdit, groups: number): void {
 function redrawSettings(): void {
   const scrollers = [settingsPanel, $('main-col'), document.scrollingElement].filter((e): e is Element => e instanceof Element);
   const kept = scrollers.map((e) => e.scrollTop);
-  renderSettings(settingsPanel, stores, settings, lexicon);
+  renderSettings(settingsPanel, stores, settings, lexicon, appInfo);
   scrollers.forEach((e, i) => (e.scrollTop = kept[i] ?? 0));
 }
 
@@ -629,6 +635,29 @@ async function editLexicon(edit: LexiconEdit): Promise<void> {
   focusAfter(edit, lexicon.synonyms.length);
 }
 
+function drawBanner(): void {
+  renderBanner(banner, { update: appInfo.update, countNotice });
+}
+
+banner.addEventListener('click', (event) => {
+  const target = event.target as HTMLElement;
+  if (target.closest('.banner-restart')) {
+    void window.api.restartToUpdate();
+    return;
+  }
+  const decline = target.closest('.banner-decline') !== null;
+  if (!decline && !target.closest('.banner-ok')) return;
+  countNotice = false;
+  if (decline) {
+    save({ ...settings, countUse: false });
+    // Open settings are read back whole at their next change: a box left ticked would switch the counter on again.
+    const box = settingsPanel.querySelector<HTMLInputElement>('input[name=countUse]');
+    if (box) box.checked = false;
+  }
+  drawBanner();
+  queryInput.focus();
+});
+
 function setStores(next: StoreInfo[]): void {
   stores = next;
   storeNames = new Map(stores.map((s) => [s.id, s.name]));
@@ -645,22 +674,41 @@ function storesChanged(next: StoreInfo[]): void {
   for (const store of added) settings = enableStore(settings, store.id);
   pruneUnselected();
   if (!settingsPanel.hidden) {
-    renderSettings(settingsPanel, stores, settings, lexicon);
+    renderSettings(settingsPanel, stores, settings, lexicon, appInfo);
     // A store just added stands at the end of the list: show it.
     if (added.length > 0) openList(settingsPanel, 'stores');
   }
   render();
 }
 
+/** Follows the program's own update. Kept apart from the other answers: a slow one must not bring back an older state. */
+async function followUpdates(): Promise<void> {
+  window.api.onUpdateState((update) => {
+    appInfo = { ...appInfo, update };
+    drawBanner();
+    if (!settingsPanel.hidden) renderUpdateLine(settingsPanel, update);
+  });
+  appInfo = await window.api.getAppInfo();
+  drawBanner();
+}
+
 async function init(): Promise<void> {
+  const following = followUpdates();
   let initial: StoreInfo[];
   [initial, settings, lexicon] = await Promise.all([
     window.api.getStores(),
     window.api.getSettings(),
     window.api.getLexicon(),
   ]);
+  await following;
   setStores(initial);
   loaded = true;
+  if (!settings.countNoticeSeen) {
+    // Shown is enough: the counter is on by default, and a click is not a condition for it.
+    countNotice = true;
+    save({ ...settings, countNoticeSeen: true });
+    drawBanner();
+  }
   // Anything drawn before this saw no stores and opened the sheet.
   picking = false;
   sortSelect.value = settings.sort;
