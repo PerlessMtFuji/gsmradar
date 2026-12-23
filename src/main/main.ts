@@ -17,7 +17,8 @@ import { dropStore, enableStore, sanitizeSettings } from '../shared/settings';
 import type { Settings, StoreStatus } from '../shared/types';
 import { supportedRaw } from '../stores/supported';
 import { runCapture } from './capture';
-import { createElectronDriver, parseHtml, setPageLangResolver } from './electronDriver';
+import { createElectronDriver, parseHtml, setPageLangResolver, withCookieTools } from './electronDriver';
+import { encryptSavedCookies, saveCookiesAgain } from './encryptCookies';
 import { runOnboard } from './onboardRun';
 import { removeStore } from './removeStore';
 import { createSearchSession } from './searchSession';
@@ -249,6 +250,14 @@ async function main(): Promise<void> {
   const smokeAt = devArg('--smoke');
   const onboardAt = devArg('--onboard');
 
+  // Run from the project, Electron does not encrypt cookies and wipes any encrypted ones it finds, so it must
+  // never open the installed program's profile.
+  if (!app.isPackaged) {
+    const profile = `${app.getPath('userData')}-dev`;
+    app.setPath('userData', profile);
+    app.setPath('sessionData', profile);
+  }
+
   // Onboarding runs beside the user's own copy in a throw-away profile: it never sees their stores, settings
   // or sessions. The path must be set before the app is ready.
   let removeProfile = (): void => undefined;
@@ -326,6 +335,9 @@ async function main(): Promise<void> {
   // there (left by an unclean exit) fails one script silently and leaves the page blank, so start without it.
   // The installed program reads its pages from files and never uses this cache for them.
   if (process.env['ELECTRON_RENDERER_URL']) await session.defaultSession.clearCache().catch(() => undefined);
+
+  // Before the window exists, so that no store page uses these sessions yet.
+  if (app.isPackaged) await encryptSavedCookies(app.getPath('userData'), (id) => withCookieTools(id, saveCookiesAgain));
 
   // Loaded before the window exists: once it does, its requests must find their handlers at once.
   // Required, not imported: Electron's import() of this package does not see its lazily defined `autoUpdater`.

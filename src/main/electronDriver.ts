@@ -1,4 +1,4 @@
-import { BrowserWindow, session } from 'electron';
+import { BrowserWindow, session, WebContentsView } from 'electron';
 import { JSDOM } from 'jsdom';
 import type { SearchStart } from '../core/adapter';
 import { describeLoadError } from '../core/loadError';
@@ -41,6 +41,33 @@ export function prepareSession(partition: string): Electron.Session {
     preparedPartitions.add(partition);
   }
   return ses;
+}
+
+const COOKIE_TOOLS_WAIT_MS = 10_000;
+
+/**
+ * Runs `work` with DevTools commands sent to an empty page of the store's session, then writes the cookies to the
+ * disk. A view and not a window: closing the last window would end the program.
+ */
+export async function withCookieTools(storeId: string, work: (send: (method: string, params?: object) => Promise<unknown>) => Promise<void>): Promise<void> {
+  const wc = new WebContentsView({ webPreferences: { partition: storePartition(storeId), sandbox: true } }).webContents;
+  let timer: NodeJS.Timeout | undefined;
+  const run = async (): Promise<void> => {
+    await wc.loadURL('about:blank');
+    wc.debugger.attach();
+    await work((method, params) => wc.debugger.sendCommand(method, params));
+    await wc.session.cookies.flushStore();
+  };
+  try {
+    // The program waits for this before it shows its window.
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('przekroczono czas')), COOKIE_TOOLS_WAIT_MS);
+    });
+    await Promise.race([run(), late]);
+  } finally {
+    clearTimeout(timer);
+    if (!wc.isDestroyed()) wc.close();
+  }
 }
 
 export function parseHtml(html: string, url: string): Document {

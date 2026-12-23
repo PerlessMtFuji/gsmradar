@@ -68,6 +68,9 @@
       "allowToChangeInstallationDirectory": false,
       "include": "scripts/installer.nsh"
     },
+    "electronFuses": {
+      "enableCookieEncryption": true
+    },
     "electronLanguages": [
       "pl",
       "en-US"

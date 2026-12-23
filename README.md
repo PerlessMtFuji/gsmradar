@@ -20,6 +20,11 @@ nie uruchamia się ponownie sam, a ustawienia i logowania do hurtowni zostają.
 
 W ustawieniach, w grupie **Program**, widać numer wersji i jest przycisk **Sprawdź aktualizacje**.
 
+### Odinstalowanie
+
+Program zapyta, czy usunąć też jego dane: logowania do hurtowni, dodane hurtownie i ustawienia. **Nie** zostawia je na
+wypadek ponownej instalacji. Zapisy diagnostyczne w `Dokumenty\GSMRadar` zostają zawsze — usuń je sam, jeśli ich nie potrzebujesz.
+
 ## Używanie
 
 1. Przy pierwszym uruchomieniu zaznacz swoje hurtownie na arkuszu „Wybierz swoje hurtownie” i kliknij **Gotowe**. Nic nie jest zaznaczone z góry, a na początek nie musisz się nigdzie logować. Pod nazwą widać wyjątki: „ceny tylko po zalogowaniu” i ceny w obcej walucie. Wybór zmienisz później przyciskiem **Hurtownie i ustawienia**.
@@ -56,6 +61,10 @@ Karta wraca przy kolejnych szukaniach, także po ponownym uruchomieniu, dopóki 
 Gdy karty już nie ma albo program nie umie sprawdzić logowania w danej hurtowni, kliknij „otwórz” przy hurtowni w kolumnie „Twoje hurtownie”, zaloguj się w jej oknie i wyszukaj jeszcze raz. Menu okna każdej hurtowni ma też pozycję **Strona logowania**; w 17 wspieranych i w Mobileparts otwiera ona stronę główną, bo program nie zna tam osobnego adresu logowania.
 
 Program nie zna Twoich haseł — pamięta tylko sesję, tak jak przeglądarka. Logowanie w programie jest potrzebne tylko po to, żeby lista pokazywała Twoje ceny; kupować możesz w swojej przeglądarce. **Wyczyść sesję** w menu wylogowuje.
+
+Ciasteczka, w których sklepy zwykle trzymają sesję, są na dysku zaszyfrowane kluczem Twojego konta Windows, więc skopiowane na inny komputer są bezużyteczne. Wyjątkiem mogą być nieliczne nietypowe ciasteczka z wersji 1.0.1 i starszych, których nie da się zapisać ponownie bez zmian. Inne dane zapisane przez stronę sklepu (np. local storage) nie są szyfrowane. Nic z tego nie chroni przed złośliwym programem uruchomionym na Twoim koncie.
+
+Nie instaluj wersji 1.0.1 ani starszej na nowszą: starsze nie umieją odczytać zaszyfrowanych ciasteczek i kasują je, czyli wylogowują ze wszystkich hurtowni.
 
 Stany na pasku: `zaloguj` (sesja wygasła), `wymaga weryfikacji` (sklep pokazał captchę — kliknij i rozwiąż ją w oknie),
 `błąd: nie rozpoznano strony` (sklep zmienił wygląd, wtyczka wymaga poprawki).
@@ -124,6 +133,10 @@ npm run dev        # uruchom z podglądem zmian
 npm test           # testy
 npm run dist       # instalator Windows w dist/
 ```
+
+Program uruchomiony z projektu ma osobny profil `%APPDATA%\gsmradar-dev` z własnymi logowaniami i ustawieniami. Nie kieruj go
+na profil zainstalowanego programu (`gsmradar`): Electron z projektu nie szyfruje ciasteczek i skasowałby wszystkie zaszyfrowane.
+Z tego samego powodu nie wyłączaj `enableCookieEncryption` w `package.json` — aktualizacja wylogowałaby wszystkich użytkowników.
 
 ### Wydanie nowej wersji
 
