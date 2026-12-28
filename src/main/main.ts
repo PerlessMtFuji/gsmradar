@@ -20,6 +20,7 @@ import { runCapture } from './capture';
 import { createElectronDriver, parseHtml, setPageLangResolver, withCookieTools } from './electronDriver';
 import { encryptSavedCookies, saveCookiesAgain } from './encryptCookies';
 import { runOnboard } from './onboardRun';
+import { quitWhenClosed } from './quitWhenClosed';
 import { removeStore } from './removeStore';
 import { createSearchSession } from './searchSession';
 import { isSelector, loadLexicon, loadRecipes, loadSettings, resetLexicon, saveLexicon, saveRecipes, saveSettings } from './settings';
@@ -368,10 +369,7 @@ async function main(): Promise<void> {
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.focus();
   });
-  // Without a listener Electron quits by itself with the last window, before a ready update is installed.
-  app.on('window-all-closed', () => undefined);
-  // Closing the main window ends the program, hidden search pages and store windows included.
-  mainWindow.on('closed', () => void updates.finish().then(() => app.quit()));
+  quitWhenClosed(app, mainWindow, updates);
 
   if (app.isPackaged) startUsageReports(getSettings);
 }
