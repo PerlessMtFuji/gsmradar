@@ -61,6 +61,9 @@ class FakeWc extends fake.Emitter {
     this.emit(event, { url, isMainFrame, preventDefault: () => (stopped = true) });
     return !stopped;
   }
+  acts(type: string, modifiers: string[] = []): void {
+    this.emit('input-event', {}, { type, modifiers });
+  }
   arrive(url: string): void {
     this.url = url;
     this.emit('did-navigate', {}, url);
@@ -149,7 +152,33 @@ describe('guardNavigation', () => {
       wc.arrive('https://sklep.pl/');
     }
     expect(guard.refusedHost()).toBe('sklep.pl');
-    expect(wc.loads.length).toBeLessThanOrEqual(5);
+    expect(wc.loads.length).toBeLessThanOrEqual(10);
+  });
+
+  it('gives up on a loop whose address changes every time, whether or not its pages arrive', async () => {
+    for (const arrives of [false, true]) {
+      const { wc, guard } = guarded();
+      let i = 0;
+      for (; i < 50 && guard.refusedHost() === null; i += 1) {
+        wc.wants(arrives ? 'will-navigate' : 'will-redirect', `http://s${i}.sklep.pl/?n=${i}`);
+        await tick();
+        if (arrives && guard.refusedHost() === null) wc.arrive(`https://s${i}.sklep.pl/?n=${i}`);
+      }
+      expect(guard.refusedHost()).toBe(`s${i - 1}.sklep.pl`);
+      expect(wc.loads.length).toBeLessThanOrEqual(arrives ? 10 : 5);
+    }
+  });
+
+  it('keeps opening http links a user clicks, however many', async () => {
+    const { wc, guard } = guarded();
+    for (let i = 0; i < 40; i += 1) {
+      wc.acts('mouseDown');
+      wc.wants('will-navigate', `http://sklep.pl/${i % 2}`);
+      await tick();
+      wc.arrive(`https://sklep.pl/${i % 2}`);
+    }
+    expect(wc.loads).toHaveLength(40);
+    expect(guard.refusedHost()).toBeNull();
   });
 
   it('never opens a new window; an allowed target opens in the same one', async () => {
@@ -325,7 +354,7 @@ describe('guardStoreWindow', () => {
     expect(wc.urls).toEqual([foreign]);
   });
 
-  it('asks one question at a time, and again once it is answered', async () => {
+  it('asks one question at a time, and again once it is answered and the user acts', async () => {
     let answer = (_: { response: number }): void => undefined;
     fake.dialog.showMessageBox.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
     const { wc } = opened();
@@ -334,8 +363,84 @@ describe('guardStoreWindow', () => {
     expect(fake.dialog.showMessageBox).toHaveBeenCalledTimes(1);
     answer({ response: 0 });
     await tick();
+    wc.acts('rawKeyDown');
     wc.wants('will-navigate', 'https://inny.example/');
     expect(fake.dialog.showMessageBox).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not follow new windows while hidden: they would take the results away', async () => {
+    const { win, wc } = opened();
+    win.visible = false;
+    expect(wc.openHandler({ url: 'https://sklep.pl/promocja' })).toEqual({ action: 'deny' });
+    expect(wc.openHandler({ url: 'http://sklep.pl/promocja' })).toEqual({ action: 'deny' });
+    await tick();
+    expect(wc.urls).toEqual([]);
+    win.visible = true;
+    expect(wc.openHandler({ url: 'https://sklep.pl/promocja' })).toEqual({ action: 'deny' });
+    await tick();
+    expect(wc.urls).toEqual(['https://sklep.pl/promocja']);
+  });
+
+  it.each([0, 1])('after answer %i asks nothing more, about any site, until the user acts on the page', async (response) => {
+    fake.dialog.showMessageBox.mockResolvedValue({ response });
+    const { wc, guard } = opened();
+    wc.wants('will-navigate', foreign);
+    await tick();
+    for (let i = 0; i < 10; i += 1) {
+      expect(wc.wants('will-navigate', `https://${i}.evil.example/`)).toBe(false);
+      expect(guard.refusedHost()).toBe(`${i}.evil.example`);
+      wc.openHandler({ url: `https://${i}.evil.example/` });
+      await tick();
+    }
+    // Neither the pointer passing over the page nor the key that answered the question is an act.
+    wc.acts('mouseMove');
+    wc.acts('keyUp');
+    wc.acts('rawKeyDown', ['isautorepeat']);
+    wc.wants('will-navigate', foreign);
+    expect(fake.dialog.showMessageBox).toHaveBeenCalledTimes(1);
+
+    wc.acts('mouseDown');
+    wc.wants('will-navigate', foreign);
+    expect(fake.dialog.showMessageBox).toHaveBeenCalledTimes(2);
+    await tick();
+    wc.wants('will-navigate', foreign);
+    expect(fake.dialog.showMessageBox).toHaveBeenCalledTimes(2);
+  });
+
+  it('counts only what the user does after the answer', async () => {
+    let answer = (_: { response: number }): void => undefined;
+    fake.dialog.showMessageBox.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const { wc } = opened();
+    wc.acts('mouseDown');
+    wc.wants('will-navigate', foreign);
+    wc.acts('mouseDown'); // the second half of a double click
+    answer({ response: 0 });
+    await tick();
+    wc.wants('will-navigate', foreign);
+    expect(fake.dialog.showMessageBox).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again when the program opens a page, and about the next site after a consent', async () => {
+    const { wc, guard } = opened();
+    wc.wants('will-navigate', foreign);
+    await tick();
+    fake.dialog.showMessageBox.mockResolvedValue({ response: 2 });
+    void guard.open(homeUrl);
+    wc.wants('will-redirect', foreign);
+    expect(fake.dialog.showMessageBox).toHaveBeenCalledTimes(2);
+    await tick();
+    wc.wants('will-redirect', 'https://idp.example/');
+    expect(fake.dialog.showMessageBox).toHaveBeenCalledTimes(3);
+  });
+
+  it('writes the reason once a page that wanted to go elsewhere by itself has stopped', () => {
+    const { wc } = opened();
+    wc.arrive('https://sklep.pl/');
+    wc.emit('did-stop-loading');
+    expect(wc.written).toEqual([]);
+    wc.wants('will-navigate', 'http://sklep.com.pl/');
+    wc.emit('did-stop-loading');
+    expect(wc.written.join()).toContain('hurtownia przeniosła się na inny adres: sklep.com.pl');
   });
 
   it('never asks in a hidden window, and asks once the window is shown', () => {

@@ -21,9 +21,21 @@ export class RefusedError extends Error {
   }
 }
 
-/** A page that keeps sending itself back to http gets this many https loads of one address in this time. */
-const MAX_UPGRADES = 5;
+/** How many https loads in a row may take the place of http ones before a page has to arrive. */
+const MAX_UPGRADES_IN_A_ROW = 5;
+/** How many may in this time when pages do arrive, but nobody touches them: a page that sends itself back to http. */
+const MAX_UPGRADES = 10;
 const UPGRADES_WINDOW_MS = 30_000;
+
+/** What a person does to a page. Not the pointer passing over it, and not a key held or let go after answering a question. */
+const ACTS = new Set(['mouseDown', 'rawKeyDown', 'keyDown', 'touchStart', 'gestureTap']);
+
+/** Calls `cb` whenever the user acts on the page. Scripts in the page cannot cause it. */
+function onUserAct(wc: WebContents, cb: () => void): void {
+  wc.on('input-event', (_e, input) => {
+    if (ACTS.has(input.type) && !input.modifiers?.includes('isautorepeat')) cb();
+  });
+}
 
 function hostOf(url: string): string {
   try {
@@ -35,28 +47,36 @@ function hostOf(url: string): string {
 
 const isAborted = (e: unknown): boolean => typeof e === 'object' && e !== null && (e as { code?: unknown }).code === 'ERR_ABORTED';
 
-/** Applies the policy to the main frame of `wc`; frames inside the page are left alone (captchas live there). */
+/**
+ * Applies the policy to the main frame of `wc`; frames inside the page are left alone (captchas live there).
+ * `followNewWindows` says whether an allowed address meant for a new window opens in this one (default: always).
+ */
 export function guardNavigation(
   wc: WebContents,
-  o: { homeUrl: string; approved: ReadonlySet<string>; onForeign(url: string): void },
+  o: { homeUrl: string; approved: ReadonlySet<string>; onForeign(url: string): void; followNewWindows?(): boolean },
 ): NavGuard {
   let refused: string | null = null;
   /** The load the guard started itself, in place of the one it stopped. */
   let takeover: Promise<void> | null = null;
   /** Addresses opened over https instead of http since the last page arrived. */
   const upgraded = new Set<string>();
-  const upgradeTimes = new Map<string, number[]>();
+  /** When that happened lately, for any address, since the user last acted on the page. */
+  let upgradeTimes: number[] = [];
 
   const refuse = (host: string): void => {
     if (host !== '') refused = host;
   };
   const mayUpgrade = (url: string): boolean => {
     const now = Date.now();
-    const times = (upgradeTimes.get(url) ?? []).filter((t) => now - t < UPGRADES_WINDOW_MS);
-    if (upgraded.has(url) || times.length >= MAX_UPGRADES) return false;
+    upgradeTimes = upgradeTimes.filter((t) => now - t < UPGRADES_WINDOW_MS);
+    if (upgraded.has(url) || upgraded.size >= MAX_UPGRADES_IN_A_ROW || upgradeTimes.length >= MAX_UPGRADES) return false;
     upgraded.add(url);
-    upgradeTimes.set(url, [...times, now]);
+    upgradeTimes.push(now);
     return true;
+  };
+  const forgetUpgrades = (): void => {
+    upgraded.clear();
+    upgradeTimes = [];
   };
   /** Opens an allowed address in place of what the page asked for; done as soon as there is a document to look at. */
   const follow = (url: string): void => {
@@ -89,9 +109,11 @@ export function guardNavigation(
     refused = null;
     upgraded.clear();
   });
+  onUserAct(wc, forgetUpgrades);
   // Links that want a new window open in this one, so they stay in the store's session and under this policy.
   // A refused one leaves the page where it is, so it does not count as the store having moved.
   wc.setWindowOpenHandler(({ url }) => {
+    if (o.followNewWindows?.() === false) return { action: 'deny' };
     const decision = decideNavigation(o.homeUrl, o.approved, url);
     if (decision.go === 'allow') follow(url);
     else if (decision.go === 'upgrade' && mayUpgrade(decision.url)) follow(decision.url);
@@ -104,7 +126,7 @@ export function guardNavigation(
     async load(url) {
       refused = null;
       takeover = null;
-      upgraded.clear();
+      forgetUpgrades();
       const decision = decideNavigation(o.homeUrl, o.approved, url);
       if (decision.go === 'ask' || decision.go === 'block') {
         refuse(hostOf(url));
@@ -158,26 +180,47 @@ export function showAddress(win: BaseWindow, wc: WebContents, name: string): voi
   show(wc.getURL());
 }
 
-const asking = new WeakSet<BaseWindow>();
+export interface ForeignQuestion {
+  /** Asks whether the page may go to `url` (https, another site); does nothing when it is no time to ask. */
+  ask(url: string, allow: () => void): Promise<void>;
+  /** The program opens a page or the user acts outside the page: the next question may come. */
+  mayAskAgain(): void;
+}
 
-/** Asks whether the page may go to `url` (https, another site); one question at a time, and only in a window the user sees. */
-export async function askForeign(win: BaseWindow, name: string, url: string, allow: () => void): Promise<void> {
-  if (!win.isVisible() || asking.has(win)) return;
-  asking.add(win);
-  try {
-    const { response } = await dialog.showMessageBox(win, {
-      type: 'question',
-      buttons: ['Anuluj', 'Otwórz w mojej przeglądarce', 'Zezwól w tym oknie'],
-      defaultId: 0,
-      cancelId: 0,
-      message: `Strona hurtowni ${name} chce przejść do ${hostOf(url)}. Wpisuj tam hasło tylko wtedy, gdy znasz ten adres.`,
-    });
-    if (win.isDestroyed()) return;
-    if (response === 1 && new URL(url).protocol === 'https:') await shell.openExternal(url);
-    else if (response === 2) allow();
-  } finally {
-    asking.delete(win);
-  }
+/**
+ * The question about another site for the page `wc` of `win`: one at a time, only in a window the user sees, and once
+ * answered not again, about any site, until the user acts on the page. So no page can ask until it gets a yes.
+ */
+export function foreignQuestion(win: BaseWindow, wc: WebContents, name: string): ForeignQuestion {
+  let asking = false;
+  let answered = false;
+  const mayAskAgain = (): void => {
+    answered = false;
+  };
+  onUserAct(wc, mayAskAgain);
+  return {
+    mayAskAgain,
+    async ask(url, allow) {
+      if (asking || answered || !win.isVisible()) return;
+      asking = true;
+      let response = 0;
+      try {
+        ({ response } = await dialog.showMessageBox(win, {
+          type: 'question',
+          buttons: ['Anuluj', 'Otwórz w mojej przeglądarce', 'Zezwól w tym oknie'],
+          defaultId: 0,
+          cancelId: 0,
+          message: `Strona hurtowni ${name} chce przejść do ${hostOf(url)}. Wpisuj tam hasło tylko wtedy, gdy znasz ten adres.`,
+        }));
+      } finally {
+        asking = false;
+        answered = true;
+      }
+      if (win.isDestroyed()) return;
+      if (response === 1 && new URL(url).protocol === 'https:') await shell.openExternal(url);
+      else if (response === 2) allow();
+    },
+  };
 }
 
 /** Runs inside the window: puts the reason on a page with nothing to look at, and never over a real one. */
@@ -199,6 +242,8 @@ export interface GuardedStore {
 export interface WindowGuard extends NavGuard {
   /** Opens a page for the user: when there is none to show, the window says why. False when it did not open. */
   open(url: string): Promise<boolean>;
+  /** The user acted on the window outside its page (a menu): another site may be asked about again. */
+  mayAskAgain(): void;
 }
 
 const guards = new WeakMap<BrowserWindow, WindowGuard>();
@@ -206,19 +251,24 @@ const guards = new WeakMap<BrowserWindow, WindowGuard>();
 /** The guard given to the window by guardStoreWindow. */
 export const guardOf = (win: BrowserWindow): WindowGuard | undefined => guards.get(win);
 
-/** Guards a store's own window or a hidden search window: a hidden one refuses other sites, a visible one asks. */
+/**
+ * Guards a store's own window or a hidden search window. A hidden one refuses other sites and ignores new windows (a
+ * pop-up would take the results away before they are read), a visible one asks and follows.
+ */
 export function guardStoreWindow(win: BrowserWindow, store: GuardedStore): WindowGuard {
   const wc = win.webContents;
   const approved = approvedOrigins(store.id);
+  const question = foreignQuestion(win, wc, store.name);
   const guard = guardNavigation(wc, {
     homeUrl: store.homeUrl,
     approved,
+    followNewWindows: () => win.isVisible(),
     onForeign: (url) => {
       const allow = (): void => {
         approved.add(new URL(url).origin);
         void open(url);
       };
-      askForeign(win, store.name, url, allow).catch(() => undefined);
+      question.ask(url, allow).catch(() => undefined);
     },
   });
   const explain = (reason: string): void => {
@@ -228,6 +278,7 @@ export function guardStoreWindow(win: BrowserWindow, store: GuardedStore): Windo
     void wc.mainFrame.executeJavaScript(`(${fillBlankPage.toString()})(${text})`).catch(() => undefined);
   };
   const open = async (url: string): Promise<boolean> => {
+    question.mayAskAgain();
     try {
       await guard.load(url);
     } catch (e) {
@@ -236,16 +287,18 @@ export function guardStoreWindow(win: BrowserWindow, store: GuardedStore): Windo
       explain(e instanceof RefusedError ? e.message : describeLoadError(e));
       return false;
     }
-    // The page opened and a script in it wanted to go on: there may be nothing in it.
-    const host = guard.refusedHost();
-    if (host !== null) explain(movedMessage(host));
     return true;
   };
+  // A page that opened and wanted to go on by itself: there may be nothing in it.
+  wc.on('did-stop-loading', () => {
+    const host = guard.refusedHost();
+    if (host !== null) explain(movedMessage(host));
+  });
   // Pages the program did not open itself: a link, or the https page in place of an http one.
   wc.on('did-fail-load', (_e, code, description, _url, isMainFrame) => {
     if (isMainFrame && code !== -3) explain(describeLoadError({ code: description }));
   });
-  const windowGuard: WindowGuard = { ...guard, open };
+  const windowGuard: WindowGuard = { ...guard, open, mayAskAgain: question.mayAskAgain };
   guards.set(win, windowGuard);
   return windowGuard;
 }

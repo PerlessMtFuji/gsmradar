@@ -36,7 +36,14 @@ const click = (win: BrowserWindow, selector: string): Promise<unknown> =>
       look();
     })`,
   );
-const textOf = (win: BrowserWindow): Promise<unknown> => run(win, 'document.body ? document.body.innerText.trim() : ""');
+/** The user presses the mouse on an empty spot of the page. A real input event: no script in a page can make one. */
+async function press(win: BrowserWindow): Promise<void> {
+  for (const type of ['mouseDown', 'mouseUp'] as const) win.webContents.sendInputEvent({ type, x: 900, y: 600, button: 'left', clickCount: 1 });
+  await sleep(50);
+}
+/** The text of the page; null when the page went away before it answered (that answer never comes). */
+const textOf = (win: BrowserWindow): Promise<unknown> =>
+  Promise.race([run(win, 'document.body ? document.body.innerText.trim() : ""').catch(() => null), sleep(500).then(() => null)]);
 
 /** The store's own window, once its page is there. */
 async function opened(t: CheckTools, store = t.store(), title = TITLE): Promise<BrowserWindow> {
@@ -49,6 +56,8 @@ async function opened(t: CheckTools, store = t.store(), title = TITLE): Promise<
 /** `act` makes the page want to go to `host`: the user is asked, says no, and the page stays where it was. */
 async function staysAfterNo(t: CheckTools, win: BrowserWindow, host: string, act: () => Promise<unknown>): Promise<void> {
   const [before, address, title] = [t.questions.length, win.webContents.getURL(), win.getTitle()];
+  // After an earlier answer only somebody using the page brings the next question.
+  if (before > 0) await press(win);
   await act();
   await t.until(`pytanie o ${host}`, () => t.questions.length > before);
   await sleep(SETTLE_MS);
@@ -75,6 +84,7 @@ scenario('odnosnik', async (t) => {
   await staysAfterNo(t, win, FOREIGN, () => click(win, '#obcy'));
 
   t.onQuestion(() => IN_BROWSER);
+  await press(win);
   await click(win, '#obcy');
   await t.until('przeglądarka użytkownika', () => t.inBrowser.length > 0);
   await sleep(SETTLE_MS);
@@ -162,14 +172,20 @@ scenario('spadek-na-http', async (t) => {
   t.equal('tytuł bez strony', win.getTitle(), 'Sklep');
 
   // A store that always goes back to http ends with a reason, in its window and in a search.
-  t.site('petla.test', (url) => (url.pathname === '/skrypt' ? page(`<script>location.href = 'http://petla.test/skrypt'</script>`) : redirect('http://petla.test/')));
+  let n = 0;
+  t.site('petla.test', (url) => {
+    // The address may stay the same or change every time, and the loop may go through pages that do arrive.
+    const next = `http://petla.test${url.pathname}${url.search ? `?n=${++n}` : ''}`;
+    return url.pathname === '/skrypt' ? page(`<script>location.href = '${next}'</script>`) : redirect(next);
+  });
   const home = 'https://petla.test/';
-  const looping = (path: string) => t.store({ id: 'petla', homeUrl: home, startSearch: () => ({ kind: 'url', url: home + path }) });
-  const blank = openStoreWindow(looping(''));
-  await t.until('powód w oknie', async () => (await textOf(blank)) === `Sklep: ${moved('petla.test')}`);
-  t.equal('tytuł bez strony', blank.getTitle(), 'Sklep');
-  t.equal('wynik szukania', (await searched(t, looping(''))).status, movedStatus('petla.test'));
-  t.equal('wynik szukania ze skryptem', (await searched(t, looping('skrypt'))).status, movedStatus('petla.test'));
+  for (const path of ['', '?n=0', 'skrypt', 'skrypt?n=0']) {
+    const looping = t.store({ id: `petla ${path}`, homeUrl: home, startSearch: () => ({ kind: 'url', url: home + path }) });
+    const blank = openStoreWindow(looping, home + path);
+    await t.until(`powód w oknie (/${path})`, async () => (await textOf(blank)) === `Sklep: ${moved('petla.test')}`);
+    t.equal('tytuł okna', blank.getTitle(), path.startsWith('skrypt') ? 'petla.test — Sklep' : 'Sklep');
+    t.equal(`wynik szukania (/${path})`, (await searched(t, looping)).status, movedStatus('petla.test'));
+  }
   const count = t.requestsTo('petla.test').length;
   await sleep(SETTLE_MS);
   t.equal('koniec pętli', t.requestsTo('petla.test').length, count);
@@ -207,6 +223,7 @@ scenario('sso-po-zgodzie', async (t) => {
     atQuestion = t.requestsTo(SSO).length;
     return ALLOW;
   });
+  await press(win);
   await click(win, '#zaloguj');
   await t.until('strona logowania', () => win.webContents.getURL().startsWith(`https://${SSO}/login`) && !win.webContents.isLoading());
   t.equal('żądania w chwili pytania', atQuestion, 0);
@@ -226,4 +243,40 @@ scenario('sso-po-zgodzie', async (t) => {
   t.equal('szukanie po zgodzie', status, { kind: 'error', message: 'nie rozpoznano strony' });
   t.equal('inna hurtownia', (await searched(t, t.store({ id: 'inna' }))).status, movedStatus(SSO));
   t.equal('pytania po zgodzie', t.questions.length, asked);
+});
+
+scenario('okno-przy-szukaniu', async (t) => {
+  t.site('sklep.test', (url) =>
+    page(url.pathname === '/szukaj' ? `<a class="produkt" href="/p/1">LCD</a><script>window.open('/promocja')</script>` : 'promocja'),
+  );
+  const price = { amount: 1, currency: 'PLN', vatMode: 'brutto', text: '1 zł' } as const;
+  const store = t.store({
+    extract: (doc) =>
+      [...doc.querySelectorAll('.produkt')].map((el) => ({ storeId: 'sklep', title: el.textContent ?? '', price, availabilityText: '', inStock: null, url: `${HOME}p/1` })),
+  });
+  // The shop's own pop-up must not take the results away before they are read.
+  t.equal('wynik szukania', (await searched(t, store)).status, { kind: 'ok', count: 1, guest: false });
+  await sleep(SETTLE_MS);
+  t.equal('żądania', t.requests.map((r) => r.url), [`${HOME}szukaj?q=lcd`]);
+});
+
+scenario('pytanie-raz', async (t) => {
+  t.site('sklep.test', () => page('<a id="zaloguj" href="https://konto.test/">Zaloguj</a>'));
+  const win = await opened(t);
+  // Refused once, the page may try as often and with as many addresses as it likes.
+  for (let i = 0; i < 20; i += 1) {
+    await run(win, `location.href = 'https://s${i}.obcy.test/'; void window.open('https://o${i}.obcy.test/')`);
+    await sleep(50);
+  }
+  t.equal('pytania nachalnej strony', t.questions.length, 1);
+  // Cancelled by mistake, the login link still works: every click on it asks again.
+  for (const count of [2, 3]) {
+    await press(win);
+    await click(win, '#zaloguj');
+    await t.until(`pytanie po kliknięciu (${count})`, () => t.questions.length === count);
+    t.equal('pytanie', t.questions.at(-1)?.message, question('konto.test'));
+    await sleep(SETTLE_MS);
+  }
+  t.equal('liczba pytań', t.questions.length, 3);
+  t.equal('żądania poza sklep', t.requests.filter((r) => r.host !== 'sklep.test'), []);
 });

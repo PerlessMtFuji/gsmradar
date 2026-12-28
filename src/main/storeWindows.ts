@@ -89,9 +89,18 @@ async function confirmAndClear(a: StoreAdapter, win: BrowserWindow): Promise<voi
 
 function storeMenu(a: StoreAdapter, win: BrowserWindow): Menu {
   const wc = win.webContents;
+  const back = (): void => {
+    guardOf(win)?.mayAskAgain();
+    wc.navigationHistory.goBack();
+  };
+  const refresh = (): void => {
+    if (!/^https:/.test(wc.getURL())) return go(win, a.homeUrl);
+    guardOf(win)?.mayAskAgain();
+    wc.reload();
+  };
   return Menu.buildFromTemplate([
-    { label: 'Wstecz', click: () => wc.navigationHistory.goBack() },
-    { label: 'Odśwież', accelerator: 'F5', click: () => (/^https:/.test(wc.getURL()) ? wc.reload() : go(win, a.homeUrl)) },
+    { label: 'Wstecz', click: back },
+    { label: 'Odśwież', accelerator: 'F5', click: refresh },
     { label: 'Strona logowania', click: () => go(win, a.loginUrl) },
     { label: 'Zapisz stronę do diagnostyki', click: () => void saveForDiagnostics(a.id, win.webContents) },
     { label: 'Wyczyść sesję', click: () => void confirmAndClear(a, win) },
