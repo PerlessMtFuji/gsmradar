@@ -52,6 +52,7 @@ async function start(delayed: Partial<Api> = {}): Promise<void> {
     onUpdateState: vi.fn(),
     checkUpdates: vi.fn(async () => undefined),
     restartToUpdate: vi.fn(async () => undefined),
+    openRelease: vi.fn(async () => undefined),
   };
   Object.assign(api, delayed);
   (window as unknown as { api: unknown }).api = api;
@@ -1464,6 +1465,17 @@ describe('the banner: a ready update and the notice about the counter', () => {
     expect(api.checkUpdates).not.toHaveBeenCalled();
     press('Sprawdź aktualizacje');
     expect(api.checkUpdates).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the release page only on a click, and the row stays', async () => {
+    await open({ countNoticeSeen: true });
+    updateState({ kind: 'available', version: '1.1.0' });
+    expect(api.openRelease).not.toHaveBeenCalled();
+    press('Otwórz stronę wydania');
+    // The version is the main process's to know.
+    expect(api.openRelease.mock.calls).toEqual([[]]);
+    expect(api.restartToUpdate).not.toHaveBeenCalled();
+    expect(banner().textContent).toContain('Jest nowa wersja 1.1.0.');
   });
 
   it('refreshes only the status line of open settings, so a half-typed cost stays', async () => {

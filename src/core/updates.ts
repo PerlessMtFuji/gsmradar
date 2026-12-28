@@ -1,16 +1,33 @@
 import type { UpdateState } from '../shared/api';
 
+/** How long closing the program may wait for the installer to be checked and started. */
+export const FINISH_TIMEOUT_MS = 15_000;
+
 export interface UpdateSource {
   /** Looks for a newer version and starts downloading one it finds; the outcome comes through `on`. */
   check(): Promise<void>;
-  install(): void;
-  on(cb: (e: { type: 'available' | 'downloaded'; version: string } | { type: 'none' | 'error' }) => void): void;
+  /**
+   * Checks the downloaded file once more and starts its installer, which starts the program again when `restart`.
+   * False when nothing was started.
+   */
+  install(restart: boolean): Promise<boolean>;
+  /** `unverified` = there is a newer version, but without the publisher's signature the program must not install it. */
+  on(cb: (e: { type: 'available' | 'downloaded' | 'unverified'; version: string } | { type: 'none' | 'error' }) => void): void;
 }
 
 export interface Updates {
   state(): UpdateState;
   check(byUser: boolean): Promise<void>;
-  restart(): void;
+  /** Installs a ready update and starts the program again. */
+  restart(): Promise<void>;
+  /** Installs a ready update, if there is one, before the program quits. Never rejects and never waits for long. */
+  finish(): Promise<void>;
+}
+
+/** The release page of a version the user has to download alone; null when there is none or its number looks odd. */
+export function releaseUrl(state: UpdateState): string | null {
+  if (state.kind !== 'available' || !/^\d+\.\d+\.\d+$/.test(state.version)) return null;
+  return `https://github.com/PerlessMtFuji/gsmradar/releases/tag/v${state.version}`;
 }
 
 /** Follows the program's own update. Whoever asked gets an answer; a check in the background that finds nothing is silent. */
@@ -20,37 +37,65 @@ export function createUpdates(source: UpdateSource, emit: (s: UpdateState) => vo
   let busy = false;
   /** The user waits for the outcome of what is under way. */
   let asked = false;
-  /** The installer was started; a second click must not start another. */
-  let installing = false;
+  /** The newest version the user was told to download alone. Once there is one, no later check takes it back. */
+  let offered: string | null = null;
+  /** The installer is being started, or was: a second click or closing the window must not start another. */
+  let installing: Promise<void> | null = null;
 
   function set(next: UpdateState): void {
     state = next;
     emit(next);
   }
 
-  function failed(): void {
-    // A ready update stays ready, and a check that already ended does not end twice.
+  function offer(version: string): void {
+    offered = version;
+    if (state.kind !== 'available' || state.version !== version) set({ kind: 'available', version });
+  }
+
+  /** Ends a check, or its download, that brought nothing to install. */
+  function end(answer: 'current' | 'failed'): void {
+    // A check that already ended does not end twice.
     if (!busy) return;
     busy = false;
-    if (asked) set({ kind: 'failed' });
+    if (offered !== null) offer(offered);
+    else if (asked) set({ kind: answer });
     else if (state.kind === 'downloading') set({ kind: 'idle' });
   }
 
+  /** A version already offered stays on screen while the program looks again. */
+  function showChecking(): void {
+    if (offered === null && state.kind !== 'downloading') set({ kind: 'checking' });
+  }
+
+  function install(restart: boolean): Promise<void> {
+    if (installing) return installing;
+    if (state.kind !== 'ready') return Promise.resolve();
+    const { version } = state;
+    return (installing = source
+      .install(restart)
+      .catch(() => false)
+      .then((started) => {
+        if (started) return;
+        installing = null;
+        offer(version);
+      }));
+  }
+
   source.on((e) => {
-    if (state.kind === 'ready') {
-      // The installer did not start: the user may try again.
-      if (e.type === 'error') installing = false;
-      return;
-    }
-    if (e.type === 'available') set({ kind: 'downloading', version: e.version });
-    else if (e.type === 'downloaded') {
+    // A ready update stays ready until installing it fails.
+    if (state.kind === 'ready') return;
+    if (e.type === 'available') {
+      busy = true;
+      if (e.version === offered) return;
+      if (offered !== null) offered = e.version;
+      set({ kind: 'downloading', version: e.version });
+    } else if (e.type === 'downloaded') {
       busy = false;
       set({ kind: 'ready', version: e.version });
-    } else if (e.type === 'error') failed();
-    else if (busy) {
+    } else if (e.type === 'unverified') {
       busy = false;
-      if (asked) set({ kind: 'current' });
-    }
+      offer(e.version);
+    } else end(e.type === 'error' ? 'failed' : 'current');
   });
 
   return {
@@ -60,22 +105,24 @@ export function createUpdates(source: UpdateSource, emit: (s: UpdateState) => vo
       if (busy) {
         if (!byUser || asked) return;
         asked = true;
-        if (state.kind !== 'downloading') set({ kind: 'checking' });
+        showChecking();
         return;
       }
       busy = true;
       asked = byUser;
-      if (byUser) set({ kind: 'checking' });
+      if (byUser) showChecking();
       try {
         await source.check();
       } catch {
-        failed();
+        end('failed');
       }
     },
-    restart() {
-      if (state.kind !== 'ready' || installing) return;
-      installing = true;
-      source.install();
+    restart: () => install(true),
+    async finish() {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<void>((resolve) => (timer = setTimeout(resolve, FINISH_TIMEOUT_MS)));
+      await Promise.race([install(false), timeout]);
+      clearTimeout(timer);
     },
   };
 }

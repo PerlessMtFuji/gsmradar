@@ -10,7 +10,7 @@ import { createStoreRegistry, sanitizeSupported, type StoreRegistry } from '../c
 import { readingInDoubt } from '../core/runner';
 import { storeInfos } from '../core/storeInfo';
 import { createThumbRegistry, withThumbnails } from '../core/thumbnails';
-import { createUpdates, type UpdateSource } from '../core/updates';
+import { createUpdates, releaseUrl, type Updates, type UpdateSource } from '../core/updates';
 import { createUsageReporter } from '../core/usageReporter';
 import { CHANNELS, type StoreInfo } from '../shared/api';
 import { dropStore, enableStore, sanitizeSettings } from '../shared/settings';
@@ -27,6 +27,7 @@ import { runSmoke } from './smoke';
 import { clearStoreSession, closeStoreWindow, logTimeout, onStoreWindowLeft, openLoginPage, openStoreWindow, revealSearchWindow } from './storeWindows';
 import { closeTeachWindowFor, openTeachWindow } from './teachWindow';
 import { registerThumbScheme, serveThumbnails } from './thumbnails';
+import { UPDATE_KEYS } from './updateKeys';
 import { configureUpdater, noUpdates } from './updater';
 import { loadReported, saveReported, sendUsage } from './usage';
 
@@ -217,16 +218,22 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: {
 }
 
 /** Lets the window follow and steer the program's own update; the installed program also looks for one by itself. */
-function startUpdates(mainWindow: BrowserWindow, source: UpdateSource): void {
+function startUpdates(mainWindow: BrowserWindow, source: UpdateSource): Updates {
   const updates = createUpdates(source, (state) => {
     if (!mainWindow.isDestroyed()) mainWindow.webContents.send(CHANNELS.updateState, state);
   });
   ipcMain.handle(CHANNELS.getAppInfo, () => ({ version: app.getVersion(), update: updates.state() }));
   ipcMain.handle(CHANNELS.checkUpdates, () => updates.check(true));
   ipcMain.handle(CHANNELS.restartToUpdate, () => updates.restart());
-  if (!app.isPackaged) return;
-  void updates.check(false);
-  setInterval(() => void updates.check(false), UPDATE_CHECK_MS);
+  ipcMain.handle(CHANNELS.openRelease, () => {
+    const url = releaseUrl(updates.state());
+    if (url) void shell.openExternal(url);
+  });
+  if (app.isPackaged) {
+    void updates.check(false);
+    setInterval(() => void updates.check(false), UPDATE_CHECK_MS);
+  }
+  return updates;
 }
 
 /** Tells the counter about each new day, week and month, as long as the user was told about it and did not switch it off. */
@@ -342,12 +349,12 @@ async function main(): Promise<void> {
   // Loaded before the window exists: once it does, its requests must find their handlers at once.
   // Required, not imported: Electron's import() of this package does not see its lazily defined `autoUpdater`.
   const updateSource = app.isPackaged
-    ? configureUpdater((createRequire(__filename)('electron-updater') as typeof import('electron-updater')).autoUpdater)
+    ? configureUpdater((createRequire(__filename)('electron-updater') as typeof import('electron-updater')).autoUpdater, UPDATE_KEYS)
     : noUpdates();
 
   const mainWindow = createMainWindow();
   const getSettings = registerIpc(mainWindow, registry, { smoke: smokeAt !== -1 });
-  startUpdates(mainWindow, updateSource);
+  const updates = startUpdates(mainWindow, updateSource);
 
   if (smokeAt !== -1) {
     const [query, screenshot] = process.argv.slice(smokeAt + 1);
@@ -356,11 +363,15 @@ async function main(): Promise<void> {
     return;
   }
   app.on('second-instance', () => {
+    // The window is gone while a ready update is being started.
+    if (mainWindow.isDestroyed()) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.focus();
   });
+  // Without a listener Electron quits by itself with the last window, before a ready update is installed.
+  app.on('window-all-closed', () => undefined);
   // Closing the main window ends the program, hidden search pages and store windows included.
-  mainWindow.on('closed', () => app.quit());
+  mainWindow.on('closed', () => void updates.finish().then(() => app.quit()));
 
   if (app.isPackaged) startUsageReports(getSettings);
 }

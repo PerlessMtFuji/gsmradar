@@ -13,6 +13,7 @@
 //   podglad.html?puste        the first run: the program's own 23 stores, none selected. GSMOK answers as to a guest and
 //                             CCS Online asks for a login, until "Zaloguj" is clicked and the search repeated
 //   podglad.html?pasek        an update is ready and the counter is announced (also with ?szukaj&ustawienia)
+//   podglad.html?pasek=strona a newer version waits on its release page instead
 //
 // Without ?szukaj a search typed by hand answers over about two seconds, as the stores would.
 
@@ -28,7 +29,9 @@ const params = new URLSearchParams(location.search);
 const instant = params.has('szukaj');
 const firstRun = params.has('puste');
 const withBanner = params.has('pasek');
-const update: UpdateState = withBanner ? { kind: 'ready', version: '1.1.0' } : { kind: 'idle' };
+const update: UpdateState = withBanner
+  ? { kind: params.get('pasek') === 'strona' ? 'available' : 'ready', version: '1.1.0' }
+  : { kind: 'idle' };
 
 const shipping = (cost: number, freeFrom?: number): ShippingInfo => ({
   currency: 'PLN',
@@ -262,6 +265,7 @@ const api: Api = {
   onUpdateState() {},
   checkUpdates: done,
   restartToUpdate: done,
+  openRelease: done,
 };
 
 window.api = api;

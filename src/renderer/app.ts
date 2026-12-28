@@ -645,6 +645,10 @@ banner.addEventListener('click', (event) => {
     void window.api.restartToUpdate();
     return;
   }
+  if (target.closest('.banner-release')) {
+    void window.api.openRelease();
+    return;
+  }
   const decline = target.closest('.banner-decline') !== null;
   if (!decline && !target.closest('.banner-ok')) return;
   countNotice = false;

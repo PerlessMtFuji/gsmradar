@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createUpdates, type UpdateSource } from '../../src/core/updates';
+import { createUpdates, FINISH_TIMEOUT_MS, releaseUrl, type UpdateSource } from '../../src/core/updates';
 import type { UpdateState } from '../../src/shared/api';
 
 type Event = Parameters<Parameters<UpdateSource['on']>[0]>[0];
@@ -8,7 +8,7 @@ function setup() {
   let fire = (_e: Event): void => undefined;
   const source = {
     check: vi.fn(async (): Promise<void> => undefined),
-    install: vi.fn(),
+    install: vi.fn(async (_restart: boolean): Promise<boolean> => true),
     on: (cb: (e: Event) => void) => void (fire = cb),
   };
   const seen: UpdateState[] = [];
@@ -116,26 +116,218 @@ describe('createUpdates', () => {
     expect(updates.state()).toEqual({ kind: 'ready', version: '1.1.0' });
   });
 
-  it('installs only a ready update', async () => {
-    const { updates, source, fire } = setup();
-    updates.restart();
+  it('ends a download that turned out to be nothing new, asked for or not', async () => {
+    const { updates, fire } = setup();
     await updates.check(false);
     fire({ type: 'available', version: '1.1.0' });
-    updates.restart();
-    expect(source.install).not.toHaveBeenCalled();
-    fire({ type: 'downloaded', version: '1.1.0' });
-    updates.restart();
-    expect(source.install).toHaveBeenCalledTimes(1);
+    fire({ type: 'none' });
+    expect(updates.state()).toEqual({ kind: 'idle' });
   });
 
-  it('starts one installer on a double click, and another only after the first failed', async () => {
-    const { updates, source, fire } = setup();
-    fire({ type: 'downloaded', version: '1.1.0' });
-    updates.restart();
-    updates.restart();
-    expect(source.install).toHaveBeenCalledTimes(1);
+  it('ends a download it did not ask for itself', () => {
+    const { updates, fire } = setup();
+    fire({ type: 'available', version: '1.1.0' });
     fire({ type: 'error' });
-    updates.restart();
+    expect(updates.state()).toEqual({ kind: 'idle' });
+  });
+});
+
+describe('a newer version the program may not install', () => {
+  /** The program knows of 1.1.0, whose signature did not pass. */
+  async function offered() {
+    const all = setup();
+    await all.updates.check(false);
+    all.fire({ type: 'available', version: '1.1.0' });
+    all.fire({ type: 'unverified', version: '1.1.0' });
+    expect(all.updates.state()).toEqual({ kind: 'available', version: '1.1.0' });
+    all.seen.length = 0;
+    all.source.check.mockClear();
+    return all;
+  }
+
+  it.each([true, false])('ends the check, with or without a download (by the user: %s)', async (byUser) => {
+    const { updates, source, seen, fire } = setup();
+    await updates.check(byUser);
+    fire({ type: 'unverified', version: '1.1.0' });
+    expect(seen.at(-1)).toEqual({ kind: 'available', version: '1.1.0' });
+    await updates.check(false);
+    expect(source.check).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [false, 'none'],
+    [false, 'error'],
+    [true, 'none'],
+    [true, 'error'],
+  ] as const)('stays through a later check (by the user: %s) that ends in %s', async (byUser, type) => {
+    const { updates, source, seen, fire } = await offered();
+    await updates.check(byUser);
+    fire({ type });
+    expect(source.check).toHaveBeenCalledTimes(1);
+    expect(seen).toEqual([]);
+    expect(updates.state()).toEqual({ kind: 'available', version: '1.1.0' });
+  });
+
+  it('stays when a later check is rejected', async () => {
+    const { updates, source, seen } = await offered();
+    source.check.mockRejectedValueOnce(new Error('offline'));
+    await updates.check(true);
+    expect(seen).toEqual([]);
+  });
+
+  it('stays when the user asks while a background check runs', async () => {
+    const { updates, source, seen, fire } = await offered();
+    await updates.check(false);
+    await updates.check(true);
+    fire({ type: 'none' });
+    expect(source.check).toHaveBeenCalledTimes(1);
+    expect(seen).toEqual([]);
+  });
+
+  it.each(['unverified', 'error', 'none'] as const)('shows no download when the same version is found again, ending in %s', async (type) => {
+    const { updates, seen, fire } = await offered();
+    await updates.check(false);
+    fire({ type: 'available', version: '1.1.0' });
+    fire(type === 'unverified' ? { type, version: '1.1.0' } : { type });
+    expect(seen).toEqual([]);
+    expect(updates.state()).toEqual({ kind: 'available', version: '1.1.0' });
+  });
+
+  it('becomes ready when the same version passes the next time', async () => {
+    const { updates, seen, fire } = await offered();
+    await updates.check(false);
+    fire({ type: 'available', version: '1.1.0' });
+    fire({ type: 'downloaded', version: '1.1.0' });
+    expect(seen).toEqual([{ kind: 'ready', version: '1.1.0' }]);
+  });
+
+  it.each(['error', 'none'] as const)('shows the download of one newer still and offers that one after %s', async (type) => {
+    const { updates, seen, fire } = await offered();
+    await updates.check(true);
+    fire({ type: 'available', version: '1.2.0' });
+    fire({ type });
+    expect(seen).toEqual([
+      { kind: 'downloading', version: '1.2.0' },
+      { kind: 'available', version: '1.2.0' },
+    ]);
+    await updates.check(false);
+    expect(updates.state()).toEqual({ kind: 'available', version: '1.2.0' });
+  });
+});
+
+describe('installing', () => {
+  function ready() {
+    const all = setup();
+    all.fire({ type: 'downloaded', version: '1.1.0' });
+    return all;
+  }
+
+  it('installs only a ready update, on a click or when the program closes', async () => {
+    const { updates, source, fire } = setup();
+    const nothing = async (): Promise<void> => {
+      await updates.restart();
+      await updates.finish();
+      expect(source.install).not.toHaveBeenCalled();
+    };
+    await nothing();
+    await updates.check(true);
+    await nothing();
+    fire({ type: 'available', version: '1.1.0' });
+    await nothing();
+    fire({ type: 'unverified', version: '1.1.0' });
+    await nothing();
+  });
+
+  it('starts the program again after a click, not after closing it', async () => {
+    const clicked = ready();
+    await clicked.updates.restart();
+    expect(clicked.source.install.mock.calls).toEqual([[true]]);
+    const closed = ready();
+    await closed.updates.finish();
+    expect(closed.source.install.mock.calls).toEqual([[false]]);
+  });
+
+  it('starts one installer on a double click and on closing right after it, whatever is reported meanwhile', async () => {
+    const { updates, source, fire } = ready();
+    let started = (_ok: boolean): void => undefined;
+    source.install.mockImplementationOnce(() => new Promise((done) => (started = done)));
+    void updates.restart();
+    void updates.restart();
+    fire({ type: 'error' });
+    void updates.restart();
+    let closed = false;
+    const finishing = updates.finish().then(() => (closed = true));
+    await new Promise((done) => setTimeout(done, 5));
+    // The program must not quit before the installer has started.
+    expect(closed).toBe(false);
+    started(true);
+    await finishing;
+    await updates.restart();
+    await updates.finish();
+    expect(source.install.mock.calls).toEqual([[true]]);
+  });
+
+  it.each([
+    ['is refused', async () => false],
+    ['breaks', async () => Promise.reject(new Error('plik'))],
+  ])('offers the release page when installing %s, and may check again', async (_name, install) => {
+    const { updates, source, seen } = ready();
+    source.install.mockImplementationOnce(install);
+    await updates.restart();
+    expect(seen.at(-1)).toEqual({ kind: 'available', version: '1.1.0' });
+    await updates.restart();
+    expect(source.install).toHaveBeenCalledTimes(1);
+    await updates.check(false);
+    expect(source.check).toHaveBeenCalledTimes(1);
+  });
+
+  it('can install a version that passes after one was refused', async () => {
+    const { updates, source, fire } = ready();
+    source.install.mockResolvedValueOnce(false);
+    await updates.restart();
+    fire({ type: 'downloaded', version: '1.1.0' });
+    await updates.restart();
     expect(source.install).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets the program close when installing breaks or hangs', async () => {
+    const broken = ready();
+    broken.source.install.mockRejectedValueOnce(new Error('plik'));
+    await expect(broken.updates.finish()).resolves.toBeUndefined();
+
+    vi.useFakeTimers();
+    try {
+      const hung = ready();
+      hung.source.install.mockImplementationOnce(() => new Promise(() => undefined));
+      let closed = false;
+      void hung.updates.finish().then(() => (closed = true));
+      await vi.advanceTimersByTimeAsync(FINISH_TIMEOUT_MS - 1);
+      expect(closed).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(closed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('releaseUrl', () => {
+  it('leads to the release page of the version found', () => {
+    expect(releaseUrl({ kind: 'available', version: '1.2.3' })).toBe('https://github.com/PerlessMtFuji/gsmradar/releases/tag/v1.2.3');
+  });
+
+  it.each(['1.2', '1.2.3-beta', 'v1.2.3', '1.2.3/../../x', '1.2.3?a=1', '1.2.3\n', ''])('opens nothing for %j', (version) => {
+    expect(releaseUrl({ kind: 'available', version })).toBeNull();
+  });
+
+  it.each<UpdateState>([
+    { kind: 'idle' },
+    { kind: 'checking' },
+    { kind: 'current' },
+    { kind: 'failed' },
+    { kind: 'downloading', version: '1.2.3' },
+    { kind: 'ready', version: '1.2.3' },
+  ])('opens nothing while $kind', (state) => {
+    expect(releaseUrl(state)).toBeNull();
   });
 });

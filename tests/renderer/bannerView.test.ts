@@ -4,6 +4,7 @@ import { renderBanner, updateText } from '../../src/renderer/bannerView';
 import type { UpdateState } from '../../src/shared/api';
 
 const ready: UpdateState = { kind: 'ready', version: '1.1.0' };
+const newer: UpdateState = { kind: 'available', version: '1.2.3' };
 let banner: HTMLElement;
 beforeEach(() => {
   banner = document.createElement('section');
@@ -27,6 +28,20 @@ describe('renderBanner', () => {
     expect(banner.hidden).toBe(false);
     expect(rows()).toEqual(['Nowa wersja 1.1.0 jest gotowa. Zainstaluje się po zamknięciu programu.']);
     expect(buttons()).toEqual(['Uruchom ponownie']);
+  });
+
+  it('says there is a new version it cannot install and offers its release page', () => {
+    renderBanner(banner, { update: newer, countNotice: false });
+    expect(banner.hidden).toBe(false);
+    expect(rows()).toEqual(['Jest nowa wersja 1.2.3. Pobierz ją ze strony wydania.']);
+    expect(buttons()).toEqual(['Otwórz stronę wydania']);
+  });
+
+  it('replaces the ready row when that same version could not be installed', () => {
+    renderBanner(banner, { update: { kind: 'ready', version: '1.2.3' }, countNotice: false });
+    renderBanner(banner, { update: newer, countNotice: false });
+    expect(rows()).toEqual(['Jest nowa wersja 1.2.3. Pobierz ją ze strony wydania.']);
+    expect(buttons()).toEqual(['Otwórz stronę wydania']);
   });
 
   it('tells about the counter, with the way out', () => {
@@ -71,6 +86,7 @@ describe('updateText', () => {
     [{ kind: 'current' }, 'Masz najnowszą wersję.'],
     [{ kind: 'downloading', version: '1.1.0' }, 'Pobieram wersję 1.1.0…'],
     [{ kind: 'ready', version: '1.1.0' }, 'Wersja 1.1.0 jest gotowa.'],
+    [{ kind: 'available', version: '1.2.3' }, 'Jest nowa wersja 1.2.3.'],
     [{ kind: 'failed' }, 'Nie udało się sprawdzić. Spróbuj później.'],
   ])('%o', (state, text) => expect(updateText(state)).toBe(text));
 });

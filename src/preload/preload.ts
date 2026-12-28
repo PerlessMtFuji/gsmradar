@@ -27,6 +27,7 @@ const api: Api = {
   },
   checkUpdates: () => ipcRenderer.invoke(CHANNELS.checkUpdates),
   restartToUpdate: () => ipcRenderer.invoke(CHANNELS.restartToUpdate),
+  openRelease: () => ipcRenderer.invoke(CHANNELS.openRelease),
 };
 
 contextBridge.exposeInMainWorld('api', api);

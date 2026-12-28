@@ -27,7 +27,9 @@ export type UpdateState =
   | { kind: 'current' }
   | { kind: 'failed' }
   | { kind: 'downloading'; version: string }
-  | { kind: 'ready'; version: string };
+  | { kind: 'ready'; version: string }
+  /** There is a newer version the program may not install itself. */
+  | { kind: 'available'; version: string };
 
 /** What the main window may ask the main process to do (exposed as `window.api`). */
 export interface Api {
@@ -61,6 +63,8 @@ export interface Api {
   checkUpdates(): Promise<void>;
   /** Closes the program, installs the downloaded version and starts it; does nothing until one is ready. */
   restartToUpdate(): Promise<void>;
+  /** Opens the release page of an `available` version in the browser; does nothing in any other state. */
+  openRelease(): Promise<void>;
 }
 
 export const CHANNELS = {
@@ -83,6 +87,7 @@ export const CHANNELS = {
   updateState: 'update-state',
   checkUpdates: 'check-updates',
   restartToUpdate: 'restart-to-update',
+  openRelease: 'open-release',
   teachState: 'teach-state',
   teachSend: 'teach-send',
 } as const;

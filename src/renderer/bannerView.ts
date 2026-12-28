@@ -16,9 +16,16 @@ function rowsOf({ update, countNotice }: BannerView): Row[] {
   const rows: Row[] = [];
   if (update.kind === 'ready') {
     rows.push({
-      key: `update ${update.version}`,
+      key: `ready ${update.version}`,
       text: `Nowa wersja ${update.version} jest gotowa. Zainstaluje się po zamknięciu programu.`,
       buttons: [['banner-restart', 'Uruchom ponownie']],
+    });
+  }
+  if (update.kind === 'available') {
+    rows.push({
+      key: `available ${update.version}`,
+      text: `Jest nowa wersja ${update.version}. Pobierz ją ze strony wydania.`,
+      buttons: [['banner-release', 'Otwórz stronę wydania']],
     });
   }
   if (countNotice) {
@@ -77,6 +84,8 @@ export function updateText(s: UpdateState): string {
       return `Pobieram wersję ${s.version}…`;
     case 'ready':
       return `Wersja ${s.version} jest gotowa.`;
+    case 'available':
+      return `Jest nowa wersja ${s.version}.`;
     case 'failed':
       return 'Nie udało się sprawdzić. Spróbuj później.';
   }

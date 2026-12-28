@@ -1,26 +1,72 @@
-import type { AppUpdater } from 'electron-updater';
+import type { AppUpdater, UpdateDownloadedEvent } from 'electron-updater';
+import { fileSha512, signatureValid } from '../core/updateSignature';
 import type { UpdateSource } from '../core/updates';
 
 /** electron-updater sends a random id that stays with the installation; this one is the same for everybody. */
 const SHARED_ID = '00000000-0000-0000-0000-000000000000';
 
-/** Updates from GitHub Releases: downloaded in the background, installed when the program closes or on `install`. */
-export function configureUpdater(u: AppUpdater): UpdateSource {
+/** What the library reports of a download; it passes the unknown fields of latest.yml on as they are. */
+type Downloaded = UpdateDownloadedEvent & { gsmradarSignature?: unknown; packages?: unknown };
+
+/** Whether the publisher signed this version and the file as it is on the disk now. False in any doubt. */
+async function verified(d: Downloaded, keys: readonly string[]): Promise<boolean> {
+  // The library would hand such a package to the installer, and the signature does not cover it.
+  if (d.packages != null) return false;
+  try {
+    const sha512 = await fileSha512(d.downloadedFile);
+    return signatureValid({ version: d.version, sha512, signature: d.gsmradarSignature }, keys);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Updates from GitHub Releases: downloaded in the background, installed on `install` and only when signed with one of `keys`.
+ * With no keys nothing is even downloaded.
+ */
+export function configureUpdater(u: AppUpdater, keys: readonly string[]): UpdateSource {
   u.requestHeaders = { 'x-user-staging-id': SHARED_ID };
-  u.autoDownload = true;
-  u.autoInstallOnAppQuit = true;
+  u.autoDownload = keys.length > 0;
+  // On quit the library would install without asking us, so whatever the signature.
+  u.autoInstallOnAppQuit = false;
   u.allowPrerelease = false;
   u.disableWebInstaller = true;
+  /** The last download: the file the library would run. */
+  let downloaded: Downloaded | null = null;
   return {
     async check() {
       const result = await u.checkForUpdates();
       // A broken download is reported by the `error` event; its promise would only be an unhandled rejection.
       result?.downloadPromise?.catch(() => undefined);
     },
-    install: () => u.quitAndInstall(true, true),
+    async install(restart) {
+      const checked = downloaded;
+      if (!checked || !(await verified(checked, keys)) || checked !== downloaded) return false;
+      let started = true;
+      const failed = (): void => void (started = false);
+      u.on('error', failed);
+      try {
+        u.quitAndInstall(true, restart);
+        // The library reports a failed start by `error`, and quits the program in its own setImmediate: let it go first.
+        await new Promise((resolve) => setImmediate(resolve));
+        return started;
+      } catch {
+        return false;
+      } finally {
+        u.off('error', failed);
+      }
+    },
     on(cb) {
-      u.on('update-available', ({ version }) => cb({ type: 'available', version }));
-      u.on('update-downloaded', ({ version }) => cb({ type: 'downloaded', version }));
+      u.on('update-available', ({ version }) => {
+        downloaded = null;
+        cb({ type: keys.length > 0 ? 'available' : 'unverified', version });
+      });
+      u.on('update-downloaded', async (info: Downloaded) => {
+        downloaded = info;
+        const ok = await verified(info, keys);
+        // A newer version found meanwhile speaks for itself.
+        if (info === downloaded) cb({ type: ok ? 'downloaded' : 'unverified', version: info.version });
+      });
       u.on('update-not-available', () => cb({ type: 'none' }));
       u.on('error', () => cb({ type: 'error' }));
     },
@@ -34,7 +80,7 @@ export function noUpdates(): UpdateSource {
     async check() {
       tell({ type: 'none' });
     },
-    install: () => undefined,
+    install: async () => false,
     on(cb) {
       tell = cb;
     },
