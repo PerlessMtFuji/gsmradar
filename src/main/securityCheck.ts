@@ -1,0 +1,199 @@
+// Developer mode `--security-check <scenario> <profile> [start]`: runs one scenario of securityScenarios.ts on the real
+// program code in a throw-away profile. The stores are faked inside the program, so nothing ever reaches the network,
+// and only the user's answers to questions are faked besides. scripts/electron-check.mjs runs them all.
+import { app, BrowserWindow, dialog, shell } from 'electron';
+import { mkdirSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { isAbsolute, relative, resolve } from 'node:path';
+import type { StoreAdapter } from '../core/adapter';
+import { setStoreWindowOptions } from './storeWindows';
+
+/** Tells the script to start the scenario once more on the same profile. */
+const EXIT_AGAIN = 75;
+const OFF_SCREEN = { x: -20_000, y: -20_000, focusable: false };
+
+export interface FakeRequest {
+  method: string;
+  url: string;
+  host: string;
+  body: string;
+}
+export interface Question {
+  message: string;
+  buttons: string[];
+  /** The answer to Enter and to Esc. */
+  byDefault: string;
+  onEsc: string;
+}
+type Page = string | Response;
+
+export interface CheckTools {
+  /** Which start on this profile this is, from 1. */
+  start: number;
+  /** The program's userData folder. */
+  profile: string;
+  /** Everything the program and the pages wrote to their consoles. */
+  console: string[];
+  /** Every http and https request of every session, in order. */
+  requests: FakeRequest[];
+  requestsTo(host: string): FakeRequest[];
+  /** Answers for one host (with its port, if any); a string is an HTML page. A host without an answer gives a 404. */
+  site(host: string, answer: (url: URL, request: FakeRequest) => Page): void;
+  store(over?: Partial<StoreAdapter>): StoreAdapter;
+  /** What the user was asked so far. */
+  questions: Question[];
+  /** What the user answers: a button's label. Without it a question gets the answer to Esc. */
+  onQuestion(answer: (q: Question) => string | Promise<string>): void;
+  /** Addresses the program gave to the user's browser. */
+  inBrowser: string[];
+  /** A hidden window about to be shown stays out of the user's way, but counts as visible. */
+  offScreen(win: BrowserWindow): void;
+  /** Waits until `done` holds; fails naming `what` when it does not. */
+  until(what: string, done: () => unknown, timeoutMs?: number): Promise<void>;
+  equal(what: string, actual: unknown, expected: unknown): void;
+  /** Ends this start once the scenario returns and runs it again on the same profile. */
+  startAgain(): void;
+}
+
+const scenarios = new Map<string, (t: CheckTools) => Promise<void>>();
+
+export function scenario(name: string, run: (t: CheckTools) => Promise<void>): void {
+  scenarios.set(name, run);
+}
+
+export const page = (body: string, title = 'Strona'): string => `<!doctype html><meta charset="utf-8"><title>${title}</title><body>${body}`;
+export const redirect = (location: string): Response => new Response(null, { status: 302, headers: { location } });
+export const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+const log: string[] = [];
+const requests: FakeRequest[] = [];
+const sites = new Map<string, (url: URL, request: FakeRequest) => Page>();
+let dir = '';
+
+async function answerRequest(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  const seen: FakeRequest = { method: request.method, url: request.url, host: url.host, body: request.body ? await request.text() : '' };
+  requests.push(seen);
+  const answer = sites.get(url.host)?.(url, seen) ?? new Response('404', { status: 404 });
+  return typeof answer === 'string' ? new Response(answer, { headers: { 'content-type': 'text/html; charset=utf-8' } }) : answer;
+}
+
+/** Call before the app is ready. False when `args` name no folder made for a check. */
+export function prepareSecurityCheck(args: string[]): boolean {
+  const profile = args[1] ?? '';
+  // Only a folder below the system's temporary one: a real profile can never be opened here.
+  const below = relative(realpathSync.native(tmpdir()), resolve(profile));
+  if (!isAbsolute(profile) || below === '' || below.startsWith('..') || isAbsolute(below)) return false;
+  mkdirSync(profile, { recursive: true });
+  dir = profile;
+  app.setPath('userData', profile);
+  app.setPath('sessionData', profile);
+  // Whatever the faked stores do not catch finds no host.
+  app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND');
+  app.on('session-created', (ses) => {
+    ses.protocol.handle('https', answerRequest);
+    ses.protocol.handle('http', answerRequest);
+  });
+  app.on('web-contents-created', (_e, wc) => {
+    wc.on('console-message', (e) => log.push(e.message));
+  });
+  for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+    const write = console[level].bind(console);
+    console[level] = (...args: unknown[]) => {
+      log.push(args.map(String).join(' '));
+      write(...args);
+    };
+  }
+  // A scenario closes its windows as it goes.
+  app.on('window-all-closed', () => undefined);
+  setStoreWindowOptions(OFF_SCREEN);
+  return true;
+}
+
+function createTools(start: number, again: () => void): CheckTools {
+  const questions: Question[] = [];
+  const inBrowser: string[] = [];
+  let answer: ((q: Question) => string | Promise<string>) | null = null;
+
+  const showMessageBox = async (...args: unknown[]): Promise<Electron.MessageBoxReturnValue> => {
+    const o = args.at(-1) as Electron.MessageBoxOptions;
+    const buttons = o.buttons ?? [];
+    const label = (at: number | undefined): string => (at === undefined ? '' : (buttons[at] ?? ''));
+    const question = { message: [o.message, o.detail].filter(Boolean).join(' '), buttons, byDefault: label(o.defaultId), onEsc: label(o.cancelId) };
+    questions.push(question);
+    const chosen = buttons.indexOf(answer ? await answer(question) : question.onEsc);
+    if (chosen === -1) throw new Error('nie ma takiej odpowiedzi');
+    return { response: chosen, checkboxChecked: false };
+  };
+  dialog.showMessageBox = showMessageBox as typeof dialog.showMessageBox;
+  shell.openExternal = async (url) => void inBrowser.push(url);
+
+  return {
+    start,
+    profile: dir,
+    console: log,
+    requests,
+    requestsTo: (host) => requests.filter((r) => r.host === host),
+    site: (host, answerSite) => void sites.set(host, answerSite),
+    store: (over) => ({
+      id: 'sklep',
+      name: 'Sklep',
+      homeUrl: 'https://sklep.test/',
+      loginUrl: 'https://sklep.test/logowanie',
+      defaultCurrency: 'PLN',
+      defaultVatMode: 'brutto',
+      requiresLogin: false,
+      loginCheck: 'none',
+      selectors: { results: '.produkt', loggedIn: ':not(*)' },
+      startSearch: (query) => ({ kind: 'url', url: `https://sklep.test/szukaj?q=${encodeURIComponent(query)}` }),
+      extract: () => [],
+      ...over,
+    }),
+    questions,
+    onQuestion: (next) => void (answer = next),
+    inBrowser,
+    offScreen(win) {
+      win.setPosition(OFF_SCREEN.x, OFF_SCREEN.y);
+      win.setFocusable(OFF_SCREEN.focusable);
+    },
+    async until(what, done, timeoutMs = 8000) {
+      const deadline = Date.now() + timeoutMs;
+      while (!(await done())) {
+        if (Date.now() > deadline) throw new Error(`nie doczekano się: ${what}`);
+        await sleep(25);
+      }
+    },
+    equal(what, actual, expected) {
+      const [is, should] = [JSON.stringify(actual), JSON.stringify(expected)];
+      if (is !== should) throw new Error(`${what}: jest ${is}, ma być ${should}`);
+    },
+    startAgain: again,
+  };
+}
+
+/** `--list` prints the names of the scenarios, one a line. Returns the exit code. */
+export async function runSecurityCheck([name = '', , start = '1']: string[]): Promise<number> {
+  if (name === '--list') {
+    // Before the app is ready: ending right after that now and then crashes Electron.
+    console.log([...scenarios.keys()].join('\n'));
+    return 0;
+  }
+  const run = scenarios.get(name);
+  if (!run) {
+    console.error(`nie ma scenariusza „${name}”`);
+    return 1;
+  }
+  await app.whenReady();
+  let again = false;
+  const tools = createTools(Number(start), () => (again = true));
+  try {
+    await run(tools);
+    return again ? EXIT_AGAIN : 0;
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : e);
+    for (const r of requests) console.error(`  żądanie: ${r.method} ${r.url}`);
+    for (const q of tools.questions) console.error(`  pytanie: ${q.message}`);
+    for (const w of BrowserWindow.getAllWindows()) console.error(`  okno: „${w.getTitle()}” ${w.webContents.getURL()}`);
+    return 1;
+  }
+}

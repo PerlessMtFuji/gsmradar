@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { adapters } from '../adapters';
 import { createElectronDriver } from './electronDriver';
+import { RefusedError } from './navGuard';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -12,7 +13,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  */
 export async function runCapture(storeId: string, query: string, outFile: string): Promise<void> {
   const adapter = adapters.find((a) => a.id === storeId);
-  const driver = createElectronDriver(adapter ? adapter.id : 'capture');
+  const homeUrl = `https://${storeId}`;
+  const driver = createElectronDriver(adapter ?? { id: 'capture', name: storeId, homeUrl });
   try {
     if (adapter) {
       await driver.start(adapter.startSearch(query));
@@ -23,9 +25,11 @@ export async function runCapture(storeId: string, query: string, outFile: string
       }
       await sleep(1000); // let late-rendering prices settle
     } else {
-      await driver.start({ kind: 'url', url: `https://${storeId}` });
+      await driver.start({ kind: 'url', url: homeUrl });
       await sleep(8000);
     }
+    const movedTo = driver.refusedHost?.() ?? null;
+    if (movedTo !== null) throw new RefusedError(movedTo);
     const { html, url } = await driver.snapshot();
     mkdirSync(dirname(outFile), { recursive: true });
     writeFileSync(outFile, html, 'utf8');

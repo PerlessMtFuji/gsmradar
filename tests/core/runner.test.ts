@@ -35,6 +35,8 @@ interface FakeOptions {
   startMs?: number;
   /** Page content some time after the first card appeared (late-rendering shops). */
   lateHtml?: { afterMs: number; html: string };
+  /** The host of another site the page wanted to go to. */
+  refusedHost?: string;
 }
 
 class FakeDriver implements PageDriver {
@@ -57,6 +59,9 @@ class FakeDriver implements PageDriver {
   }
   async loaded() {
     return this.o.loaded ?? true;
+  }
+  refusedHost() {
+    return this.o.refusedHost ?? null;
   }
   async snapshot() {
     const late = this.o.lateHtml;
@@ -81,6 +86,18 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe('runStoreSearch', () => {
+  it('names the address the page wanted to move to when it shows nothing itself', async () => {
+    const outcome = await settle(run(new FakeDriver({ refusedHost: 'sklep.com.pl' })));
+    expect(outcome?.status).toEqual({ kind: 'error', message: 'hurtownia przeniosła się na inny adres: sklep.com.pl' });
+    const stuck = await settle(run(new FakeDriver({ refusedHost: 'sklep.com.pl', loaded: false })));
+    expect(stuck?.status).toEqual(outcome?.status);
+  });
+
+  it('reads the results of a page whose advert wanted to go elsewhere', async () => {
+    const d = new FakeDriver({ refusedHost: 'reklama.example', hits: ['.p'], html: '<a class="p">LCD</a>' });
+    expect((await settle(run(d)))?.status).toMatchObject({ kind: 'ok', count: 1 });
+  });
+
   it('starts the search the adapter describes', async () => {
     const d = new FakeDriver({ hits: ['.none'] });
     await settle(run(d));

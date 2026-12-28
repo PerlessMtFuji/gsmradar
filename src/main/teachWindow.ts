@@ -9,6 +9,7 @@ import { initialTeachState, type TeachState } from '../core/teachFlow';
 import { CHANNELS, panelEvent } from '../shared/api';
 import type { Settings } from '../shared/types';
 import { createElectronDriver, parseHtml, prepareStoreSession, storePartition } from './electronDriver';
+import type { GuardedStore } from './navGuard';
 import { isSelector } from './settings';
 import { clearStoreSession, saveForDiagnostics } from './storeWindows';
 import { createTeachPage, waitForCard } from './teachPage';
@@ -46,9 +47,9 @@ interface StoreView {
  * The temporary guest search for the login check: one in-memory session (Electron never frees a partition's
  * session, so it is reused), wiped after every use; the page is closed.
  */
-async function guestSearch(storeId: string, start: SearchStart, card: string): Promise<{ html: string; url: string } | null> {
+async function guestSearch(store: GuardedStore, start: SearchStart, card: string): Promise<{ html: string; url: string } | null> {
   const partition = GUEST_PARTITION;
-  const driver = createElectronDriver(storeId, { partition });
+  const driver = createElectronDriver(store, { partition });
   try {
     const deadline = Date.now() + GUEST_TIMEOUT_MS;
     await driver.start(start);
@@ -203,7 +204,8 @@ export function openTeachWindow(
   const controller = createTeachController(
     {
       page: lazyPage,
-      guestSearch: (start, card) => guestSearch(store?.id ?? 'teach', start, card),
+      guestSearch: (start, card) =>
+        guestSearch({ id: store?.id ?? 'teach', name: recipe?.name ?? '', homeUrl: recipe?.homeUrl ?? start.url }, start, card),
       parse: parseHtml,
       isSelector,
       // A store removed while being taught again stays removed.

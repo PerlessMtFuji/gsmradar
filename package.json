@@ -13,11 +13,13 @@
     "update-phones": "node scripts/update-phones.mjs",
     "capture": "electron-vite build && electron . --capture",
     "onboard": "electron-vite build && electron . --onboard",
+    "check:electron": "electron-vite build && node scripts/electron-check.mjs",
     "licznik": "npx wrangler d1 execute gsmradar-licznik --remote --config licznik/wrangler.jsonc --command \"SELECT period, count FROM (SELECT period, count, ROW_NUMBER() OVER (PARTITION BY length(period) ORDER BY period DESC) AS n FROM counts) WHERE n BETWEEN 1 AND 31 ORDER BY length(period), period DESC\"",
     "dist": "electron-vite build && electron-builder --win nsis --x64 --publish never",
     "release": "node scripts/check-release.mjs && npm test && npm run dist && node scripts/publish-draft.mjs"
   },
   "devDependencies": {
+    "@electron/fuses": "^1.8.0",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^26.6.11",
     "electron": "^45.5.0",

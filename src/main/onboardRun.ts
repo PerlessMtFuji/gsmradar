@@ -31,6 +31,7 @@ import { hostName } from '../core/teachDraft';
 import type { StoreRecipe } from '../shared/recipe';
 import { sanitizeShipping, type ShippingInfo } from '../shared/shipping';
 import { createElectronDriver, parseHtml } from './electronDriver';
+import { RefusedError } from './navGuard';
 import { isSelector } from './settings';
 
 const PAGE_LIMIT_MS = 20000;
@@ -52,7 +53,7 @@ interface Loaded { html: string; url: string; doc: Document }
  */
 function createVisitor(host: string, o: { dump: boolean }) {
   const partition = `onboard-${host}`;
-  const driver = createElectronDriver(partition, { partition });
+  const driver = createElectronDriver({ id: partition, name: host, homeUrl: `https://${host}/` }, { partition });
   const dumpDir = join(root(), 'onboarding', 'pages', host);
   if (o.dump) mkdirSync(dumpDir, { recursive: true });
   let loads = 0;
@@ -75,6 +76,8 @@ function createVisitor(host: string, o: { dump: boolean }) {
       // Past the page's time limit: stop the load, so nothing of it carries over into the next page's.
       if (!(await driver.loaded()) && !driver.window.isDestroyed()) driver.window.webContents.stop();
       await sleep(SETTLE_MS);
+      const movedTo = driver.refusedHost?.() ?? null;
+      if (movedTo !== null) throw new RefusedError(movedTo);
       const snap = await driver.snapshot();
       if (o.dump) writeFileSync(join(dumpDir, `${name}.html`), snap.html, 'utf8');
       console.log(`onboard: ${host}: ${name} <- ${snap.url}`);

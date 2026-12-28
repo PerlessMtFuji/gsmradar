@@ -1,6 +1,7 @@
 import type { Product, StoreStatus } from '../shared/types';
 import { translateQuery } from '../shared/partWords';
 import { CHALLENGE_SELECTORS, type SearchStart, type StoreAdapter } from './adapter';
+import { movedMessage } from './navPolicy';
 
 /** One browser page working for one store. Implemented on Electron in main, faked in tests. */
 export interface PageDriver {
@@ -10,6 +11,8 @@ export interface PageDriver {
   /** Whether the document has finished loading. */
   loaded(): Promise<boolean>;
   snapshot(): Promise<{ html: string; url: string }>;
+  /** The host of another site the page wanted to go to and was not let through, or null. */
+  refusedHost?(): string | null;
   dispose(): void;
 }
 
@@ -184,6 +187,10 @@ export async function runStoreSearch(
         }
         return end(status, products);
       }
+
+      // The page stands still with nothing on it because the store sends its visitors elsewhere.
+      const movedTo = d.refusedHost?.() ?? null;
+      if (movedTo !== null && (Date.now() >= deadline || (await d.loaded()))) return end({ kind: 'error', message: movedMessage(movedTo) });
 
       if (a.emptyUnsureAfterMs !== undefined && (await d.loaded())) {
         loadedSince ??= Date.now();

@@ -5,6 +5,7 @@ import type { StoreAdapter } from '../core/adapter';
 import { diagnosticsPath, timeoutLogLine } from '../core/diagnostics';
 import type { TimeoutReport } from '../core/runner';
 import { prepareStoreSession, storePartition } from './electronDriver';
+import { guardOf, guardStoreWindow, showAddress } from './navGuard';
 
 const windows = new Map<string, BrowserWindow>();
 
@@ -21,11 +22,17 @@ export function onStoreWindowLeft(handler: () => void): void {
 const reporting = new WeakSet<BrowserWindow>();
 
 function reportLeaving(win: BrowserWindow): void {
-  // A search page can be shown to the user more than once.
-  if (reporting.has(win)) return;
   reporting.add(win);
   win.on('blur', () => storeWindowLeft());
   win.on('closed', () => storeWindowLeft());
+}
+
+/** Options every store's own window gets on top of the usual ones. */
+let windowOptions: Electron.BaseWindowConstructorOptions = {};
+
+/** Lets the security check keep the windows off the user's screen. */
+export function setStoreWindowOptions(options: Electron.BaseWindowConstructorOptions): void {
+  windowOptions = options;
 }
 
 /** Kept outside AppData on purpose: both the user and the adapter author must find these files. */
@@ -54,6 +61,16 @@ export async function clearStoreSession(storeId: string): Promise<void> {
   await ses.clearCache();
 }
 
+/** Takes a store's window to an address, as far as its guard lets it. */
+function go(win: BrowserWindow, url: string): void {
+  void guardOf(win)
+    ?.open(url)
+    .then((opened) => {
+      // A login page that did not open is worth another try.
+      if (!opened) atLogin.delete(win);
+    });
+}
+
 async function confirmAndClear(a: StoreAdapter, win: BrowserWindow): Promise<void> {
   const { response } = await dialog.showMessageBox(win, {
     type: 'question',
@@ -67,15 +84,15 @@ async function confirmAndClear(a: StoreAdapter, win: BrowserWindow): Promise<voi
   await clearStoreSession(a.id);
   if (win.isDestroyed()) return;
   atLogin.delete(win);
-  void win.loadURL(a.homeUrl);
+  go(win, a.homeUrl);
 }
 
 function storeMenu(a: StoreAdapter, win: BrowserWindow): Menu {
   const wc = win.webContents;
   return Menu.buildFromTemplate([
     { label: 'Wstecz', click: () => wc.navigationHistory.goBack() },
-    { label: 'Odśwież', accelerator: 'F5', click: () => wc.reload() },
-    { label: 'Strona logowania', click: () => void win.loadURL(a.loginUrl) },
+    { label: 'Odśwież', accelerator: 'F5', click: () => (/^https:/.test(wc.getURL()) ? wc.reload() : go(win, a.homeUrl)) },
+    { label: 'Strona logowania', click: () => go(win, a.loginUrl) },
     { label: 'Zapisz stronę do diagnostyki', click: () => void saveForDiagnostics(a.id, win.webContents) },
     { label: 'Wyczyść sesję', click: () => void confirmAndClear(a, win) },
   ]);
@@ -93,15 +110,13 @@ export function openStoreWindow(a: StoreAdapter, url?: string): BrowserWindow {
       width: 1280,
       height: 900,
       title: a.name,
+      ...windowOptions,
       webPreferences: { partition: storePartition(a.id), sandbox: true },
     });
     const created = win;
+    guardStoreWindow(created, a);
+    showAddress(created, created.webContents, a.name);
     created.setMenu(storeMenu(a, created));
-    // Links that want a new window open in this one, so they stay in the store's session.
-    created.webContents.setWindowOpenHandler(({ url: target }) => {
-      if (/^https?:/i.test(target)) void created.loadURL(target);
-      return { action: 'deny' };
-    });
     created.on('closed', () => windows.delete(a.id));
     reportLeaving(created);
     // A login page that did not load is worth another try; -3 is only a redirect cancelling the first address.
@@ -109,11 +124,11 @@ export function openStoreWindow(a: StoreAdapter, url?: string): BrowserWindow {
       if (isMainFrame && code !== -3) atLogin.delete(created);
     });
     windows.set(a.id, created);
-    void created.loadURL(url ?? a.homeUrl);
+    go(created, url ?? a.homeUrl);
   } else {
     if (url) {
       atLogin.delete(win);
-      void win.loadURL(url);
+      go(win, url);
     }
     if (win.isMinimized()) win.restore();
     win.focus();
@@ -137,9 +152,12 @@ export function closeStoreWindow(storeId: string): void {
 
 /** Turns a hidden search page into a window the user can act in (to pass a bot check). */
 export function revealSearchWindow(a: StoreAdapter, win: BrowserWindow): void {
-  win.setTitle(`${a.name} — weryfikacja`);
+  // A search page can be shown to the user more than once.
+  if (!reporting.has(win)) {
+    showAddress(win, win.webContents, `${a.name} — weryfikacja`);
+    reportLeaving(win);
+  }
   win.setMenu(storeMenu(a, win));
-  reportLeaving(win);
   win.show();
   win.focus();
 }

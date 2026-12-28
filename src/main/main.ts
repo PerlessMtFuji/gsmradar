@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { adapters } from '../adapters';
-import { offerDestination } from '../core/diagnostics';
+import { offerTarget } from '../core/navPolicy';
 import { createStoreRegistry, sanitizeSupported, type StoreRegistry } from '../core/recipeStore';
 import { readingInDoubt } from '../core/runner';
 import { storeInfos } from '../core/storeInfo';
@@ -23,6 +23,8 @@ import { runOnboard } from './onboardRun';
 import { quitWhenClosed } from './quitWhenClosed';
 import { removeStore } from './removeStore';
 import { createSearchSession } from './searchSession';
+import { prepareSecurityCheck, runSecurityCheck } from './securityCheck';
+import './securityScenarios';
 import { isSelector, loadLexicon, loadRecipes, loadSettings, resetLexicon, saveLexicon, saveRecipes, saveSettings } from './settings';
 import { runSmoke } from './smoke';
 import { clearStoreSession, closeStoreWindow, logTimeout, onStoreWindowLeft, openLoginPage, openStoreWindow, revealSearchWindow } from './storeWindows';
@@ -91,9 +93,11 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: {
   const session = createSearchSession({
     getAdapters: () => registry.all(),
     makeDriver: (storeId) => {
+      const store = registry.find(storeId);
+      if (!store) throw new Error('nie ma takiej hurtowni');
       const stale = searchWindows.get(storeId);
       if (stale && !stale.isDestroyed() && !stale.isVisible()) stale.destroy();
-      const driver = createElectronDriver(storeId);
+      const driver = createElectronDriver(store);
       searchWindows.set(storeId, driver.window);
       return driver;
     },
@@ -145,9 +149,10 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: {
     if (!adapter) return;
     if (typeof url === 'string') {
       // Product links come from shop pages; only ever follow them to the shop itself.
-      const destination = offerDestination(adapter.homeUrl, url, settings.openOffersInBrowser);
-      if (destination === 'browser') void shell.openExternal(new URL(url).href);
-      else if (destination === 'window') openStoreWindow(adapter, url);
+      const target = offerTarget(adapter.homeUrl, url);
+      if (target === null) return;
+      if (settings.openOffersInBrowser) void shell.openExternal(target);
+      else openStoreWindow(adapter, target);
       return;
     }
     // A store the user added whose reading no longer fits its page goes straight to teaching it again.
@@ -257,6 +262,19 @@ async function main(): Promise<void> {
   const captureAt = devArg('--capture');
   const smokeAt = devArg('--smoke');
   const onboardAt = devArg('--onboard');
+  const checkAt = devArg('--security-check');
+
+  // Its throw-away profile must be set before the app is ready, and no other one is ever touched.
+  if (checkAt !== -1) {
+    const args = process.argv.slice(checkAt + 1);
+    if (!prepareSecurityCheck(args)) {
+      console.error('użycie: npm run check:electron [-- scenariusz…]');
+      app.exit(2);
+      return;
+    }
+    app.exit(await runSecurityCheck(args));
+    return;
+  }
 
   // Run from the project, Electron does not encrypt cookies and wipes any encrypted ones it finds, so it must
   // never open the installed program's profile.

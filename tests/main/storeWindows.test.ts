@@ -18,14 +18,24 @@ const fake = vi.hoisted(() => {
     loaded: string[] = [];
     focused = 0;
     destroyed = false;
-    webContents = Object.assign(new Emitter(), { setWindowOpenHandler: (): void => undefined });
+    titles: string[] = [];
+    /** Set: how the next load ends. */
+    failure: Error | null = null;
+    webContents = Object.assign(new Emitter(), {
+      setWindowOpenHandler: (): void => undefined,
+      loadURL: (url: string): Promise<void> => {
+        this.loaded.push(url);
+        const { failure } = this;
+        this.failure = null;
+        return failure ? Promise.reject(failure) : Promise.resolve();
+      },
+      getURL: (): string => this.loaded.at(-1) ?? '',
+      isDestroyed: (): boolean => this.destroyed,
+      mainFrame: { executeJavaScript: (): Promise<void> => Promise.resolve() },
+    });
     constructor() {
       super();
       FakeWindow.all.push(this);
-    }
-    loadURL(url: string): Promise<void> {
-      this.loaded.push(url);
-      return Promise.resolve();
     }
     focus(): void {
       this.focused += 1;
@@ -39,16 +49,21 @@ const fake = vi.hoisted(() => {
     }
     isDestroyed = (): boolean => this.destroyed;
     isMinimized = (): boolean => false;
+    isVisible = (): boolean => true;
     setMenu(): void {}
-    setTitle(): void {}
+    setTitle(title: string): void {
+      this.titles.push(title);
+    }
     show(): void {}
   }
   return { FakeWindow };
 });
 
+const ask = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({ response: 0 })));
+
 vi.mock('electron', () => ({
   app: {},
-  dialog: {},
+  dialog: { showMessageBox: ask },
   shell: {},
   Menu: { buildFromTemplate: () => ({}) },
   BrowserWindow: fake.FakeWindow,
@@ -102,6 +117,44 @@ describe("leaving a store's own window", () => {
   });
 });
 
+describe('the windows of a store', () => {
+  /** Whether the page in `win` may go to `url`. */
+  const mayGo = (win: InstanceType<typeof fake.FakeWindow>, url: string): boolean => {
+    let stopped = false;
+    win.webContents.emit('will-navigate', { url, isMainFrame: true, preventDefault: () => (stopped = true) });
+    return !stopped;
+  };
+
+  it('stays in the store and asks about another site', () => {
+    ask.mockClear();
+    openStoreWindow(store);
+    expect(mayGo(newest(), product)).toBe(true);
+    expect(ask).not.toHaveBeenCalled();
+    expect(mayGo(newest(), 'https://obcy.test/login')).toBe(false);
+    expect(ask).toHaveBeenCalledOnce();
+  });
+
+  it('has the address of the page in its title, also when it is a search page shown to the user', () => {
+    openStoreWindow(store);
+    newest().webContents.emit('did-navigate', {}, 'https://b2b.a.test/x');
+    expect(newest().titles.at(-1)).toBe('b2b.a.test — A');
+
+    const page = new fake.FakeWindow();
+    page.loaded.push('https://a.test/challenge');
+    revealSearchWindow(store, page as unknown as Electron.BrowserWindow);
+    expect(page.titles.at(-1)).toBe('a.test — A — weryfikacja');
+    page.webContents.emit('did-navigate', {}, 'https://konto.test/x');
+    expect(page.titles.at(-1)).toBe('konto.test — A — weryfikacja');
+  });
+
+  it('never loads an address outside the store', () => {
+    openStoreWindow(store, 'https://obcy.test/p/1');
+    expect(newest().loaded).toEqual([]);
+    openStoreWindow(store, 'http://a.test/p/1');
+    expect(newest().loaded).toEqual([product]);
+  });
+});
+
 describe('openLoginPage', () => {
   it('only brings the window forward when it is at the login page already', () => {
     openLoginPage(store);
@@ -132,6 +185,16 @@ describe('openLoginPage', () => {
     openLoginPage(store);
     expect(newest()).not.toBe(first);
     expect(newest().loaded).toEqual([loginUrl]);
+  });
+
+  it('tries again when the login page wanted to go elsewhere', async () => {
+    openStoreWindow(store);
+    const win = newest();
+    win.failure = Object.assign(new Error('ERR_FAILED'), { code: 'ERR_FAILED' });
+    openLoginPage(store);
+    await new Promise((resolve) => setImmediate(resolve));
+    openLoginPage(store);
+    expect(win.loaded).toEqual([homeUrl, loginUrl, loginUrl]);
   });
 
   it('tries again when the page did not load', () => {

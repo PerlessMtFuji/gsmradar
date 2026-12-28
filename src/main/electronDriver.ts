@@ -5,6 +5,7 @@ import { describeLoadError } from '../core/loadError';
 import { acceptLanguage, storeIdOfPartition, storePartition } from '../core/pageLang';
 import type { PageDriver } from '../core/runner';
 import type { PageLang } from '../shared/types';
+import { type GuardedStore, guardStoreWindow, type NavGuard, RefusedError } from './navGuard';
 
 export { storePartition };
 
@@ -107,10 +108,10 @@ function firstPresent(selectors: string[]): string | null {
 
 /**
  * A hidden browser window in the store's own persistent session, or in `o.partition` when given
- * (a partition without `persist:` lives in memory only).
+ * (a partition without `persist:` lives in memory only). It never leaves the store on its own.
  */
-export function createElectronDriver(storeId: string, o: { partition?: string } = {}): PageDriver & { window: BrowserWindow } {
-  const partition = o.partition ?? storePartition(storeId);
+export function createElectronDriver(store: GuardedStore, o: { partition?: string } = {}): PageDriver & { window: BrowserWindow } {
+  const partition = o.partition ?? storePartition(store.id);
   prepareSession(partition);
   const window = new BrowserWindow({
     show: false,
@@ -119,24 +120,25 @@ export function createElectronDriver(storeId: string, o: { partition?: string } 
     webPreferences: { partition, backgroundThrottling: false, sandbox: true },
   });
   const wc = window.webContents;
-  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
   wc.setAudioMuted(true);
-  const driver = createPageDriver(wc, () => {
+  const dispose = (): void => {
     if (!window.isDestroyed()) window.destroy();
-  });
+  };
+  const driver = createPageDriver(wc, dispose, guardStoreWindow(window, store));
   return { ...driver, window };
 }
 
-/** Drives one page (a hidden window's or a view's); `dispose` gets rid of what holds it. */
-export function createPageDriver(wc: Electron.WebContents, dispose: () => void): PageDriver {
+/** Drives one page (a hidden window's or a view's); `dispose` gets rid of what holds it, `guard` keeps it in the store. */
+export function createPageDriver(wc: Electron.WebContents, dispose: () => void, guard?: NavGuard): PageDriver {
   // Resolves as soon as the document is there to look at. Waiting for the full load would let one
   // slow advert or tracker hold up results that are already on the page.
   const load = (url: string) =>
     new Promise<void>((resolve, reject) => {
       wc.once('dom-ready', () => resolve());
-      wc.loadURL(url).then(resolve, (e: unknown) => {
+      (guard ? guard.load(url) : wc.loadURL(url)).then(resolve, (e: unknown) => {
         // A redirect or a script-driven navigation cancels the first load; the page still arrives.
         if (isAbortedNavigation(e)) resolve();
+        else if (e instanceof RefusedError) reject(e);
         else reject(new Error(describeLoadError(e)));
       });
     });
@@ -148,6 +150,8 @@ export function createPageDriver(wc: Electron.WebContents, dispose: () => void):
         // Single-page shops draw their search box some time after the document has loaded.
         const deadline = Date.now() + 10000;
         while (Date.now() < deadline && (await this.probe([s.inputSelector])) === null) {
+          const movedTo = guard?.refusedHost() ?? null;
+          if (movedTo !== null) throw new RefusedError(movedTo);
           await new Promise((resolve) => setTimeout(resolve, 200));
         }
         const args = [s.inputSelector, s.submitSelector ?? null, s.query].map((a) => JSON.stringify(a)).join(',');
@@ -170,6 +174,7 @@ export function createPageDriver(wc: Electron.WebContents, dispose: () => void):
       const html: string = await wc.executeJavaScript('document.documentElement.outerHTML');
       return { html, url: wc.getURL() };
     },
+    refusedHost: () => guard?.refusedHost() ?? null,
     dispose,
   };
 }
