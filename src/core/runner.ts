@@ -52,9 +52,12 @@ export interface RunOptions {
 const UNRECOGNIZED_MESSAGE = 'nie rozpoznano strony';
 const UNRECOGNIZED: StoreStatus = { kind: 'error', message: UNRECOGNIZED_MESSAGE };
 
+/** What a store says when its saved search could not be kept and has to be taught again. */
+export const RETEACH_MESSAGE = 'naucz tę hurtownię od nowa';
+
 /** Whether the store's last search says its reading no longer fits the page (for a user's store: teach it again). */
 export function readingInDoubt(s: StoreStatus | undefined): boolean {
-  return (s?.kind === 'error' && s.message === UNRECOGNIZED_MESSAGE) || (s?.kind === 'ok' && s.priceDoubt === true);
+  return (s?.kind === 'error' && (s.message === UNRECOGNIZED_MESSAGE || s.message === RETEACH_MESSAGE)) || (s?.kind === 'ok' && s.priceDoubt === true);
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -80,6 +83,10 @@ export async function runStoreSearch(
   d: PageDriver,
   o: RunOptions,
 ): Promise<StoreOutcome | null> {
+  if (a.needsReteach) {
+    d.dispose();
+    return o.signal.aborted ? null : { status: { kind: 'error', message: RETEACH_MESSAGE }, products: [] };
+  }
   const pollMs = o.pollMs ?? 250;
   const challenges = [...CHALLENGE_SELECTORS, ...(a.selectors.challenge ? [a.selectors.challenge] : [])];
   const watched = [

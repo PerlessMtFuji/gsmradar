@@ -1,6 +1,7 @@
 import { app } from 'electron';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import defaultLexicon from '../../resources/lexicon.default.json';
 import { JSDOM } from 'jsdom';
 import { sanitizeRecipes } from '../core/recipeStore';
@@ -18,9 +19,17 @@ export function readJson(path: string): unknown {
   }
 }
 
+/** Written beside the file and swapped in, so a failure at any point leaves the old file whole. */
 export function writeJson(path: string, value: unknown): void {
   mkdirSync(app.getPath('userData'), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
+  const fresh = `${path}.tmp`;
+  try {
+    writeFileSync(fresh, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
+    renameSync(fresh, path);
+  } catch (e) {
+    rmSync(fresh, { force: true });
+    throw e;
+  }
 }
 
 export function loadSettings(): Settings {
@@ -49,9 +58,23 @@ export function isSelector(s: string): boolean {
   }
 }
 
-/** Stores the user taught the program; invalid entries are skipped so the program still starts. */
+/**
+ * Stores the user taught the program; invalid entries are skipped so the program still starts. Older versions
+ * saved addresses with login and session data: when a store comes out cleaner than it was, the file is replaced.
+ */
 export function loadRecipes(): StoreRecipe[] {
-  return sanitizeRecipes(readJson(dataFile('stores.json')), isSelector);
+  const raw = readJson(dataFile('stores.json'));
+  const recipes = sanitizeRecipes(raw, isSelector);
+  const saved = Array.isArray(raw) ? (raw as Array<{ id?: unknown } | null>) : [];
+  if (recipes.some((r) => !isDeepStrictEqual(saved.find((s) => s?.id === r.id), r))) {
+    try {
+      saveRecipes(recipes);
+    } catch {
+      // The error may quote what was being written, so it is not logged.
+      console.error('nie zapisano oczyszczonej listy hurtowni');
+    }
+  }
+  return recipes;
 }
 
 export function saveRecipes(r: StoreRecipe[]): void {

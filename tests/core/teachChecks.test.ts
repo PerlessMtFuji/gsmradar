@@ -59,11 +59,21 @@ describe('searchFromObservation', () => {
     });
   });
 
-  it('keeps the rest of the address byte for byte', () => {
+  it('keeps the order and the encoding of the parameters, and drops the fragment', () => {
     expect(searchFromObservation(obs('lcd', 'https://x.pl/s?cat=A%2FB&q=LCD#top'))).toEqual({
       kind: 'url',
-      template: 'https://x.pl/s?cat=A%2FB&q={query}#top',
+      template: 'https://x.pl/s?cat=A%2FB&q={query}',
     });
+  });
+
+  it('leaves session parameters out of the address', () => {
+    expect(searchFromObservation(obs('lcd', 'https://x.pl/?q=lcd&sid=DEMO'))).toEqual({ kind: 'url', template: 'https://x.pl/?q={query}' });
+  });
+
+  it('falls back to the field when the address holds a parameter it does not know', () => {
+    const o = { ...obs('lcd', 'https://x.pl/szukaj?q=lcd&dziwny=DEMO'), pageUrl: 'https://jan:DEMO@x.pl/start?page=2&sid=DEMO#DEMO' };
+    expect(searchFromObservation(o)).toEqual({ ...form, url: 'https://x.pl/start?page=2' });
+    expect(searchFromObservation(obs('lcd', 'https://x.pl/#/szukaj/lcd'))).toEqual(form);
   });
 
   it('falls back to the field when the query is not in the address', () => {
@@ -126,7 +136,8 @@ describe('searchFromObservation', () => {
       ]) {
         const o = { ...obs('lcd iphone', resultUrl), pageUrl: `https://x.pl/${'k/'.repeat(300)}` };
         const s = searchFromObservation(o);
-        expect((s.kind === 'url' ? s.template : s.url).length).toBeLessThanOrEqual(MAX_RECIPE_TEXT);
+        expect(s.kind).not.toBe('relearn');
+        expect((s.kind === 'url' ? s.template : s.kind === 'form' ? s.url : '').length).toBeLessThanOrEqual(MAX_RECIPE_TEXT);
       }
     });
   });

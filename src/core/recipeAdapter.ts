@@ -3,8 +3,9 @@ import { parsePrice } from '../shared/price';
 import type { AvailabilityRead, FieldRead, RecipeFields, StoreRecipe } from '../shared/recipe';
 import { stockFromText } from '../shared/stock';
 import type { Product } from '../shared/types';
-import type { StoreAdapter } from './adapter';
+import type { SearchStart, StoreAdapter } from './adapter';
 import { isStoreUrl } from './diagnostics';
+import { RETEACH_MESSAGE } from './runner';
 
 export type CardReader = Pick<StoreRecipe, 'id' | 'homeUrl' | 'currency' | 'vatMode' | 'card' | 'fields' | 'productPage'>;
 /** `matched` counts every element that fits `card`, including those skipped for lacking a title or store address. */
@@ -84,6 +85,23 @@ export function readCards(doc: Document, pageUrl: string, r: CardReader): CardRu
   return { products, matched: cards.length };
 }
 
+function searchStart(search: StoreRecipe['search'], query: string): SearchStart {
+  switch (search.kind) {
+    case 'url':
+      return { kind: 'url', url: search.template.replace('{query}', () => encodeURIComponent(query)) };
+    case 'form':
+      return {
+        kind: 'form',
+        url: search.url,
+        inputSelector: search.inputSelector,
+        ...(search.submitSelector ? { submitSelector: search.submitSelector } : {}),
+        query,
+      };
+    case 'relearn':
+      throw new Error(RETEACH_MESSAGE);
+  }
+}
+
 /** Turns a taught store into the adapter the search engine runs. */
 /** `userAdded: false` marks a store shipped with the program (default: taught by the user). */
 export function adapterFromRecipe(r: StoreRecipe, o: { userAdded?: boolean } = {}): StoreAdapter {
@@ -102,22 +120,14 @@ export function adapterFromRecipe(r: StoreRecipe, o: { userAdded?: boolean } = {
       loggedIn: login.mode === 'detected' ? login.selector : ':not(*)',
     },
     ...(login.mode === 'detected' ? { loggedInWaitMs: 2000 } : { loginCheck: login.mode }),
+    ...(search.kind === 'relearn' ? { needsReteach: true } : {}),
     ...('unsure' in r.empty ? { emptyUnsureAfterMs: EMPTY_UNSURE_AFTER_MS } : {}),
     userAdded: o.userAdded ?? true,
     expectedPriceRate: r.priceRate,
     ...(r.shipping ? { shipping: r.shipping } : {}),
     ...(r.queryLang ? { queryLang: r.queryLang } : {}),
     ...(r.pageLang ? { pageLang: r.pageLang } : {}),
-    startSearch: (query) =>
-      search.kind === 'url'
-        ? { kind: 'url', url: search.template.replace('{query}', () => encodeURIComponent(query)) }
-        : {
-            kind: 'form',
-            url: search.url,
-            inputSelector: search.inputSelector,
-            ...(search.submitSelector ? { submitSelector: search.submitSelector } : {}),
-            query,
-          },
+    startSearch: (query) => searchStart(search, query),
     extract: (doc, pageUrl) => readCards(doc, pageUrl, r).products,
   };
 }

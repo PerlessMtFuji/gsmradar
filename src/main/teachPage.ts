@@ -6,7 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { CHALLENGE_SELECTORS, type SearchStart } from '../core/adapter';
 import type { PageDriver } from '../core/runner';
 import type { TeachPage } from '../core/teachController';
-import { type SearchObservation, shortStoreUrl } from '../core/teachChecks';
+import { cleanPageUrl, siteRoot } from '../core/storeUrl';
+import type { SearchObservation } from '../core/teachChecks';
 import { MAX_RECIPE_TEXT } from '../shared/recipe';
 import { createPageDriver } from './electronDriver';
 
@@ -342,8 +343,9 @@ export function cleanObservation(raw: unknown): Observation | null {
   if (typeof query !== 'string' || query.trim() === '' || query.length > MAX_QUERY) return null;
   if (typeof rawPageUrl !== 'string' || rawPageUrl.length > MAX_RAW_PAGE_URL) return null;
   // Tracking and return addresses make start pages long; a saved store holds the page itself.
-  const pageUrl = shortStoreUrl(rawPageUrl);
-  if (pageUrl.length > MAX_RECIPE_TEXT) return null;
+  const root = siteRoot(rawPageUrl);
+  if (root === null) return null;
+  const pageUrl = cleanPageUrl(root, rawPageUrl);
   if (typeof inputSelector !== 'string' || inputSelector === '' || inputSelector.length > MAX_SELECTOR) return null;
   if (submitSelector !== undefined && (typeof submitSelector !== 'string' || submitSelector.length > MAX_SELECTOR)) return null;
   return { query, pageUrl, inputSelector, ...(submitSelector ? { submitSelector } : {}) };

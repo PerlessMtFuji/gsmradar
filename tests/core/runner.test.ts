@@ -1,7 +1,7 @@
 import { JSDOM } from 'jsdom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SearchStart, StoreAdapter } from '../../src/core/adapter';
-import { type PageDriver, readingInDoubt, runStoreSearch, statusLabel, type TimeoutReport } from '../../src/core/runner';
+import { type PageDriver, readingInDoubt, RETEACH_MESSAGE, runStoreSearch, statusLabel, type TimeoutReport } from '../../src/core/runner';
 import { parsePrice } from '../../src/shared/price';
 
 const adapter: StoreAdapter = {
@@ -85,6 +85,26 @@ describe('runStoreSearch', () => {
     const d = new FakeDriver({ hits: ['.none'] });
     await settle(run(d));
     expect(d.started).toEqual({ kind: 'url', url: 'https://shop.test/s?q=lcd' });
+  });
+
+  it('opens nothing for a store that has to be taught again: closes the page and says so', async () => {
+    const d = new FakeDriver({ hits: ['.p'], html: '<div class="p">A</div>' });
+    const startSearch = vi.fn(adapter.startSearch);
+    const start = vi.spyOn(d, 'start');
+    const out = await settle(run(d, { ...adapter, needsReteach: true, startSearch }));
+    expect(out).toEqual({ status: { kind: 'error', message: RETEACH_MESSAGE }, products: [] });
+    expect(RETEACH_MESSAGE).toBe('naucz tę hurtownię od nowa');
+    expect(start).not.toHaveBeenCalled();
+    expect(startSearch).not.toHaveBeenCalled();
+    expect(d.disposed).toBe(true);
+  });
+
+  it('says nothing about a store to be taught again once the search was cancelled', async () => {
+    const d = new FakeDriver();
+    const stop = new AbortController();
+    stop.abort();
+    expect(await run(d, { ...adapter, needsReteach: true }, stop.signal)).toBeNull();
+    expect(d.disposed).toBe(true);
   });
 
   it('sends a Polish store the Polish word and reports the sent query', async () => {
@@ -406,6 +426,9 @@ describe('readingInDoubt', () => {
   it('is true for an unrecognised page and for a doubtful price reading', () => {
     expect(readingInDoubt({ kind: 'error', message: 'nie rozpoznano strony' })).toBe(true);
     expect(readingInDoubt({ kind: 'ok', count: 3, guest: false, priceDoubt: true })).toBe(true);
+  });
+  it('is true for a store that has to be taught again', () => {
+    expect(readingInDoubt({ kind: 'error', message: RETEACH_MESSAGE })).toBe(true);
   });
   it('is false for every other state', () => {
     expect(readingInDoubt(undefined)).toBe(false);

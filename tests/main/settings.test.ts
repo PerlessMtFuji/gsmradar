@@ -1,14 +1,24 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it, vi } from 'vitest';
-import { loadRecipes, saveRecipes, saveSettings } from '../../src/main/settings';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { loadRecipes, saveRecipes, saveSettings, writeJson } from '../../src/main/settings';
 import type { StoreRecipe } from '../../src/shared/recipe';
 import { dropStore, enableStore, sanitizeLexicon, sanitizeSettings, selectedStores } from '../../src/shared/settings';
 import { DEFAULT_SETTINGS } from '../../src/shared/types';
 
 const userData = vi.hoisted(() => ({ dir: '' }));
 vi.mock('electron', () => ({ app: { getPath: () => userData.dir } }));
+/** Set: the disk refuses to swap in the new file, as when another program holds the old one. */
+const disk = vi.hoisted(() => ({ refuses: false }));
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>();
+  const renameSync: typeof fs.renameSync = (from, to) => {
+    if (disk.refuses) throw new Error(`EPERM: ${readFileSync(from, 'utf8')}`);
+    fs.renameSync(from, to);
+  };
+  return { ...fs, renameSync, default: { ...fs, renameSync } };
+});
 userData.dir = mkdtempSync(join(tmpdir(), 'wycena-settings-'));
 afterAll(() => rmSync(userData.dir, { recursive: true, force: true }));
 
@@ -45,6 +55,93 @@ describe('loadRecipes / saveRecipes', () => {
     expect(loadRecipes()).toEqual([sample]);
     writeFileSync(join(userData.dir, 'stores.json'), JSON.stringify([{ ...sample, card: '..' }, sample]), 'utf8');
     expect(loadRecipes()).toEqual([sample]);
+  });
+});
+
+describe('loadRecipes: addresses saved by an older version', () => {
+  const file = join(userData.dir, 'stores.json');
+  const put = (stores: unknown): string => {
+    const text = typeof stores === 'string' ? stores : JSON.stringify(stores);
+    writeFileSync(file, text, 'utf8');
+    return text;
+  };
+  const onDisk = (): string => readFileSync(file, 'utf8');
+  const other = (id: string, host: string, over: object) => ({ ...sample, id, name: host, homeUrl: `https://${host}/`, loginUrl: `https://${host}/login`, ...over });
+  const dirty = [
+    { ...sample, loginUrl: 'https://www.sklep-gsm.pl/login?code=DEMO#DEMO', search: { kind: 'url', template: 'https://www.sklep-gsm.pl/szukaj?q={query}&sid=DEMO' } },
+    other('u-inny-pl', 'inny.pl', { search: { kind: 'form', url: 'https://inny.pl/start?token=DEMO', inputSelector: 'input' } }),
+    other('u-dziwny-pl', 'dziwny.pl', { search: { kind: 'url', template: 'https://dziwny.pl/?q={query}&dziwny=DEMO' } }),
+  ];
+  const cleaned = [
+    sample,
+    other('u-inny-pl', 'inny.pl', { search: { kind: 'form', url: 'https://inny.pl/start', inputSelector: 'input' } }),
+    other('u-dziwny-pl', 'dziwny.pl', { search: { kind: 'relearn' } }),
+  ];
+  const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  afterEach(() => {
+    disk.refuses = false;
+    log.mockClear();
+  });
+  afterAll(() => log.mockRestore());
+
+  it('gives clean recipes, writes them back at once and keeps every store', () => {
+    put(dirty);
+    expect(loadRecipes()).toEqual(cleaned);
+    expect(onDisk()).not.toContain('DEMO');
+    expect(JSON.parse(onDisk())).toEqual(cleaned);
+    // The next start reads the same stores, the one to be taught again included.
+    expect(loadRecipes()).toEqual(cleaned);
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it('starts with clean recipes even when they cannot be written, and logs no address', () => {
+    const before = put(dirty);
+    disk.refuses = true;
+    expect(loadRecipes()).toEqual(cleaned);
+    expect(onDisk()).toBe(before);
+    expect(readdirSync(userData.dir).filter((f) => f.startsWith('stores.json'))).toEqual(['stores.json']);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls.flat().map(String).join(' ')).not.toMatch(/DEMO|https?:|sklep/);
+  });
+
+  it.each<[string, unknown]>([
+    ['clean stores', [sample]],
+    ['stores written by hand in another key order', [Object.fromEntries(Object.entries(sample).reverse())]],
+    ['an entry it cannot read beside a clean one', [{ ...sample, id: 'u-inny-pl', version: 2 }, sample]],
+    ['damaged text', '[{ "loginUrl": "https://www.sklep-gsm.pl/?code=1"'],
+    ['something else than a list', { stores: dirty }],
+    ['an empty file', ''],
+  ])('leaves the file alone with %s', (_name, stores) => {
+    const before = put(stores);
+    const old = new Date('2026-01-01T00:00:00Z');
+    utimesSync(file, old, old);
+    loadRecipes();
+    expect(onDisk()).toBe(before);
+    expect(statSync(file).mtimeMs).toBe(old.getTime());
+  });
+});
+
+describe('writeJson', () => {
+  const file = join(userData.dir, 'proba.json');
+  const beside = (): string[] => readdirSync(userData.dir).filter((f) => f.startsWith('proba.json'));
+  afterEach(() => {
+    disk.refuses = false;
+    rmSync(file, { force: true });
+  });
+
+  it('replaces the file and leaves nothing beside it', () => {
+    writeJson(file, { a: 1 });
+    writeJson(file, { a: 2 });
+    expect(readFileSync(file, 'utf8')).toBe('{\n  "a": 2\n}\n');
+    expect(beside()).toEqual(['proba.json']);
+  });
+
+  it('keeps the old file whole when the new one cannot take its place', () => {
+    writeJson(file, { a: 1 });
+    disk.refuses = true;
+    expect(() => writeJson(file, { a: 2 })).toThrow();
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ a: 1 });
+    expect(beside()).toEqual(['proba.json']);
   });
 });
 

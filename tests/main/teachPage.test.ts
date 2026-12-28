@@ -287,6 +287,8 @@ describe('main process side', () => {
   it('shortens a long start page to what a saved store may hold', () => {
     const ok = { query: 'lcd', pageUrl: `https://sklep.pl/start?utm=${'x'.repeat(900)}`, inputSelector: 'input[name="q"]' };
     expect(cleanObservation(ok)).toEqual({ ...ok, pageUrl: 'https://sklep.pl/start' });
+    expect(cleanObservation({ ...ok, pageUrl: 'https://jan:DEMO@sklep.pl/start?sid=DEMO&page=2#DEMO' })).toEqual({ ...ok, pageUrl: 'https://sklep.pl/start?page=2' });
+    expect(cleanObservation({ ...ok, pageUrl: 'nie adres' })).toBeNull();
     expect(cleanObservation({ ...ok, pageUrl: `not an address ${'x'.repeat(600)}` })).toBeNull();
     expect(cleanObservation({ ...ok, pageUrl: 'x'.repeat(5000) })).toBeNull();
   });

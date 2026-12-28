@@ -282,6 +282,14 @@ describe('adapterFromRecipe', () => {
     expect(noSubmit.startSearch('lcd')).toEqual({ kind: 'form', url: 'https://x.pl/', inputSelector: 'input', query: 'lcd' });
   });
 
+  it('marks a store whose search has to be taught again, and never searches it', () => {
+    const a = adapterFromRecipe({ ...recipe, search: { kind: 'relearn' } });
+    expect(a.needsReteach).toBe(true);
+    expect(a).toMatchObject({ id: 'x', name: 'X', loginUrl: 'https://x.pl/login' });
+    expect(() => a.startSearch('lcd')).toThrow('naucz tę hurtownię od nowa');
+    expect(adapterFromRecipe(recipe)).not.toHaveProperty('needsReteach');
+  });
+
   it('maps login modes', () => {
     const none = adapterFromRecipe(recipe);
     expect(none.loginCheck).toBe('none');

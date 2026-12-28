@@ -40,6 +40,8 @@ export interface StoreAdapter {
   userAdded?: boolean;
   /** Absent = check `selectors.loggedIn`. 'none': the store has no login. 'unknown': we cannot tell. */
   loginCheck?: 'none' | 'unknown';
+  /** Set: the store cannot be searched until the user teaches it again. */
+  needsReteach?: true;
   /** Set: page loaded and this many ms without cards or anything recognised = "nothing found or the page changed". */
   emptyUnsureAfterMs?: number;
   /** Share of cards with an amount, measured when the store was taught. */

@@ -2,8 +2,8 @@ import { type FieldRead, type ImageRead, MAX_RECIPE_TEXT, type RecipeFields, typ
 import { type QueryLang, sanitizeShipping } from '../shared/shipping';
 import type { Currency, PageLang, VatMode } from '../shared/types';
 import type { StoreAdapter } from './adapter';
-import { isStoreUrl } from './diagnostics';
 import { adapterFromRecipe } from './recipeAdapter';
+import { cleanPageUrl, cleanTemplate, siteRoot } from './storeUrl';
 
 const MAX_TEXT = MAX_RECIPE_TEXT;
 const MAX_NAME = 80;
@@ -20,16 +20,6 @@ export function recipeIdForHost(homeUrl: string): string {
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const text = (v: unknown, max = MAX_TEXT): v is string => typeof v === 'string' && v.length <= max;
-
-/** A page of the store, over https. */
-function storeHttps(homeUrl: string, url: unknown): url is string {
-  if (!text(url)) return false;
-  try {
-    return new URL(url).protocol === 'https:' && isStoreUrl(homeUrl, url);
-  } catch {
-    return false;
-  }
-}
 
 class Skip extends Error {}
 const need = (ok: boolean): void => {
@@ -59,18 +49,15 @@ function sanitizeRecipe(raw: unknown, isSelector: (s: string) => boolean): Store
   };
 
   need(r.version === 1);
-  need(text(r.homeUrl));
-  const homeUrl = r.homeUrl as string;
-  let id: string;
-  try {
-    need(new URL(homeUrl).protocol === 'https:');
-    id = recipeIdForHost(homeUrl);
-  } catch {
-    throw new Skip();
-  }
+  need(text(r.homeUrl) && /^https:/i.test(r.homeUrl));
+  const root = siteRoot(r.homeUrl as string);
+  if (root === null) throw new Skip();
+  const homeUrl = cleanPageUrl(root, r.homeUrl as string);
+  const id = recipeIdForHost(homeUrl);
   need(r.id === id);
   need(text(r.name, MAX_NAME) && r.name !== '');
-  need(storeHttps(homeUrl, r.loginUrl));
+  need(typeof r.loginUrl === 'string');
+  const loginUrl = cleanPageUrl(homeUrl, r.loginUrl as string);
   need(text(r.taughtAt));
   need(typeof r.currency === 'string' && CURRENCIES.includes(r.currency));
   need(typeof r.vatMode === 'string' && VAT_MODES.includes(r.vatMode));
@@ -80,18 +67,19 @@ function sanitizeRecipe(raw: unknown, isSelector: (s: string) => boolean): Store
   const s = r.search as Obj;
   let search: RecipeSearch;
   if (s.kind === 'url') {
-    const template = s.template;
-    need(text(template) && template.split('{query}').length === 2);
-    need(storeHttps(homeUrl, (template as string).replace('{query}', 'x')));
-    search = { kind: 'url', template: template as string };
+    need(typeof s.template === 'string');
+    const template = cleanTemplate(homeUrl, s.template as string);
+    search = template === null ? { kind: 'relearn' } : { kind: 'url', template };
+  } else if (s.kind === 'relearn') {
+    search = { kind: 'relearn' };
   } else {
-    need(s.kind === 'form');
-    need(storeHttps(homeUrl, s.url));
+    need(s.kind === 'form' && typeof s.url === 'string');
+    const url = cleanPageUrl(homeUrl, s.url as string);
     const inputSelector = sel(s.inputSelector);
     search =
       s.submitSelector === undefined
-        ? { kind: 'form', url: s.url as string, inputSelector }
-        : { kind: 'form', url: s.url as string, inputSelector, submitSelector: sel(s.submitSelector) };
+        ? { kind: 'form', url, inputSelector }
+        : { kind: 'form', url, inputSelector, submitSelector: sel(s.submitSelector) };
   }
 
   const card = sel(r.card);
@@ -159,7 +147,7 @@ function sanitizeRecipe(raw: unknown, isSelector: (s: string) => boolean): Store
     id,
     name: r.name as string,
     homeUrl,
-    loginUrl: r.loginUrl as string,
+    loginUrl,
     taughtAt: r.taughtAt as string,
     currency: r.currency as Currency,
     vatMode: r.vatMode as VatMode,
@@ -176,7 +164,11 @@ function sanitizeRecipe(raw: unknown, isSelector: (s: string) => boolean): Store
   };
 }
 
-/** The valid entries of what stores.json held; everything else is skipped. `isSelector` says whether a selector can be used at all. */
+/**
+ * The valid entries of what stores.json held, with safe addresses only; everything else is skipped. A store whose
+ * search address cannot be kept safely stays, to be taught again (`relearn`). `isSelector` says whether a selector
+ * can be used at all.
+ */
 export function sanitizeRecipes(raw: unknown, isSelector: (s: string) => boolean): StoreRecipe[] {
   if (!Array.isArray(raw)) return [];
   const out: StoreRecipe[] = [];
@@ -191,9 +183,9 @@ export function sanitizeRecipes(raw: unknown, isSelector: (s: string) => boolean
   return out;
 }
 
-/** Like `sanitizeRecipes`, for the recipes shipped with the program: they also need a known VAT mode and no login. */
+/** Like `sanitizeRecipes`, for the recipes shipped with the program: they also need a search that runs, a known VAT mode and no login. */
 export function sanitizeSupported(raw: unknown[], isSelector: (s: string) => boolean): StoreRecipe[] {
-  return sanitizeRecipes(raw, isSelector).filter((r) => r.vatMode !== 'nieznane' && r.login.mode === 'none');
+  return sanitizeRecipes(raw, isSelector).filter((r) => r.search.kind !== 'relearn' && r.vatMode !== 'nieznane' && r.login.mode === 'none');
 }
 
 /** Where a store comes from; `user-over-supported` is a supported store the user taught again. */
@@ -208,7 +200,7 @@ export interface StoreRegistry {
   source(id: string): StoreSource | undefined;
   /** Whether a store with this address (ignoring `www.`) is already known, built-in and supported ones included. */
   hasHost(url: string): boolean;
-  /** Adds or replaces a store; false (nothing saved) for a recipe the next start would skip when loading. */
+  /** Adds or replaces a store, with its addresses cleaned; false (nothing saved) for a recipe that could not be searched after the next start. */
   upsert(r: StoreRecipe): boolean;
   /** Removes the user's recipe (a replaced supported store comes back); nothing for a store that is not the user's. */
   remove(id: string): void;
@@ -279,8 +271,9 @@ export function createStoreRegistry(deps: {
     upsert: (r) => {
       // Saving what loading would drop loses the store on the next start, and the save after that
       // removes it from disk too.
-      if (sanitizeRecipes([r], isSelector).length !== 1) return false;
-      commit(recipes.some((o) => o.id === r.id) ? recipes.map((o) => (o.id === r.id ? r : o)) : [...recipes, r], r.id);
+      const [clean] = sanitizeRecipes([r], isSelector);
+      if (!clean || clean.search.kind === 'relearn') return false;
+      commit(recipes.some((o) => o.id === clean.id) ? recipes.map((o) => (o.id === clean.id ? clean : o)) : [...recipes, clean], clean.id);
       return true;
     },
     remove: (id) => {

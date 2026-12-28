@@ -44,6 +44,12 @@ describe('supported stores', () => {
         expect(recipe).toEqual(raw);
       });
 
+      it('keeps its addresses exactly as they are in the file', () => {
+        const file = raw as { homeUrl: string; loginUrl: string; search: { kind: string; template: string } };
+        expect(recipe).toMatchObject({ homeUrl: file.homeUrl, loginUrl: file.loginUrl, search: { kind: 'url', template: file.search.template } });
+        expect(adapterFromRecipe(recipe!).startSearch('lcd 13')).toEqual({ kind: 'url', url: file.search.template.replace('{query}', 'lcd%2013') });
+      });
+
       it('is named after the host of its home address', () => {
         expect(new URL((raw as { homeUrl: string }).homeUrl).hostname.replace(/^www\./, '')).toBe(host);
       });

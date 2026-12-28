@@ -809,6 +809,27 @@ describe('createTeachController — what a saved store may hold', { timeout: SLO
     expect(t.upsert).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['only by typing into a field', 'https://inny-sklep.pl/wyniki?id=1'],
+    ['by address', 'https://inny-sklep.pl/szukaj?q=bateria'],
+  ])('fails before the summary when another site did the searching, %s', async (_name, url) => {
+    // Its products link to this store, so the reading itself is fine.
+    const html = SHOP_RESULTS.html.replaceAll('href="/', `href="${SHOP_HOME}`);
+    const t = setup(
+      shopOptions({
+        observation: { query: 'bateria', pageUrl: 'https://inny-sklep.pl/', inputSelector: 'input[name="q"]' },
+        route: (start) => ({ shown: { html, url: startUrl(start) }, outcome: 'results' }),
+      }),
+    );
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await toShopConfirm(t, c.send, { html, url });
+    await toSummary(c.send);
+    expect(t.last()).toMatchObject({ step: 'failed', busy: false });
+    expect(t.states.some((s) => s.step === 'summary')).toBe(false);
+    await c.send({ type: 'save' });
+    expect(t.upsert).not.toHaveBeenCalled();
+  });
+
   it('cleans up instead of claiming a save the registry refused', async () => {
     const t = setup(shopOptions());
     t.upsert.mockImplementation(() => false);

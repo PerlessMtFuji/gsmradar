@@ -138,13 +138,10 @@ describe('sanitizeRecipes', () => {
     ['http homeUrl', recipe({ homeUrl: 'http://www.sklep-gsm.pl/' })],
     ['unparsable homeUrl', recipe({ homeUrl: 'nie url' })],
     ['id not from host', recipe({ id: 'u-inny-pl' })],
-    ['template off host', recipe({ search: { kind: 'url', template: 'https://evil.pl/?q={query}' } })],
-    ['template http', recipe({ search: { kind: 'url', template: 'http://www.sklep-gsm.pl/?q={query}' } })],
-    ['template without query', recipe({ search: { kind: 'url', template: 'https://www.sklep-gsm.pl/?q=' } })],
-    ['template with two queries', recipe({ search: { kind: 'url', template: 'https://www.sklep-gsm.pl/{query}?q={query}' } })],
-    ['form url off host', recipe({ search: { kind: 'form', url: 'https://evil.pl/', inputSelector: 'input' } })],
-    ['loginUrl off host', recipe({ loginUrl: 'https://evil.pl/login' })],
-    ['loginUrl http', recipe({ loginUrl: 'http://www.sklep-gsm.pl/login' })],
+    ['template type', recipe({ search: { kind: 'url', template: 5 as never } })],
+    ['form url type', recipe({ search: { kind: 'form', url: undefined as never, inputSelector: 'input' } })],
+    ['loginUrl type', recipe({ loginUrl: null as never })],
+    ['search kind', recipe({ search: { kind: 'magic' } as never })],
     ['bad card selector', recipe({ card: '!!bad!!' })],
     ['empty card selector', recipe({ card: '' })],
     ['bad field selector', recipe({ fields: { ...recipe().fields, price: { selector: '!!bad!!' } } })],
@@ -172,6 +169,46 @@ describe('sanitizeRecipes', () => {
     ['missing fields', { ...recipe(), fields: undefined }],
   ])('skips an entry with a bad %s', (_name, entry) => {
     expect(sanitizeRecipes([entry], usable)).toEqual([]);
+  });
+
+  describe('addresses', () => {
+    const FORM = { kind: 'form', url: 'https://www.sklep-gsm.pl/', inputSelector: 'input' } as const;
+    const clean = (over: Partial<StoreRecipe>): StoreRecipe[] => sanitizeRecipes([recipe(over)], usable);
+
+    it('drops login and session data from every address', () => {
+      expect(clean({ loginUrl: 'https://www.sklep-gsm.pl/callback?code=DEMO#DEMO' })).toEqual([recipe({ loginUrl: 'https://www.sklep-gsm.pl/callback' })]);
+      expect(clean({ search: { ...FORM, url: 'https://jan:DEMO@www.sklep-gsm.pl/szukaj?sid=DEMO' } })).toEqual([
+        recipe({ search: { ...FORM, url: 'https://www.sklep-gsm.pl/szukaj' } }),
+      ]);
+      expect(clean({ search: { kind: 'url', template: 'https://www.sklep-gsm.pl/?q={query}&sid=DEMO#DEMO' } })).toEqual([
+        recipe({ search: { kind: 'url', template: 'https://www.sklep-gsm.pl/?q={query}' } }),
+      ]);
+    });
+    it('gives the home page for a page of another site, and https for http', () => {
+      expect(clean({ loginUrl: 'https://evil.pl/login' })).toEqual([recipe({ loginUrl: 'https://www.sklep-gsm.pl/' })]);
+      expect(clean({ loginUrl: 'http://www.sklep-gsm.pl/login' })).toEqual([recipe()]);
+      expect(clean({ search: { ...FORM, url: 'https://evil.pl/' } })).toEqual([recipe({ search: FORM })]);
+    });
+    it('cleans the home address first, so nothing falls back to a dirty one', () => {
+      const evil = 'https://evil.pl/';
+      const [r] = clean({ homeUrl: 'https://jan:DEMO@www.sklep-gsm.pl/9f8e7d6c5b4a39281706?sid=DEMO#DEMO', loginUrl: evil, search: { ...FORM, url: evil } });
+      expect(r).toEqual(recipe({ loginUrl: 'https://www.sklep-gsm.pl/', search: FORM }));
+      expect(clean({ homeUrl: 'https://www.sklep-gsm.pl/pl?sid=DEMO', loginUrl: evil })).toEqual([
+        recipe({ homeUrl: 'https://www.sklep-gsm.pl/pl', loginUrl: 'https://www.sklep-gsm.pl/pl' }),
+      ]);
+    });
+    it.each([
+      ['an unknown parameter', 'https://www.sklep-gsm.pl/?q={query}&dziwny=DEMO'],
+      ['another site', 'https://evil.pl/?q={query}'],
+      ['http', 'http://www.sklep-gsm.pl/?q={query}'],
+      ['no phrase', 'https://www.sklep-gsm.pl/?q='],
+      ['two phrases', 'https://www.sklep-gsm.pl/{query}?q={query}'],
+    ])('keeps a store whose search address has %s, to be taught again', (_name, template) => {
+      const kept = clean({ search: { kind: 'url', template } });
+      expect(kept).toEqual([recipe({ search: { kind: 'relearn' } })]);
+      // As saved, it loads again.
+      expect(sanitizeRecipes(JSON.parse(JSON.stringify(kept)), usable)).toEqual(kept);
+    });
   });
 
   it('accepts a name of exactly 80 and a selector of exactly 500 characters', () => {
@@ -263,6 +300,33 @@ describe('createStoreRegistry', () => {
     expect(cb).not.toHaveBeenCalled();
     expect(registry.recipe('u-sklep-gsm-pl')).toBeUndefined();
   });
+  it('upsert refuses a store that would have to be taught again', () => {
+    const { registry, save } = make([recipe()]);
+    expect(registry.upsert(recipe({ search: { kind: 'relearn' } }))).toBe(false);
+    expect(registry.upsert(recipe({ search: { kind: 'url', template: 'https://www.sklep-gsm.pl/?q={query}&dziwny=1' } }))).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+    expect(registry.recipe('u-sklep-gsm-pl')).toEqual(recipe());
+  });
+  it('upsert saves and uses the cleaned recipe, not the one it was given', () => {
+    const { registry, save } = make();
+    const dirty = { ...recipe({ loginUrl: 'https://www.sklep-gsm.pl/login?code=DEMO#DEMO' }), notes: 'DEMO' };
+    expect(registry.upsert(dirty)).toBe(true);
+    expect(save).toHaveBeenCalledWith([recipe()]);
+    expect(registry.recipe('u-sklep-gsm-pl')).toEqual(recipe());
+    expect(registry.find('u-sklep-gsm-pl')?.loginUrl).toBe('https://www.sklep-gsm.pl/login');
+  });
+  it('keeps a store to be taught again on the list, also when another one is saved', () => {
+    const old = recipe({ id: 'u-inny-pl', name: 'Inny', homeUrl: 'https://inny.pl/', loginUrl: 'https://inny.pl/l', search: { kind: 'relearn' } });
+    const { registry, save } = make([old]);
+    expect(registry.find('u-inny-pl')).toMatchObject({ name: 'Inny', needsReteach: true });
+    expect(registry.recipe('u-inny-pl')).toEqual(old);
+    registry.upsert(recipe());
+    expect(save).toHaveBeenLastCalledWith([old, recipe()]);
+    const taught = { ...old, search: { kind: 'url' as const, template: 'https://inny.pl/?q={query}' } };
+    expect(registry.upsert(taught)).toBe(true);
+    expect(save).toHaveBeenLastCalledWith([taught, recipe()]);
+    expect(registry.find('u-inny-pl')).not.toHaveProperty('needsReteach');
+  });
   it('upsert replaces the entry with the same id', () => {
     const { registry, save } = make([recipe()]);
     registry.upsert(recipe({ name: 'Nowa nazwa' }));
@@ -302,6 +366,10 @@ describe('sanitizeSupported', () => {
   it('rejects any login mode but none', () => {
     expect(sanitizeSupported([recipe({ login: { mode: 'detected', selector: '.logout', requiresLogin: false } })], usable)).toEqual([]);
     expect(sanitizeSupported([supportedRecipe({ login: { mode: 'unknown' } })], usable)).toEqual([]);
+  });
+  it('rejects a recipe without a search it can run', () => {
+    const search = { kind: 'url' as const, template: 'https://www.sklep-gsm.pl/?q={query}&dziwny=1' };
+    expect(sanitizeSupported([supportedRecipe({ search }), supportedRecipe({ search: { kind: 'relearn' } })], usable)).toEqual([]);
   });
   it('rejects what sanitizeRecipes rejects', () => {
     expect(sanitizeSupported([supportedRecipe({ card: '!!bad!!' })], usable)).toEqual([]);

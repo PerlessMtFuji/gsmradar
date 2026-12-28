@@ -497,9 +497,11 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     const run1 = read(d, t1);
     const run2 = read(d, t2);
     checks = { empty, login, priceRate: Math.min(priceRate(run1), priceRate(run2)) };
-    // Never offer saving a store that the next start would skip (an address or a selector too long, ...).
+    // Never offer saving a store that the next start would skip (a selector too long, ...) or would search
+    // otherwise than it was just checked (an address that is not this store's, or not safe to save).
     const recipe = recipeToSave();
-    if (!recipe || sanitizeRecipes([recipe], deps.isSelector).length !== 1) {
+    const [kept] = recipe ? sanitizeRecipes([recipe], deps.isSelector) : [];
+    if (!recipe || !kept || JSON.stringify(kept.search) !== JSON.stringify(recipe.search)) {
       checks = null;
       return send({ type: 'checked', notes: [], failed: true });
     }

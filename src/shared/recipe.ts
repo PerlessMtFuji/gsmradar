@@ -19,7 +19,9 @@ export interface ImageRead { selector: string; from: 'img' | 'background' }
 export type RecipeSearch =
   /** `template` holds exactly one `{query}`. */
   | { kind: 'url'; template: string }
-  | { kind: 'form'; url: string; inputSelector: string; submitSelector?: string };
+  | { kind: 'form'; url: string; inputSelector: string; submitSelector?: string }
+  /** The saved search address could not be kept safely: the store stays on the list until it is taught again. */
+  | { kind: 'relearn' };
 export type RecipeLogin =
   | { mode: 'none' }
   | { mode: 'detected'; selector: string; requiresLogin: boolean }

@@ -1,0 +1,145 @@
+// Which addresses of a store may be saved, and in what form. stores.json is a plain text file, so an address goes
+// there without anything that identifies a login or a session. Whatever these rules do not know is not saved.
+import { MAX_RECIPE_TEXT } from '../shared/recipe';
+import { isStoreUrl } from './diagnostics';
+
+/** Parameters that choose what a page shows. */
+const FUNCTIONAL = new Set(
+  (
+    'controller orderby orderway order sort dir post_type min_price max_price f a k route dispatch option view task page limit cat category ' +
+    'category_id lang language indesc fraza opis match subcats type mode action mod module'
+  ).split(' '),
+);
+/** Parameters of tracking, sessions, login and return addresses: the page works without them. */
+const DROPPED =
+  /^(?:utm_.*|gclid|fbclid|msclkid|sid|sessid|session|session_id|phpsessid|jsessionid|token|_token|access_token|id_token|csrf.*|code|state|nonce|ticket|auth.*|sig|signature|key|hash|return.*|redirect.*|back|next|ref|referer)$/s;
+const PLAIN_VALUE = /^[\p{L}\d ._,:\/+-]{0,40}$/u;
+/** Name of the parameter that holds the phrase; shops call it anything, e.g. `tx_solr[q]`. */
+const PHRASE_NAME = /^[\p{L}\d _.,:$[\]-]{1,60}$/u;
+const PHRASE = '{query}';
+
+const UUID = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i;
+/** A JWT is base64 of `{"...`, so it starts with `ey` and a capital letter. */
+const JWT_START = /(?:^|[^A-Za-z0-9])ey[A-Z]/;
+
+/** Whether a text holds something that looks like an identifier made for one user or one visit. */
+export function tokenLike(s: string): boolean {
+  return (
+    /\d{6}/.test(s) ||
+    UUID.test(s) ||
+    JWT_START.test(s) ||
+    (s.match(/[A-Za-z0-9]{16,}/g) ?? []).some((run) => /\d/.test(run) && /[A-Za-z]/.test(run))
+  );
+}
+
+/** The https start page of the site an address belongs to; null when it is not a web address. */
+export function siteRoot(url: string): string | null {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? `https://${u.host}/` : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The store page at `url` over https, without a user name and password; null for anything but a page of the store. */
+export function secureStoreUrl(homeUrl: string, url: string): string | null {
+  if (!isStoreUrl(homeUrl, url)) return null;
+  const u = new URL(url);
+  if (u.protocol === 'http:') {
+    // An http port says nothing about where the store answers over https.
+    if (u.port !== '') return null;
+    u.protocol = 'https:';
+  }
+  u.username = '';
+  u.password = '';
+  return u.href;
+}
+
+function decode(s: string): string | null {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return null;
+  }
+}
+/** As `decode`, for a query string, where `+` is a space. */
+const decodeParam = (s: string): string | null => decode(s.replaceAll('+', ' '));
+
+const plainValue = (raw: string): boolean => {
+  const value = decodeParam(raw);
+  return value !== null && PLAIN_VALUE.test(value) && !tokenLike(value);
+};
+
+/** What to do with a parameter other than the phrase: keep it, leave it out, or not trust the address (`unknown`). */
+function judgeParam(raw: string): 'keep' | 'drop' | 'unknown' {
+  if (raw === '') return 'drop';
+  const eq = raw.indexOf('=');
+  const name = decodeParam(eq === -1 ? raw : raw.slice(0, eq))?.toLowerCase();
+  if (name === undefined) return 'unknown';
+  if (DROPPED.test(name)) return 'drop';
+  return FUNCTIONAL.has(name) && plainValue(eq === -1 ? '' : raw.slice(eq + 1)) ? 'keep' : 'unknown';
+}
+
+/** Whether a path holds no session data: no `;` parameters, no `sid=...`, nothing token-like. */
+function plainPath(path: string): boolean {
+  return path.split('/').every((raw) => {
+    const segment = decode(raw);
+    // Still encoded after decoding once: nobody writes a shop path like that.
+    if (segment === null || segment.includes(';') || /%[0-9a-f]{2}/i.test(segment) || tokenLike(segment)) return false;
+    return segment.split(/[?&#]/).every((part) => {
+      const eq = part.indexOf('=');
+      return eq === -1 || part.slice(eq + 1) === PHRASE || !DROPPED.test(part.slice(0, eq).toLowerCase());
+    });
+  });
+}
+
+/** Whether the parameter with the phrase holds nothing but a name and the phrase, or plain words around it. */
+function plainPhraseParam(raw: string): boolean {
+  if (raw === PHRASE) return true;
+  const eq = raw.indexOf('=');
+  if (eq === -1) return false;
+  const name = decodeParam(raw.slice(0, eq));
+  if (name === null || !PHRASE_NAME.test(name) || tokenLike(name)) return false;
+  return raw.slice(eq + 1).split(PHRASE).every(plainValue);
+}
+
+/**
+ * The address of a store page as it may be saved: over https, without the fragment and with known parameters only.
+ * `homeUrl` when that page is not the store's, its path holds something like a token, or it is too long to save.
+ */
+export function cleanPageUrl(homeUrl: string, url: string): string {
+  const secure = secureStoreUrl(homeUrl, url);
+  if (secure === null) return homeUrl;
+  const u = new URL(secure);
+  if (!plainPath(u.pathname)) return homeUrl;
+  const params = u.search.slice(1).split('&').filter((p) => judgeParam(p) === 'keep');
+  const page = `${u.origin}${u.pathname}${params.length > 0 ? `?${params.join('&')}` : ''}`;
+  return page.length <= MAX_RECIPE_TEXT ? page : homeUrl;
+}
+
+/**
+ * The search address with one `{query}` as it may be saved: without the fragment and without tracking and session
+ * parameters, the rest kept as written. null when anything in it is unknown or doubtful.
+ */
+export function cleanTemplate(homeUrl: string, template: string): string | null {
+  if (template.split(PHRASE).length !== 2) return null;
+  const address = template.split('#', 1)[0]!;
+  // Browsers read a backslash as a slash and skip line breaks: such an address may lead elsewhere than it says.
+  if (/[\s\\\p{Cc}]/u.test(address)) return null;
+  const parts = /^(https:\/\/([^/?]+)(\/[^?]*)?)(?:\?(.*))?$/i.exec(address);
+  if (!parts) return null;
+  const [, page = '', host = '', path = '', query = ''] = parts;
+  if (/[@{]/.test(host) || secureStoreUrl(homeUrl, address.replace(PHRASE, 'x')) === null) return null;
+  if (!plainPath(path)) return null;
+
+  const kept: string[] = [];
+  for (const param of query.split('&')) {
+    const verdict = !param.includes(PHRASE) ? judgeParam(param) : plainPhraseParam(param) ? 'keep' : 'unknown';
+    if (verdict === 'unknown') return null;
+    if (verdict === 'keep') kept.push(param);
+  }
+  const clean = `${page}${kept.length > 0 ? `?${kept.join('&')}` : ''}`;
+  // A phrase left in the fragment is gone by now.
+  return clean.includes(PHRASE) && clean.length <= MAX_RECIPE_TEXT ? clean : null;
+}

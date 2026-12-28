@@ -128,12 +128,16 @@ describe('searchTemplateFromForm', () => {
     expect(searchTemplateFromForm(doc, home)).toBe('https://www.4gsm.pl/pl/search?text={query}');
   });
 
-  it.each([
-    ['mgpoint.pl', 'https://mgpoint.pl/', 'https://mgpoint.pl/index.php?d=szukaj&szukajOpis=1&szukaj={query}'],
-    ['fixshop', 'https://www.fixshop.eu/', 'https://www.fixshop.eu/catalog/?search={query}'],
-  ])('takes a form whose query field is named as a search (%s)', (name, home, template) => {
-    const doc = parse(readFileSync(`${FX}/onboard/search-form-${name.replace('.pl', '')}.html`, 'utf8'), home);
-    expect(searchTemplateFromForm(doc, home)).toBe(template);
+  it('takes a form whose query field is named as a search (fixshop)', () => {
+    const home = 'https://www.fixshop.eu/';
+    const doc = parse(readFileSync(`${FX}/onboard/search-form-fixshop.html`, 'utf8'), home);
+    expect(searchTemplateFromForm(doc, home)).toBe('https://www.fixshop.eu/catalog/?search={query}');
+  });
+
+  it('gives no address for a search form with fields that may not be saved (mgpoint.pl: d, szukajOpis)', () => {
+    const home = 'https://mgpoint.pl/';
+    const doc = parse(readFileSync(`${FX}/onboard/search-form-mgpoint.html`, 'utf8'), home);
+    expect(searchTemplateFromForm(doc, home)).toBeNull();
   });
 });
 
