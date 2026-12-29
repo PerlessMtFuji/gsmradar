@@ -670,10 +670,11 @@ const shopPage = (body: string, url = SHOP_HOME): Shown => ({
 const LOGIN_FORM = '<form action="/login"><input name="login"><input type="password" name="haslo"><button>Zaloguj</button></form>';
 
 describe('createTeachController — the first search', { timeout: SLOW }, () => {
-  async function atSearch(over: Partial<FakeOptions> = {}) {
+  async function atSearch(over: Partial<FakeOptions> = {}, atLogin?: Shown) {
     const t = setup(shopOptions(over));
     const c = createTeachController(t.deps, { kind: 'new' });
     await c.send({ type: 'address', text: 'sklep-test.pl' });
+    if (atLogin) t.page.shown = atLogin;
     await c.send({ type: 'logged-in' });
     t.page.shown = shopPage('');
     return { t, c };
@@ -864,6 +865,12 @@ describe('createTeachController — the first search', { timeout: SLOW }, () => 
     await loginAgain(at, 'lcd iphone', `${SHOP_HOME}logowanie?sid=DEMO`, shopPage('', `${SHOP_HOME}callback?code=DEMO#token`));
     await loginAgain(at, 'lcd iphone', `${SHOP_HOME}konto/zmien-haslo`);
     expect(await savedLogin(at)).toBe(`${SHOP_HOME}logowanie`);
+  });
+
+  it('keeps a login form on the home page as the login page, also after a later login', async () => {
+    const at = await atSearch({}, shopPage(LOGIN_FORM));
+    await loginAgain(at, 'lcd iphone', `${SHOP_HOME}konto/zmien-haslo`);
+    expect(await savedLogin(at)).toBe(SHOP_HOME);
   });
 
   it.each([

@@ -362,6 +362,12 @@ describe('only in the store', () => {
       destroyed: false,
       getURL: () => wc.url,
       getTitle: () => 'Sklep',
+      mainFrame: {
+        get url(): string {
+          return wc.url;
+        },
+        executeJavaScript: (code: string) => run(code),
+      },
       isLoading: () => wc.loading,
       isLoadingMainFrame: () => wc.loading,
       isDestroyed: () => wc.destroyed,
@@ -485,13 +491,15 @@ describe('only in the store', () => {
   describe('the login page', () => {
     /** A store where the pages in `withPassword` have a password field; `open` shows a page and lets the check end. */
     function site(...withPassword: string[]) {
-      const t: ReturnType<typeof fakePage> = fakePage('', () => (withPassword.includes(t.wc.url) ? t.wc.url : null));
+      /** What the script answers. */
+      const answers: { current: () => unknown } = { current: () => (withPassword.includes(t.wc.url) ? t.wc.url : null) };
+      const t: ReturnType<typeof fakePage> = fakePage('', () => answers.current());
       const open = async (url: string): Promise<void> => {
         t.wc.url = url;
         t.domReady();
         await new Promise((resolve) => setTimeout(resolve, 0));
       };
-      return { ...t, open };
+      return { ...t, open, answers };
     }
     const LOGIN = `${HOME}logowanie?back=x`;
 
@@ -522,21 +530,63 @@ describe('only in the store', () => {
       await vi.waitFor(() => expect(t.page.loginPage()).toBe(LOGIN));
     });
 
-    it('waits for the page to load, and then takes the one that is there', async () => {
+    it('is known before the page has finished loading, so a slow picture hides nothing', async () => {
       const t = site(LOGIN);
       t.wc.loading = true;
-      await t.open(HOME);
-      expect(t.ran).toEqual([]);
-      t.wc.url = LOGIN;
+      await t.open(LOGIN);
+      expect(t.page.loginPage()).toBe(LOGIN);
+      t.wc.url = `${HOME}callback?code=DEMO`;
+      t.wc.loading = false;
+      await vi.waitFor(() => expect(t.ran).toHaveLength(2));
+      expect(t.page.loginPage()).toBe(LOGIN);
+    });
+
+    it('is looked for again after loading, for a form that a script draws', async () => {
+      const drawn: string[] = [];
+      const t = site();
+      t.answers.current = () => drawn[0] ?? null;
+      t.wc.loading = true;
+      await t.open(LOGIN);
+      expect(t.page.loginPage()).toBeNull();
+      drawn.push(LOGIN);
       t.wc.loading = false;
       await vi.waitFor(() => expect(t.page.loginPage()).toBe(LOGIN));
     });
 
-    it.each([SSO, 'http://sklep.pl/login', 'chrome-error://chromewebdata/', '', 1, true, {}])('ignores the answer %j', async (answer) => {
+    it('stays that of the newer page when an older one answers late', async () => {
+      const settle: Array<(url: string | null) => void> = [];
+      const t = site();
+      t.answers.current = () => new Promise((resolve) => settle.push(resolve));
+      await t.open(HOME); // its first look is settle[0], the second one settle[1]
+      await vi.waitFor(() => expect(settle).toHaveLength(2));
+      await t.open(LOGIN);
+      await vi.waitFor(() => expect(settle).toHaveLength(4));
+      settle[2]!(LOGIN);
+      await vi.waitFor(() => expect(t.page.loginPage()).toBe(LOGIN));
+      settle[0]!(HOME);
+      settle[1]!(HOME);
+      settle[3]!(null);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(t.page.loginPage()).toBe(LOGIN);
+    });
+
+    it('is taken from an older page that answers late when the newer one has none', async () => {
+      const settle: Array<(url: string | null) => void> = [];
+      const t = site();
+      t.answers.current = () => new Promise((resolve) => settle.push(resolve));
+      await t.open(LOGIN);
+      await t.open(`${HOME}callback`);
+      await vi.waitFor(() => expect(settle).toHaveLength(4));
+      for (const answer of settle.slice(1)) answer(null);
+      settle[0]!(LOGIN);
+      await vi.waitFor(() => expect(t.page.loginPage()).toBe(LOGIN));
+    });
+
+    it.each([SSO, 'http://sklep.pl/login', 'chrome-error://chromewebdata/', `${HOME}${'x'.repeat(9000)}`, '', 1, true, {}])('ignores the answer %j', async (answer) => {
       const t = fakePage(LOGIN, () => answer);
       t.domReady();
       await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(t.ran).toHaveLength(1);
+      expect(t.ran).toHaveLength(2);
       expect(t.page.loginPage()).toBeNull();
     });
   });

@@ -141,6 +141,8 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
   let homeUrl = reteach?.homeUrl ?? '';
   let storeId: string | null = reteach?.id ?? null;
   let loginUrl = reteach?.loginUrl ?? '';
+  /** `loginUrl` is a page where the user could log in, seen in this wizard. It may be the home page. */
+  let loginPageKnown = false;
   let saved = false;
 
   /** The search field the user pointed at, with its button once that was needed. */
@@ -666,12 +668,14 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
   function rememberLoginPage(): void {
     if (state.loginAnswer !== 'logged-in') {
       loginUrl = homeUrl;
+      loginPageKnown = false;
       return;
     }
-    const seen = page.loginPage() ?? homeUrl;
     // Asked to log in again: a login page known already stays, and an address with a phrase in it is never taken.
-    if (searched.size > 0 && (loginUrl !== homeUrl || [...searched].some((phrase) => holdsPhrase(seen, phrase)))) return;
-    loginUrl = cleanPageUrl(homeUrl, seen);
+    if (loginPageKnown) return;
+    const seen = page.loginPage();
+    loginPageKnown = seen !== null && ![...searched].some((phrase) => holdsPhrase(seen, phrase));
+    loginUrl = cleanPageUrl(homeUrl, loginPageKnown && seen !== null ? seen : homeUrl);
   }
 
   async function send(e: TeachEvent): Promise<void> {

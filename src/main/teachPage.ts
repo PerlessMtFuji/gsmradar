@@ -1,7 +1,8 @@
 // The store page in the wizard window as the teach controller sees it (TeachPage), on an Electron WebContents.
 // Everything that touches the page runs in a separate isolated world, so the store's own scripts cannot see or
-// change our state; what comes back (a selector, a pick result) is treated as untrusted data. No script looks at what
-// is typed into the page, and the HTML we take is without it.
+// change our state; only the first look for a login page cannot wait for that world. What comes back (a selector, a
+// pick result) is treated as untrusted data. No script looks at what is typed into the page, and the HTML we take is
+// without it.
 // The page scripts are self-contained functions turned into strings: they must not use anything from this module.
 import { CHALLENGE_SELECTORS, type SearchStart } from '../core/adapter';
 import type { PageDriver } from '../core/runner';
@@ -26,6 +27,8 @@ const BEGIN_LIMIT_MS = 30_000;
 const READ_LIMIT_MS = 20_000;
 /** What a search gets on top of its own time before it is given up. */
 const SEARCH_GRACE_MS = 2_000;
+/** The longest address of a login page that is looked at; return addresses in it can be long. */
+const MAX_ADDRESS = 8_000;
 
 /** State our scripts keep in the isolated world's `window`; gone when the page is replaced. */
 interface TeachWorld {
@@ -385,13 +388,24 @@ export function createTeachPage(wc: Electron.WebContents, homeUrl: string, guard
 
   // --- the login page ---
   let loginPage: string | null = null;
-  // The script gives the address itself, so it is always the one of the page that has the field.
+  /** Pages opened so far, and which of them `loginPage` is from. */
+  let opened = 0;
+  let loginPageFrom = 0;
+  /** Runs the script in page number `from`. It gives the address itself, so that is the one of the page with the field. */
+  const lookForLogin = async (from: number, run: () => Promise<unknown>): Promise<void> => {
+    const url = await run();
+    if (typeof url !== 'string' || url.length > MAX_ADDRESS || !isStorePage(homeUrl, url) || from < loginPageFrom) return;
+    loginPage = url;
+    loginPageFrom = from;
+  };
   wc.on('dom-ready', () => {
-    inWorld(pageScripts.loginPage)
-      .then((url) => {
-        if (typeof url === 'string' && isStorePage(homeUrl, url)) loginPage = url;
-      })
-      .catch(() => undefined);
+    opened += 1;
+    // At once: one slow picture keeps a page loading, and the user may log in before it has come. Electron holds scripts
+    // for our own world back until then, so this one runs in the page's; all it gives is an address, checked here.
+    const { mainFrame } = wc;
+    if (isStorePage(homeUrl, mainFrame.url)) lookForLogin(opened, () => mainFrame.executeJavaScript(pageScripts.loginPage)).catch(() => undefined);
+    // Again once a page has loaded, for a form drawn by a script; by then it may be a later page.
+    inStore(() => lookForLogin(opened, () => wc.executeJavaScriptInIsolatedWorld(TEACH_WORLD, [{ code: pageScripts.loginPage }]))).catch(() => undefined);
   });
 
   // --- the first search ---

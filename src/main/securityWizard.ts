@@ -415,7 +415,9 @@ scenario('stores-json-po-restarcie', async (t) => {
     const guest = request.session === '';
     switch (url.pathname) {
       case '/logowanie':
-        return page('<form id="wejdz" method="post" action="/wejdz"><input name="login"><input type="password" name="haslo"><button>OK</button></form>');
+        return page('<form id="wejdz" method="post" action="/wejdz"><input name="login"><input type="password" name="haslo"><button>OK</button></form><img src="/wolny.png">');
+      case '/wolny.png':
+        return new Promise<never>(() => undefined); // never answers, so the login page never finishes loading
       case '/wejdz':
         return redirect(`/callback?code=${MARKER}#${MARKER}`);
       case '/szukaj':
@@ -447,12 +449,15 @@ scenario('stores-json-po-restarcie', async (t) => {
   const store = w.store();
   const wc = store.webContents;
   const ran = recordScripts(wc);
-  /** Waits until the program has looked at the page `url` for a password field; a person is slower than that. */
-  const lookedAt = (url: string): Promise<void> => t.until(`sprawdzenie ${url}`, () => ran.some((r) => r.url === url && r.answer !== undefined));
   await click(store, '#zaloguj');
-  await lookedAt(`${HOME}logowanie?back=x`);
+  await t.until('strona logowania', () => wc.getURL() === `${HOME}logowanie?back=x` && t.requests.some((r) => r.url === `${HOME}wolny.png`));
+  // A person needs longer than this to type a password.
+  await sleep(SETTLE_MS);
+  t.equal('strona logowania jeszcze się ładuje', wc.isLoadingMainFrame(), true);
   await click(store, '#wejdz button');
-  await lookedAt(`${HOME}callback?code=${MARKER}#${MARKER}`);
+  // The program looks at the page after the login too, before the user answers.
+  const callback = `${HOME}callback?code=${MARKER}#${MARKER}`;
+  await t.until('sprawdzenie strony po logowaniu', () => ran.some((r) => r.url === callback && r.answer !== undefined));
   await w.answer('Jestem zalogowany');
   await w.says('Wpisz część');
   await w.answer('Dalej', 'bateria');
