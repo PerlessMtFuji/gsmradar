@@ -589,7 +589,7 @@ scenario(
     if (t.start === 3) {
       t.equal('pytania', t.questions, [
         {
-          message: 'Logowania do Sklep są zapisane na dysku bez szyfrowania i nie udało się tego naprawić.',
+          message: 'Nie udało się sprawdzić, czy logowania do Sklep są zapisane na dysku z szyfrowaniem.',
           buttons: ['Usuń te logowania', 'Zostaw'],
           byDefault: 'Zostaw',
           onEsc: 'Zostaw',

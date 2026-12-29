@@ -89,6 +89,34 @@ it('asks one question about all stuck stores, and by default nothing is lost', a
   expect(showMessageBox).toHaveBeenCalledTimes(1);
 });
 
+it('says of a database it could not read only that, in the same question', async () => {
+  for (const id of ['gsmok', 'u-elgar-pl', 'u-dawna-pl']) plain(id);
+  for (const id of ['gsmok', 'u-dawna-pl']) writeFileSync(join(folder(id), 'Network', 'Cookies'), 'nie baza '.repeat(200));
+  write(MEMORY, { tried: ['gsmok', 'u-dawna-pl'], kept: [] });
+  await start();
+  const unknown = 'Nie udało się sprawdzić, czy logowania do GSMOK, dawna-pl są zapisane na dysku z szyfrowaniem.';
+  expect(showMessageBox.mock.calls.map(([o]) => o)).toEqual([{ type: 'warning', buttons: ['Usuń te logowania', 'Zostaw'], defaultId: 1, cancelId: 1, message: unknown }]);
+
+  write(MEMORY, { tried: ['gsmok', 'u-dawna-pl', 'u-elgar-pl'], kept: [] });
+  await start();
+  expect(showMessageBox).toHaveBeenCalledTimes(2);
+  expect(showMessageBox.mock.lastCall?.[0].message).toBe(
+    `Logowania do Elgar są zapisane na dysku bez szyfrowania i nie udało się tego naprawić. ${unknown}`,
+  );
+});
+
+it('remembers between starts what is still to be written anew', async () => {
+  plain('gsmok');
+  const db = new DatabaseSync(join(folder('gsmok'), 'Network', 'Cookies'));
+  db.exec("UPDATE cookies SET value = ''; BEGIN; ");
+  db.prepare('SELECT * FROM cookies').iterate().next();
+  await start();
+  expect(saved(MEMORY)).toEqual({ tried: [], kept: [], vacuum: ['gsmok'] });
+  db.close();
+  await start();
+  expect(saved(MEMORY)).toEqual({ tried: [], kept: [] });
+});
+
 it('removes the sessions the user gives up, and only those', async () => {
   for (const id of ['gsmok', 'u-elgar-pl']) plain(id);
   write(MEMORY, { tried: ['gsmok'], kept: [] });

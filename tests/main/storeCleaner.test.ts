@@ -124,7 +124,7 @@ describe('finishPending', () => {
   });
 
   it('knows the id of every store the wizard can add', () => {
-    const ids = ['sklep_gsm.example.pl', 'www.B2B-Sklep.pl', 'skłep.pl', '1.sklep.pl:8443'].map((typed) => {
+    const ids = ['sklep_gsm.example.pl', 'www.B2B-Sklep.pl', 'skłep.pl', '1.sklep.pl:8443', "a+b~c$d&e'f(g)h,i;j=k!l.sklep.pl"].map((typed) => {
       const address = normalizeAddress(typed);
       return 'url' in address ? recipeIdForHost(address.url) : '';
     });

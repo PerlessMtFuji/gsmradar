@@ -4,6 +4,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
+import { isStoreId } from './storeCleaner';
 
 /** Sends a DevTools command to a page of the store's session. Unlike Electron's own cookie API it knows partitioned cookies. */
 export type Send = (method: string, params?: object) => Promise<unknown>;
@@ -35,10 +36,24 @@ export function cookieState(file: string): CookieState {
     } finally {
       db.close();
     }
-  } catch (e) {
-    console.error('nie odczytano bazy ciasteczek hurtowni', e);
+  } catch {
     return 'unreadable';
   }
+}
+
+const READ_AGAIN_MS = 150;
+const READ_AGAIN_FOR_MS = 750;
+/** Another program may hold a file for a moment, so what cannot be read is read again; the time is for all the files together. */
+async function cookieStates(files: string[]): Promise<CookieState[]> {
+  let states = files.map(cookieState);
+  const until = Date.now() + READ_AGAIN_FOR_MS;
+  while (states.includes('unreadable') && Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, READ_AGAIN_MS));
+    states = states.map((state, i) => (state === 'unreadable' ? cookieState(files[i]!) : state));
+  }
+  const unreadable = states.filter((state) => state === 'unreadable').length;
+  if (unreadable > 0) console.error(`nie odczytano baz ciasteczek hurtowni: ${unreadable}`);
+  return states;
 }
 
 /** Writes the database anew, without what is left of replaced values in its free parts and in the journals beside it. */
@@ -80,10 +95,19 @@ export async function saveCookiesAgain(send: Send): Promise<void> {
   if (failed > 0) console.error(`nie zapisano ponownie ciasteczek: ${failed}`);
 }
 
-/** Stores by id. `tried`: handed to `open`, or still with old values in the database; `kept`: the user knows and wants no question. */
+/** Stores by id. */
 export interface MigrationMemory {
+  /** Handed to `open`; what came of it is not known yet. */
   tried: string[];
+  /** The user knows and wants no question. */
   kept: string[];
+  /** Seen encrypted, but the old values could not be removed from the file yet. */
+  vacuum?: string[];
+}
+/** Stores still not encrypted after a try, and those whose database could not be read to tell. */
+export interface StuckStores {
+  plain: string[];
+  unreadable: string[];
 }
 export interface MigrationFile {
   /** undefined when nothing has been written down yet. */
@@ -94,7 +118,7 @@ export interface MigrationHelp {
   /** Its session waits to be cleared: not to be touched. */
   busy?(storeId: string): boolean;
   /** Asks the user about the stuck stores before any session is opened; false once their sessions are given up. */
-  keep?(stuck: string[]): Promise<boolean>;
+  keep?(stuck: StuckStores): Promise<boolean>;
 }
 
 const databaseOf = (partitions: string, storeId: string): string => join(partitions, STORE_DIR + storeId, 'Network', 'Cookies');
@@ -110,52 +134,60 @@ export async function encryptSavedCookies(
   file: MigrationFile,
   { busy = () => false, keep }: MigrationHelp = {},
 ): Promise<{ stuck: string[] }> {
-  const stuck: string[] = [];
+  const stuck: StuckStores = { plain: [], unreadable: [] };
+  const allStuck = (): string[] => [...stuck.plain, ...stuck.unreadable];
   const failed = (e: unknown): void => console.error('nie zaszyfrowano ciasteczek hurtowni', e);
   try {
     const before = file.read();
     const tried = new Set(before?.tried);
     const kept = new Set(before?.kept);
+    const vacuum = new Set(before?.vacuum);
     const forget = (id: string): void => {
-      tried.delete(id);
-      kept.delete(id);
+      for (const list of [tried, kept, vacuum]) list.delete(id);
     };
     const save = (): void => {
       try {
-        file.save({ tried: [...tried], kept: [...kept] });
+        file.save({ tried: [...tried], kept: [...kept], ...(vacuum.size > 0 ? { vacuum: [...vacuum] } : {}) });
       } catch (e) {
         failed(e);
       }
     };
     const partitions = join(profile, 'Partitions');
     const saved = existsSync(partitions) ? readdirSync(partitions).filter((name) => name.startsWith(STORE_DIR)) : [];
-    const ids = saved.map((name) => name.slice(STORE_DIR.length));
-    for (const id of [...tried, ...kept]) if (!ids.includes(id)) forget(id);
+    // The program makes no other names; the session of such a folder could be neither opened nor removed.
+    const ids = saved.map((name) => name.slice(STORE_DIR.length)).filter(isStoreId);
+    for (const id of [...tried, ...kept, ...vacuum]) if (!ids.includes(id)) forget(id);
 
     const toOpen: string[] = [];
-    for (const id of ids) {
-      if (busy(id)) continue;
-      const database = databaseOf(partitions, id);
-      const state = cookieState(database);
+    const free = ids.filter((id) => !busy(id));
+    const states = await cookieStates(free.map((id) => databaseOf(partitions, id)));
+    for (const [i, id] of free.entries()) {
+      const state = states[i]!;
       if (state === 'none') forget(id);
-      else if (state !== 'clean') (tried.has(id) && !kept.has(id) ? stuck : toOpen).push(id);
-      // Version 1.0.2 encrypted the cookies but remembered nothing, so with no memory every database is written anew once.
-      else if (!before || tried.has(id) || kept.has(id)) {
+      else if (state === 'clean') {
+        // Version 1.0.2 encrypted the cookies but remembered nothing, so with no memory every database is written anew once.
+        if (before && !tried.has(id) && !kept.has(id) && !vacuum.has(id)) continue;
+        forget(id);
         try {
-          dropOldValues(database);
-          forget(id);
+          dropOldValues(databaseOf(partitions, id));
         } catch (e) {
           failed(e);
-          if (!kept.has(id)) tried.add(id);
+          vacuum.add(id);
         }
+      } else if (state === 'unreadable' && vacuum.has(id)) {
+        // Known to be encrypted: it only waits until the file can be written.
+      } else {
+        vacuum.delete(id);
+        if (tried.has(id) && !kept.has(id)) stuck[state].push(id);
+        else toOpen.push(id);
       }
     }
     save();
 
-    if (stuck.length > 0 && keep) {
+    if (allStuck().length > 0 && keep) {
       try {
-        const keeps = await keep([...stuck]);
-        for (const id of stuck) {
+        const keeps = await keep(stuck);
+        for (const id of allStuck()) {
           forget(id);
           if (keeps) kept.add(id);
         }
@@ -172,5 +204,5 @@ export async function encryptSavedCookies(
   } catch (e) {
     failed(e);
   }
-  return { stuck };
+  return { stuck: allStuck() };
 }

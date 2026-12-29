@@ -9,7 +9,7 @@ export interface StoreCleaner {
   clear(storeId: string): Promise<boolean>;
   /** Call before any session exists; returns the stores still not clean. */
   finishPending(): string[];
-  /** Removes sessions not used yet in this run; false: what is left goes at the next start. Never throws. */
+  /** Removes sessions not used yet in this run, by ids that pass `isStoreId`; false: what is left goes at the next start. Never throws. */
   removeUnused(storeIds: string[]): boolean;
 }
 
@@ -25,8 +25,11 @@ export interface StoreCleanerDeps {
 
 export const MSG_SESSION_BUSY = 'sesja czeka na wyczyszczenie — uruchom program ponownie';
 const LIMIT_MS = 15_000;
-/** The list may have been damaged, and a folder is removed by what is on it. Every id that recipeIdForHost gives must pass. */
-const STORE_ID = /^[a-z0-9_-]+$/;
+/**
+ * Whether a session with this id may be removed by the name of its folder: the list, or the disk, may name anything. Lets
+ * through what recipeIdForHost makes of a host, without the few characters ("`{}*) that such a folder name cannot have.
+ */
+export const isStoreId = (id: string): boolean => /^[a-z0-9_$&'()+,;=!~-]+$/.test(id);
 
 export function createStoreCleaner(deps: StoreCleanerDeps): StoreCleaner {
   const running = new Map<string, Promise<boolean>>();
@@ -104,7 +107,7 @@ export function createStoreCleaner(deps: StoreCleanerDeps): StoreCleaner {
         const listed = deps.readPending();
         if (listed.length === 0) return;
         for (const id of new Set(listed)) {
-          if (STORE_ID.test(id)) removeFolder(id);
+          if (isStoreId(id)) removeFolder(id);
         }
         deps.savePending([...unfinished]);
       });

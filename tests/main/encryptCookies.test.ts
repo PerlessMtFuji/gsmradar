@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cookieState, encryptSavedCookies, type MigrationMemory, saveCookiesAgain, type Send } from '../../src/main/encryptCookies';
+import { cookieState, encryptSavedCookies, type MigrationMemory, saveCookiesAgain, type Send, type StuckStores } from '../../src/main/encryptCookies';
 
 const cookie = (over: { name?: string; value?: string; [field: string]: unknown } = {}): object => {
   const c = {
@@ -208,19 +208,70 @@ describe('with a profile on disk', () => {
     expect(leftovers('b')).toEqual([]);
   });
 
-  it('keeps a store in memory when the old values could not be removed, and does it at the next start', async () => {
+  /** A reader elsewhere: the state can be read, but nothing be written. Returns how to end it. */
+  function readElsewhere(id: string): () => void {
+    const other = new DatabaseSync(fileOf(id));
+    other.exec('BEGIN');
+    other.prepare('SELECT * FROM cookies').iterate().next();
+    return () => other.close();
+  }
+  function lock(id: string): () => void {
+    const other = new DatabaseSync(fileOf(id));
+    other.exec('BEGIN EXCLUSIVE');
+    return () => other.close();
+  }
+
+  // An encrypted store: that its old values are still to be removed must never make the program say it is not.
+  it.each([['after 1.0.2', undefined], ['after a try', { tried: ['a'], kept: [] }]])('does not ask about an encrypted store that could not be written anew (%s)', async (_when, saved) => {
     leftBy101('a');
-    const memory = memoryOf({ tried: ['a'], kept: [] });
-    // A reader elsewhere lets the state be read, but nothing be written.
-    const other = new DatabaseSync(fileOf('a'));
-    other.exec('BEGIN; SELECT * FROM cookies');
-    const reading = other.prepare('SELECT * FROM cookies').iterate();
-    reading.next();
-    expect(await encryptSavedCookies(profile, opening().open, memory)).toEqual({ stuck: [] });
-    expect([memory.file.now, leftovers('a')]).toEqual([{ tried: ['a'], kept: [] }, ['Cookies']]);
-    other.close();
-    await encryptSavedCookies(profile, opening().open, memory);
-    expect([memory.file.now, leftovers('a')]).toEqual([NOTHING, []]);
+    const memory = memoryOf(saved);
+    const { opened, open } = opening();
+    const keep = vi.fn(async () => true);
+    const due: MigrationMemory = { tried: [], kept: [], vacuum: ['a'] };
+    const start = async (): Promise<unknown> => [await encryptSavedCookies(profile, open, memory, { keep }), memory.file.now];
+
+    let release = readElsewhere('a');
+    expect(await start()).toEqual([{ stuck: [] }, due]);
+    release();
+    release = lock('a');
+    expect(await start()).toEqual([{ stuck: [] }, due]);
+    expect(await start()).toEqual([{ stuck: [] }, due]);
+    release();
+    expect(leftovers('a')).toEqual(['Cookies']);
+    expect(await start()).toEqual([{ stuck: [] }, NOTHING]);
+    expect([leftovers('a'), opened, keep.mock.calls]).toEqual([[], [], []]);
+  });
+
+  it('migrates a store that has unencrypted cookies again, whatever was still to be done in it', async () => {
+    database('a', ['plain']);
+    const memory = memoryOf({ tried: [], kept: [], vacuum: ['a'] });
+    const { opened, open } = opening();
+    await encryptSavedCookies(profile, open, memory);
+    expect([opened, memory.file.now]).toEqual([['a'], { tried: ['a'], kept: [] }]);
+  });
+
+  it('waits a moment for locked databases, for all of them together', async () => {
+    const ids = Array.from({ length: 8 }, (_, i) => `s${i}`);
+    for (const id of ids) database(id, ['encrypted']);
+    const release = ids.map(lock);
+    try {
+      setTimeout(() => release[0]!(), 200);
+      const { opened, open } = opening();
+      const from = Date.now();
+      await encryptSavedCookies(profile, open, memoryOf(NOTHING));
+      // One after another they would take 6 s.
+      expect(Date.now() - from).toBeLessThan(3000);
+      expect(opened).toEqual(ids.slice(1));
+    } finally {
+      release.slice(1).forEach((end) => end());
+    }
+  });
+
+  it('leaves folders that are no session of a store', async () => {
+    for (const id of ['A', 'a%7Bb', 'a.b', '']) database(id, ['plain']);
+    const { opened, open } = opening();
+    await encryptSavedCookies(profile, open, memoryOf());
+    expect(opened).toEqual([]);
   });
 
   // 1.0.2 encrypted the cookies without a memory of it, and Chromium does not always wipe what it replaces.
@@ -237,15 +288,16 @@ describe('with a profile on disk', () => {
 
   it('asks about the stuck stores before it opens any session, and keeps what the user keeps', async () => {
     for (const id of ['a', 'b', 'nowa']) database(id, ['plain']);
+    breakFile('b');
     const memory = memoryOf({ tried: ['a', 'b'], kept: [] });
     const { opened, open } = opening();
     const asked: unknown[] = [];
-    const keep = async (stuck: string[]): Promise<boolean> => {
+    const keep = async (stuck: StuckStores): Promise<boolean> => {
       asked.push([stuck, [...opened]]);
       return true;
     };
     await encryptSavedCookies(profile, open, memory, { keep });
-    expect(asked).toEqual([[['a', 'b'], []]]);
+    expect(asked).toEqual([[{ plain: ['a'], unreadable: ['b'] }, []]]);
     expect([opened, memory.file.now]).toEqual([['nowa'], { tried: ['nowa'], kept: ['a', 'b'] }]);
 
     // Never asked about again; tried again quietly, as nothing is lost by it.
