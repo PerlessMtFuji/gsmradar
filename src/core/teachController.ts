@@ -33,14 +33,17 @@ import {
   sameElements,
   storePageOr,
 } from './teachDraft';
-import { type FixTarget, type TeachEffect, type TeachEvent, type TeachState, initialTeachState, teachReduce } from './teachFlow';
+import { type FixTarget, type TeachEffect, type TeachEvent, type TeachState, initialTeachState, normalizeAddress, teachReduce } from './teachFlow';
 import { labelledVat, parsePrice } from '../shared/price';
 import type { RecipeFields, RecipeLogin, RecipeSearch, StoreRecipe } from '../shared/recipe';
 import type { Currency, VatMode } from '../shared/types';
 
 export interface TeachPage {
-  /** `url`: the address the page ended up on, after any redirect. */
-  load(url: string): Promise<{ ok: boolean; title: string; url?: string }>;
+  /**
+   * `url`: the address the page ended up on, after any redirect. `movedTo`: the https start page of another site the
+   * page wanted to go to; it was not let through.
+   */
+  load(url: string): Promise<{ ok: boolean; title: string; url?: string; movedTo?: string }>;
   snapshot(): Promise<{ html: string; url: string }>;
   /** Zaczyna nasłuch szukania; `stop()` oddaje to, co zaobserwowano (albo null). */
   watchSearch(): Promise<void>;
@@ -108,6 +111,8 @@ const GUEST_MIN_PRICE_RATE = 0.8;
 const MAX_NAME = 80;
 /** How often a pick the page dropped on its own (page replaced) is started again before it counts as a miss. */
 const MAX_PICK_RESTARTS = 5;
+/** How many times in a row a store may send the wizard to another address. */
+const MAX_MOVES = 3;
 const PRICE_DEFAULTS = { currency: 'PLN', vatMode: 'nieznane' } as const;
 
 type Mode = { kind: 'new' } | { kind: 'reteach'; recipe: StoreRecipe };
@@ -119,7 +124,7 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
   const timing: TeachTiming = { ...DEFAULT_TEACH_TIMING, ...deps.timing };
   const reteach = mode.kind === 'reteach' ? mode.recipe : null;
 
-  let state = initialTeachState(reteach ? 'reteach' : 'new');
+  let state = initialTeachState(reteach ? 'reteach' : 'new', reteach?.homeUrl);
   let homeUrl = reteach?.homeUrl ?? '';
   let storeId: string | null = reteach?.id ?? null;
   let startUrl = reteach?.loginUrl ?? '';
@@ -205,36 +210,44 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
 
   // --- effects -------------------------------------------------------------------------------------------
 
-  /** Loads `url`; the https start page of where it ended up and the page title, or null. */
-  async function loadHome(url: string): Promise<{ home: string; title: string } | null> {
+  /** Loads `url`; the page title and the https start page of where the store ended up or wants to go, or null. */
+  async function loadHome(url: string): Promise<{ home: string; title: string; moved: boolean } | null> {
     try {
       const r = await page.load(url);
+      if (r.movedTo !== undefined) {
+        const to = normalizeAddress(r.movedTo);
+        return 'url' in to && to.url !== url ? { home: to.url, title: '', moved: true } : null;
+      }
       if (!r.ok) return null;
       const final = new URL(r.url ?? url);
       if (final.protocol !== 'https:') return null;
-      return { home: `https://${final.host}/`, title: r.title.trim() };
+      const home = `https://${final.host}/`;
+      return { home, title: r.title.trim(), moved: recipeIdForHost(home) !== recipeIdForHost(url) };
     } catch {
       return null;
     }
   }
 
-  async function onLoad(url: string): Promise<void> {
-    if (deps.registry.hasHost(url)) return send({ type: 'loaded', ok: true, alreadyKnown: true });
-    let loaded = await loadHome(url);
-    if (!loaded) return send({ type: 'loaded', ok: false });
-    if (recipeIdForHost(loaded.home) !== recipeIdForHost(url)) {
-      // The store lives at another address (sklep.pl → sklep.com.pl): its cards link there, so learn it there.
-      if (deps.registry.hasHost(loaded.home)) return send({ type: 'loaded', ok: true, alreadyKnown: true });
-      // Opened again at that address, so the page (and the user's login) belongs to that store.
-      const target = loaded.home;
-      loaded = await loadHome(target);
-      if (!loaded || recipeIdForHost(loaded.home) !== recipeIdForHost(target)) return send({ type: 'loaded', ok: false });
+  async function onLoad(address: string): Promise<void> {
+    let url = address;
+    for (let moves = 0; moves <= MAX_MOVES; moves++) {
+      if (deps.registry.hasHost(url)) return send({ type: 'loaded', ok: true, alreadyKnown: true });
+      const loaded = await loadHome(url);
+      if (finished()) return; // cancelled meanwhile: nothing may be opened any more
+      if (!loaded) break;
+      if (loaded.moved) {
+        // The store lives at another address (sklep.pl → sklep.com.pl): its cards link there, so learn it there.
+        // Opened again at that address, so the page (and the user's login) belongs to that store.
+        url = loaded.home;
+        continue;
+      }
+      const { home, title } = loaded;
+      homeUrl = home;
+      storeId = recipeIdForHost(home);
+      startUrl = loginUrl = home;
+      return send({ type: 'loaded', ok: true, name: (title || hostName(home)).slice(0, MAX_NAME), host: new URL(home).host });
     }
-    const { home, title } = loaded;
-    homeUrl = home;
-    storeId = recipeIdForHost(home);
-    startUrl = loginUrl = home;
-    await send({ type: 'loaded', ok: true, name: (title || hostName(home)).slice(0, MAX_NAME) });
+    await send({ type: 'loaded', ok: false });
   }
 
   async function onWatchSearch(): Promise<void> {

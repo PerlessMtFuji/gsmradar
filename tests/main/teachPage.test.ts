@@ -3,7 +3,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({}));
-const { cleanObservation, pageScripts, waitForCard } = await import('../../src/main/teachPage');
+const { cleanObservation, createTeachPage, pageScripts, waitForCard } = await import('../../src/main/teachPage');
 
 const run = (code: string): unknown => window.eval(code);
 // jsdom cannot navigate: test pages never really submit.
@@ -305,5 +305,139 @@ describe('main process side', () => {
     expect(seen[0]).toEqual(['#challenge-form', '#challenge-running', 'iframe[src*="challenges.cloudflare.com"]', '.card']);
     expect(await waitForCard(probe([null, '.card']), '.card', Date.now() + 5000)).toBe('results');
     expect(await waitForCard(probe([]), '.card', Date.now() - 1)).toBe('nothing');
+  });
+});
+
+describe('only in the store', () => {
+  const HOME = 'https://sklep.pl/';
+  const SSO = 'https://konto.example/login';
+
+  /** A page whose scripts are only written down; `answer` says what they return. */
+  function fakePage(url: string, answer: (code: string) => unknown = () => null) {
+    const ran: string[] = [];
+    const listeners = new Map<string, () => void>();
+    const run = async (code: string): Promise<unknown> => {
+      ran.push(`${wc.url} ${code}`);
+      return answer(code);
+    };
+    const wc = {
+      url,
+      loading: false,
+      destroyed: false,
+      getURL: () => wc.url,
+      getTitle: () => 'Sklep',
+      isLoading: () => wc.loading,
+      isLoadingMainFrame: () => wc.loading,
+      isDestroyed: () => wc.destroyed,
+      on: (event: string, cb: () => void) => void listeners.set(event, cb),
+      once: () => undefined,
+      off: (event: string) => void listeners.delete(event),
+      executeJavaScript: (code: string) => run(code),
+      executeJavaScriptInIsolatedWorld: (_world: number, [{ code }]: [{ code: string }]) => run(code),
+    };
+    const guard = { load: vi.fn(async (_url: string): Promise<void> => undefined), refusedHost: (): string | null => null };
+    const page = createTeachPage(wc as unknown as Electron.WebContents, HOME, guard);
+    return { wc, ran, guard, page, emit: (event: string) => listeners.get(event)?.() };
+  }
+
+  it.each([SSO, 'https://sklep.pl.example/', 'http://sklep.pl/', '', 'about:blank'])('runs nothing on %j', async (url) => {
+    const t = fakePage(url);
+    await expect(t.page.snapshot()).rejects.toThrow();
+    await t.page.highlight({ card: '.card', fields: [] });
+    await t.page.highlight(null);
+    const picking = t.page.pick();
+    await t.page.watchSearch();
+    t.emit('dom-ready');
+    expect(await t.page.search({ kind: 'url', url: `${HOME}szukaj` }, '.card', 250)).toBe('nothing');
+    expect(await t.page.search({ kind: 'url', url: `${HOME}szukaj` }, '.card', 250, { settleMs: 50 })).toBe('nothing');
+    expect(await t.page.stopWatch()).toBeNull();
+    await t.page.stopPick();
+    expect(await picking).toBe('superseded');
+    expect(t.ran).toEqual([]);
+  });
+
+  it('reads and marks pages of the store and its subdomains', async () => {
+    const t = fakePage('https://b2b.sklep.pl/x', () => '<html></html>');
+    expect(await t.page.snapshot()).toEqual({ html: '<html></html>', url: 'https://b2b.sklep.pl/x' });
+    await t.page.highlight(null);
+    expect(t.ran).toHaveLength(2);
+  });
+
+  it('looks at the address again after waiting for a page to load', async () => {
+    const t = fakePage(HOME);
+    // Also when something has run before, with nothing to wait for.
+    await t.page.highlight(null);
+    t.ran.length = 0;
+    t.wc.loading = true;
+    const reading = t.page.snapshot();
+    const marking = t.page.highlight(null);
+    setTimeout(() => {
+      t.wc.url = SSO;
+      t.wc.loading = false;
+    }, 50);
+    await expect(reading).rejects.toThrow();
+    await marking;
+    expect(t.ran).toEqual([]);
+  });
+
+  it('does not wait for a page that is gone', async () => {
+    const t = fakePage(HOME);
+    t.wc.loading = true;
+    setTimeout(() => (t.wc.destroyed = true), 50);
+    await expect(t.page.snapshot()).rejects.toThrow();
+  });
+
+  it('drops a pick when the page leaves the store, and points again only once it is back', async () => {
+    let state = 'waiting';
+    const t = fakePage(HOME, (code) => (code === pageScripts.pollPick ? state : undefined));
+    const first = t.page.pick();
+    await vi.waitFor(() => expect(t.ran.some((r) => r.endsWith(pageScripts.pollPick))).toBe(true));
+    t.wc.url = SSO;
+    expect(await first).toBe('superseded');
+    const before = t.ran.length;
+    const second = t.page.pick();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(t.ran).toHaveLength(before);
+    t.wc.url = HOME;
+    state = 'picked';
+    expect(await second).toBe(true);
+    expect(t.ran.every((r) => r.startsWith(HOME))).toBe(true);
+  });
+
+  it('stops waiting for cards on a page that left the store', async () => {
+    const t = fakePage(HOME);
+    const searching = t.page.search({ kind: 'url', url: HOME }, '.card', 700);
+    await vi.waitFor(() => expect(t.ran).toHaveLength(1));
+    t.wc.url = SSO;
+    expect(await searching).toBe('nothing');
+    expect(t.ran).toHaveLength(1);
+  });
+
+  it('never types the phrase into a page outside the store', async () => {
+    vi.useFakeTimers();
+    try {
+      const t = fakePage(SSO);
+      const searching = expect(t.page.search({ kind: 'form', url: HOME, inputSelector: '#q', query: 'lcd' }, '.card', 1000)).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(11_000);
+      await searching;
+      expect(t.ran).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says where the store has moved, always over https', async () => {
+    const t = fakePage('');
+    t.guard.load.mockRejectedValue(new Error('refused'));
+    t.guard.refusedHost = () => 'sklep.com.pl';
+    expect(await t.page.load(HOME)).toEqual({ ok: false, title: '', movedTo: 'https://sklep.com.pl/' });
+    // The page opened first and then wanted to go on by itself.
+    t.guard.load.mockResolvedValue(undefined);
+    t.guard.refusedHost = () => null;
+    t.wc.url = HOME;
+    setTimeout(() => (t.guard.refusedHost = () => 'sklep.com.pl'), 100);
+    expect(await t.page.load(HOME)).toMatchObject({ movedTo: 'https://sklep.com.pl/' });
+    t.guard.refusedHost = () => null;
+    expect(await t.page.load(HOME)).toEqual({ ok: true, title: 'Sklep', url: HOME });
   });
 });

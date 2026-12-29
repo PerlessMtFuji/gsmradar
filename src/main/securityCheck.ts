@@ -4,7 +4,7 @@
 import { app, BrowserWindow, dialog, shell } from 'electron';
 import { mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isAbsolute, relative, resolve } from 'node:path';
+import { basename, isAbsolute, relative, resolve } from 'node:path';
 import type { StoreAdapter } from '../core/adapter';
 import { setStoreWindowOptions } from './storeWindows';
 
@@ -17,6 +17,8 @@ export interface FakeRequest {
   url: string;
   host: string;
   body: string;
+  /** The folder of the session that sent it; '' for one kept in memory. */
+  session: string;
 }
 export interface Question {
   message: string;
@@ -38,7 +40,7 @@ export interface CheckTools {
   requests: FakeRequest[];
   requestsTo(host: string): FakeRequest[];
   /** Answers for one host (with its port, if any); a string is an HTML page. A host without an answer gives a 404. */
-  site(host: string, answer: (url: URL, request: FakeRequest) => Page): void;
+  site(host: string, answer: (url: URL, request: FakeRequest) => Page | Promise<Page>): void;
   store(over?: Partial<StoreAdapter>): StoreAdapter;
   /** What the user was asked so far. */
   questions: Question[];
@@ -67,14 +69,14 @@ export const sleep = (ms: number): Promise<void> => new Promise((done) => setTim
 
 const log: string[] = [];
 const requests: FakeRequest[] = [];
-const sites = new Map<string, (url: URL, request: FakeRequest) => Page>();
+const sites = new Map<string, (url: URL, request: FakeRequest) => Page | Promise<Page>>();
 let dir = '';
 
-async function answerRequest(request: Request): Promise<Response> {
+async function answerRequest(session: string, request: Request): Promise<Response> {
   const url = new URL(request.url);
-  const seen: FakeRequest = { method: request.method, url: request.url, host: url.host, body: request.body ? await request.text() : '' };
+  const seen: FakeRequest = { method: request.method, url: request.url, host: url.host, body: request.body ? await request.text() : '', session };
   requests.push(seen);
-  const answer = sites.get(url.host)?.(url, seen) ?? new Response('404', { status: 404 });
+  const answer = (await sites.get(url.host)?.(url, seen)) ?? new Response('404', { status: 404 });
   return typeof answer === 'string' ? new Response(answer, { headers: { 'content-type': 'text/html; charset=utf-8' } }) : answer;
 }
 
@@ -91,8 +93,9 @@ export function prepareSecurityCheck(args: string[]): boolean {
   // Whatever the faked stores do not catch finds no host.
   app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND');
   app.on('session-created', (ses) => {
-    ses.protocol.handle('https', answerRequest);
-    ses.protocol.handle('http', answerRequest);
+    const answer = answerRequest.bind(null, basename(ses.storagePath ?? ''));
+    ses.protocol.handle('https', answer);
+    ses.protocol.handle('http', answer);
   });
   app.on('web-contents-created', (_e, wc) => {
     wc.on('console-message', (e) => log.push(e.message));

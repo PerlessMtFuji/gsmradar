@@ -63,6 +63,14 @@ describe('renderTeach: steps', () => {
     expect(el.querySelector<HTMLInputElement>('input[name="name"]')?.value).toBe('Sklep GSM');
   });
 
+  it('step 2 says on whose page to log in, as plain text', () => {
+    const el = panel(state('login', { stepNo: 2, host: 'sklep.com.pl' }));
+    expect(el.querySelector('h1')?.textContent).toBe('Zaloguj się po lewej na stronie sklep.com.pl.');
+    const odd = panel(state('login', { stepNo: 2, host: '<img src=x>' }));
+    expect(odd.querySelector('img')).toBeNull();
+    expect(odd.querySelector('h1')?.textContent).toBe('Zaloguj się po lewej na stronie <img src=x>.');
+  });
+
   it('step 3 asks to search on the left', () => {
     const el = panel(state('search', { stepNo: 3 }));
     expect(text(el)).toContain('Krok 3 z 7');

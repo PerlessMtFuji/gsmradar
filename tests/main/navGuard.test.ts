@@ -30,7 +30,7 @@ const fake = vi.hoisted(() => {
 
 vi.mock('electron', () => ({ dialog: fake.dialog, shell: fake.shell }));
 
-const { approvedOrigins, guardNavigation, guardStoreWindow, showAddress } = await import('../../src/main/navGuard');
+const { approvedOrigins, guardNavigation, guardStorePage, guardStoreWindow, showAddress } = await import('../../src/main/navGuard');
 
 const failed = (code: string): Error => Object.assign(new Error(code), { code });
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
@@ -48,7 +48,8 @@ class FakeWc extends fake.Emitter {
     return new Promise((done, fail) => this.loads.push({ url, done, fail }));
   }
   getURL = (): string => this.url;
-  isDestroyed = (): boolean => false;
+  destroyed = false;
+  isDestroyed = (): boolean => this.destroyed;
   mainFrame = {
     executeJavaScript: async (code: string): Promise<void> => void this.written.push(code),
   };
@@ -474,5 +475,64 @@ describe('guardStoreWindow', () => {
     wc.loads[0]!.fail(failed('ERR_ABORTED'));
     expect(await loading).toBe(true);
     expect(wc.written).toEqual([]);
+  });
+});
+
+describe('guardStorePage', () => {
+  let count = 0;
+  const opened = (o: Parameters<typeof guardStorePage>[3] = {}) => {
+    const win = new FakeWindow();
+    const wc = win.webContents;
+    const store = { id: `p${++count}`, name: 'Sklep', homeUrl };
+    const guard = guardStorePage(win as unknown as Electron.BaseWindow, wc as unknown as Electron.WebContents, store, o);
+    return { win, wc, store, guard };
+  };
+
+  it('neither asks nor writes while quiet, but still stops the page and names the host', async () => {
+    let quiet = true;
+    const { wc, guard } = opened({ quiet: () => quiet });
+    const loading = guard.show(homeUrl);
+    expect(wc.wants('will-redirect', foreign)).toBe(false);
+    wc.loads[0]!.fail(failed('ERR_FAILED'));
+    await expect(loading).rejects.toThrow('accounts.example');
+    wc.emit('did-stop-loading');
+    wc.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', homeUrl, true);
+    expect(guard.refusedHost()).toBe('accounts.example');
+    expect(fake.dialog.showMessageBox).not.toHaveBeenCalled();
+    expect(wc.written).toEqual([]);
+    quiet = false;
+    wc.wants('will-navigate', foreign);
+    expect(fake.dialog.showMessageBox).toHaveBeenCalledOnce();
+  });
+
+  it('show gives the reason in the page and to the caller, and lets the next question come', async () => {
+    const { wc, guard } = opened();
+    wc.wants('will-navigate', foreign);
+    await tick();
+    const loading = guard.show(homeUrl);
+    wc.wants('will-redirect', foreign);
+    expect(fake.dialog.showMessageBox).toHaveBeenCalledTimes(2);
+    wc.loads[0]!.fail(failed('ERR_FAILED'));
+    await expect(loading).rejects.toThrow('accounts.example');
+    expect(wc.written.join()).toContain('hurtownia przeniosła się na inny adres: accounts.example');
+  });
+
+  it('writes nothing in a page the program must not touch', () => {
+    const { wc } = opened({ mayWrite: () => false });
+    wc.wants('will-navigate', foreign);
+    wc.emit('did-stop-loading');
+    expect(wc.written).toEqual([]);
+  });
+
+  it('forgets the question when its page is gone, though the window stays', async () => {
+    let answer = (_: { response: number }): void => undefined;
+    fake.dialog.showMessageBox.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const { wc, store } = opened();
+    wc.wants('will-navigate', foreign);
+    wc.destroyed = true;
+    answer({ response: 2 });
+    await tick();
+    expect(approvedOrigins(store.id).size).toBe(0);
+    expect(wc.urls).toEqual([]);
   });
 });

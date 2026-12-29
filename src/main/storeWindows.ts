@@ -30,6 +30,9 @@ function reportLeaving(win: BrowserWindow): void {
 /** Options every store's own window gets on top of the usual ones. */
 let windowOptions: Electron.BaseWindowConstructorOptions = {};
 
+/** The same options, for the wizard's window. */
+export const storeWindowOptions = (): Electron.BaseWindowConstructorOptions => windowOptions;
+
 /** Lets the security check keep the windows off the user's screen. */
 export function setStoreWindowOptions(options: Electron.BaseWindowConstructorOptions): void {
   windowOptions = options;

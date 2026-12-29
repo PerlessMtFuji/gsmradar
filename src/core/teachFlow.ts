@@ -24,6 +24,7 @@ export interface TeachState {
   reteach: boolean;
   run: 1 | 2;                           // which trial is being confirmed
   rounds: number;                       // correction rounds, at most 3
+  host?: string;                        // host of the store being taught, as shown to the user
   name?: string;                        // store name, proposed by the controller, editable by the user
   phrase?: string;                      // the second trial's phrase, once given
   recheck?: boolean;                    // a fix was made during run 2: both trials must be confirmed again
@@ -39,7 +40,7 @@ export interface TeachState {
   challenge: boolean;
 }
 export type TeachEvent =
-  | { type: 'address'; text: string } | { type: 'loaded'; ok: boolean; alreadyKnown?: boolean; name?: string }
+  | { type: 'address'; text: string } | { type: 'loaded'; ok: boolean; alreadyKnown?: boolean; name?: string; host?: string }
   | { type: 'name'; text: string }
   | { type: 'logged-in' } | { type: 'no-login' }
   | { type: 'results-visible' }
@@ -102,7 +103,8 @@ export function normalizeAddress(text: string): { url: string } | { error: strin
   return { url: `https://${u.host}/` };
 }
 
-export function initialTeachState(mode: 'new' | 'reteach'): TeachState {
+/** `homeUrl`: the store being taught again. */
+export function initialTeachState(mode: 'new' | 'reteach', homeUrl?: string): TeachState {
   const reteach = mode === 'reteach';
   return {
     step: reteach ? 'login' : 'address',
@@ -110,6 +112,7 @@ export function initialTeachState(mode: 'new' | 'reteach'): TeachState {
     reteach,
     run: 1,
     rounds: 0,
+    ...(homeUrl === undefined ? {} : { host: new URL(homeUrl).host }),
     notes: [],
     busy: false,
     challenge: false,
@@ -181,7 +184,7 @@ export function teachReduce(s: TeachState, e: TeachEvent): Result {
       if (!e.ok) return to(s, { busy: false, message: MSG_LOAD_FAILED });
       if (e.alreadyKnown) return to(s, { busy: false, message: MSG_ALREADY_KNOWN });
       const name = e.name?.trim();
-      return to(s, { step: 'login', busy: false, ...(name ? { name } : {}) });
+      return to(s, { step: 'login', busy: false, ...(name ? { name } : {}), ...(e.host ? { host: e.host } : {}) });
     }
     case 'logged-in':
     case 'no-login': {

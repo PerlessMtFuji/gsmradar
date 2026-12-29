@@ -91,7 +91,7 @@ function body(s: TeachState): Body {
       };
     case 'login':
       return {
-        question: 'Zaloguj się po lewej tak jak zwykle.',
+        question: s.host ? `Zaloguj się po lewej na stronie ${s.host}.` : 'Zaloguj się po lewej tak jak zwykle.',
         details: [],
         nameField: true,
         answers: [

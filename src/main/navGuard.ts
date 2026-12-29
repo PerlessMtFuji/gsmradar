@@ -216,7 +216,7 @@ export function foreignQuestion(win: BaseWindow, wc: WebContents, name: string):
         asking = false;
         answered = true;
       }
-      if (win.isDestroyed()) return;
+      if (win.isDestroyed() || wc.isDestroyed()) return;
       if (response === 1 && new URL(url).protocol === 'https:') await shell.openExternal(url);
       else if (response === 2) allow();
     },
@@ -242,8 +242,19 @@ export interface GuardedStore {
 export interface WindowGuard extends NavGuard {
   /** Opens a page for the user: when there is none to show, the window says why. False when it did not open. */
   open(url: string): Promise<boolean>;
+  /** The same, but rejects as `load` does when the page did not open. */
+  show(url: string): Promise<void>;
   /** The user acted on the window outside its page (a menu): another site may be asked about again. */
   mayAskAgain(): void;
+}
+
+export interface PageGuardOptions {
+  /** As in guardNavigation. */
+  followNewWindows?(): boolean;
+  /** While it holds nobody is asked and nothing is written in the page: whoever opened it handles a refusal. */
+  quiet?(): boolean;
+  /** Whether the program may write the reason in the document shown now (default: always). */
+  mayWrite?(): boolean;
 }
 
 const guards = new WeakMap<BrowserWindow, WindowGuard>();
@@ -251,19 +262,21 @@ const guards = new WeakMap<BrowserWindow, WindowGuard>();
 /** The guard given to the window by guardStoreWindow. */
 export const guardOf = (win: BrowserWindow): WindowGuard | undefined => guards.get(win);
 
-/**
- * Guards a store's own window or a hidden search window. A hidden one refuses other sites and ignores new windows (a
- * pop-up would take the results away before they are read), a visible one asks and follows.
- */
-export function guardStoreWindow(win: BrowserWindow, store: GuardedStore): WindowGuard {
-  const wc = win.webContents;
-  const approved = approvedOrigins(store.id);
+/** Guards the page `wc` of a store shown in `win`: asks about other sites, and says why when there is no page to look at. */
+export function guardStorePage(
+  win: BaseWindow,
+  wc: WebContents,
+  store: GuardedStore,
+  o: PageGuardOptions = {},
+  approved: Set<string> = approvedOrigins(store.id),
+): WindowGuard {
   const question = foreignQuestion(win, wc, store.name);
   const guard = guardNavigation(wc, {
     homeUrl: store.homeUrl,
     approved,
-    followNewWindows: () => win.isVisible(),
+    followNewWindows: o.followNewWindows,
     onForeign: (url) => {
+      if (o.quiet?.()) return;
       const allow = (): void => {
         approved.add(new URL(url).origin);
         void open(url);
@@ -272,23 +285,22 @@ export function guardStoreWindow(win: BrowserWindow, store: GuardedStore): Windo
     },
   });
   const explain = (reason: string): void => {
-    if (win.isDestroyed() || !win.isVisible()) return;
+    if (win.isDestroyed() || wc.isDestroyed() || !win.isVisible() || o.quiet?.() || o.mayWrite?.() === false) return;
     const text = JSON.stringify(`${store.name}: ${reason}`);
     // Asked of the frame: a window whose first page was refused has no address, and `wc` would wait for one.
     void wc.mainFrame.executeJavaScript(`(${fillBlankPage.toString()})(${text})`).catch(() => undefined);
   };
-  const open = async (url: string): Promise<boolean> => {
+  const show = async (url: string): Promise<void> => {
     question.mayAskAgain();
     try {
       await guard.load(url);
     } catch (e) {
       // Another page took over; that one speaks for itself.
-      if (isAborted(e)) return true;
-      explain(e instanceof RefusedError ? e.message : describeLoadError(e));
-      return false;
+      if (!isAborted(e)) explain(e instanceof RefusedError ? e.message : describeLoadError(e));
+      throw e;
     }
-    return true;
   };
+  const open = (url: string): Promise<boolean> => show(url).then(() => true, isAborted);
   // A page that opened and wanted to go on by itself: there may be nothing in it.
   wc.on('did-stop-loading', () => {
     const host = guard.refusedHost();
@@ -298,7 +310,15 @@ export function guardStoreWindow(win: BrowserWindow, store: GuardedStore): Windo
   wc.on('did-fail-load', (_e, code, description, _url, isMainFrame) => {
     if (isMainFrame && code !== -3) explain(describeLoadError({ code: description }));
   });
-  const windowGuard: WindowGuard = { ...guard, open, mayAskAgain: question.mayAskAgain };
-  guards.set(win, windowGuard);
-  return windowGuard;
+  return { ...guard, open, show, mayAskAgain: question.mayAskAgain };
+}
+
+/**
+ * Guards a store's own window or a hidden search window. A hidden one refuses other sites and ignores new windows (a
+ * pop-up would take the results away before they are read), a visible one asks and follows.
+ */
+export function guardStoreWindow(win: BrowserWindow, store: GuardedStore, approved?: Set<string>): WindowGuard {
+  const guard = guardStorePage(win, win.webContents, store, { followNewWindows: () => win.isVisible() }, approved);
+  guards.set(win, guard);
+  return guard;
 }

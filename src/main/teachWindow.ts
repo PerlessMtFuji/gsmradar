@@ -1,18 +1,20 @@
 // The store wizard's window: the store page on the left (the store's own session, sandboxed, no program API),
 // the wizard panel on the right (our page with a narrow preload). One wizard window at a time.
-import { BaseWindow, ipcMain, Menu, session, WebContentsView } from 'electron';
+import { BaseWindow, ipcMain, Menu, session, type WebContents, WebContentsView } from 'electron';
 import { join } from 'node:path';
 import type { SearchStart } from '../core/adapter';
+import { isStoreUrl } from '../core/diagnostics';
 import { recipeIdForHost, type StoreRegistry } from '../core/recipeStore';
 import { createTeachController, type TeachPage } from '../core/teachController';
+import { hostName } from '../core/teachDraft';
 import { initialTeachState, type TeachState } from '../core/teachFlow';
 import { CHANNELS, panelEvent } from '../shared/api';
 import type { Settings } from '../shared/types';
 import { createElectronDriver, parseHtml, prepareStoreSession, storePartition } from './electronDriver';
-import type { GuardedStore } from './navGuard';
+import { approvedOrigins, type GuardedStore, guardStorePage, showAddress, type WindowGuard } from './navGuard';
 import { isSelector } from './settings';
-import { clearStoreSession, saveForDiagnostics } from './storeWindows';
-import { createTeachPage, waitForCard } from './teachPage';
+import { clearStoreSession, saveForDiagnostics, storeWindowOptions } from './storeWindows';
+import { createTeachPage, onlyInStore, waitForCard } from './teachPage';
 import { teachTargetOf, type TeachMode, wizardIsFor } from './teachTarget';
 
 const WIDTH = 1500;
@@ -39,23 +41,33 @@ export async function closeTeachWindowFor(id: string): Promise<void> {
 
 interface StoreView {
   id: string;
+  homeUrl: string;
   view: WebContentsView;
+  /** The view's page; the view itself forgets it once it is gone. */
+  wc: WebContents;
+  guard: WindowGuard;
   page: TeachPage;
+  /** Set once the page is being closed: closing it twice crashes Electron. */
+  closed?: Promise<void>;
 }
 
 /**
  * The temporary guest search for the login check: one in-memory session (Electron never frees a partition's
- * session, so it is reused), wiped after every use; the page is closed.
+ * session, so it is reused), wiped after every use; the page is closed. A guest goes nowhere outside the store, not even
+ * where the user let the store go: whoever is sent there has not seen the results, so that counts as not checked.
  */
 async function guestSearch(store: GuardedStore, start: SearchStart, card: string): Promise<{ html: string; url: string } | null> {
   const partition = GUEST_PARTITION;
-  const driver = createElectronDriver(store, { partition });
+  const driver = createElectronDriver(store, { partition, approved: new Set() });
+  const refused = (): boolean => (driver.refusedHost?.() ?? null) !== null;
   try {
     const deadline = Date.now() + GUEST_TIMEOUT_MS;
     await driver.start(start);
     // A guest may see no cards at all; that page still tells whether login is needed. A verification does not.
-    if ((await waitForCard(driver, card, deadline)) === 'challenge') return null;
-    return await driver.snapshot();
+    const probe: typeof driver.probe = (selectors) => (refused() ? Promise.reject(new Error('refused')) : driver.probe(selectors));
+    if ((await waitForCard({ probe }, card, deadline)) === 'challenge') return null;
+    const shot = await driver.snapshot();
+    return refused() ? null : shot;
   } catch {
     return null;
   } finally {
@@ -68,19 +80,15 @@ async function guestSearch(store: GuardedStore, start: SearchStart, card: string
 
 function storeView(id: string): WebContentsView {
   prepareStoreSession(id);
-  const view = new WebContentsView({
+  return new WebContentsView({
     webPreferences: { partition: storePartition(id), sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
-  const wc = view.webContents;
-  // Links that want a new window open in this view, so they stay in the store's session.
-  wc.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/i.test(url)) void wc.loadURL(url);
-    return { action: 'deny' };
-  });
-  wc.on('will-navigate', (e) => {
-    if (!/^https?:/i.test(e.url)) e.preventDefault();
-  });
-  return view;
+}
+
+/** Closes the page of a view. A view whose page is gone has none, and closing that page then crashes Electron. */
+function closePage(view: WebContentsView): void {
+  const wc = view.webContents as WebContents | undefined;
+  if (wc && !wc.isDestroyed()) wc.close();
 }
 
 function panelView(): WebContentsView {
@@ -113,22 +121,20 @@ export function openTeachWindow(
   const recipe = mode.kind === 'reteach' ? deps.registry.recipe(mode.id) : undefined;
   if (mode.kind === 'reteach' && !recipe) return;
 
-  const win = new BaseWindow({
-    width: WIDTH,
-    height: HEIGHT,
-    title: recipe ? `Naucz od nowa — ${recipe.name}` : 'Dodaj hurtownię',
-    backgroundColor: '#f6f7f9',
-  });
+  const title = recipe ? `Naucz od nowa — ${recipe.name}` : 'Dodaj hurtownię';
+  const win = new BaseWindow({ width: WIDTH, height: HEIGHT, title, backgroundColor: '#f6f7f9', ...storeWindowOptions() });
   current = win;
   currentTarget = teachTargetOf(mode);
   /** Set when the store was removed meanwhile: from then on the wizard saves nothing. */
   let abandoned = false;
   const panel = panelView();
+  const panelWc = panel.webContents;
   win.contentView.addChildView(panel);
 
   let store: StoreView | null = null;
   /** Sessions of a new store that were used in this wizard; cleared when it ends without saving. */
   const used = new Set<string>();
+  let last: TeachState = initialTeachState(recipe ? 'reteach' : 'new', recipe?.homeUrl);
 
   const layout = (): void => {
     if (win.isDestroyed()) return;
@@ -139,16 +145,17 @@ export function openTeachWindow(
   };
   /** Removes and closes the store page; resolves once its page is really gone. */
   const closeView = (s: StoreView): Promise<void> => {
+    const { wc } = s;
+    if (s.closed) return s.closed;
     if (!win.isDestroyed()) win.contentView.removeChildView(s.view);
-    const wc = s.view.webContents;
     if (wc.isDestroyed()) return Promise.resolve();
     // Bounded, so a page that never reports back cannot hold up whoever waits for it.
-    const gone = new Promise<void>((resolve) => {
+    s.closed = new Promise<void>((resolve) => {
       wc.once('destroyed', () => resolve());
       setTimeout(resolve, VIEW_CLOSE_WAIT_MS);
     });
-    wc.close();
-    return gone;
+    closePage(s.view);
+    return s.closed;
   };
   /** Clears the sessions one after another, waiting for each; errors only mean there was nothing to clear. */
   const clearSessions = (ids: string[]): void => {
@@ -156,24 +163,37 @@ export function openTeachWindow(
       for (const id of ids) await clearStoreSession(id).catch(() => undefined);
     })();
   };
-  /** The store page, created when its id is known: a new store's address goes straight into its own session. */
-  const openStore = (id: string): StoreView => {
-    if (store?.id === id) return store;
+  /** The store page, created when its address is known: a new store's address goes straight into its own session. */
+  const openStore = (homeUrl: string): void => {
+    const id = recipe?.id ?? recipeIdForHost(homeUrl);
+    // Two addresses may share an id (a-b.pl and a.b.pl), but not the page: that one is kept to its own site.
+    if (store?.id === id && isStoreUrl(store.homeUrl, homeUrl)) return;
     if (store) {
       // Another address after a failed one: the first page is of no use any more. Closed before its
       // session is cleared, so it cannot write into it again.
       void closeView(store);
-      if (!recipe) {
+      if (!recipe && store.id !== id) {
         used.delete(store.id);
         clearSessions([store.id]);
       }
     }
+    if (!recipe) {
+      used.add(id);
+      // What was allowed in an earlier wizard that saved nothing no longer counts.
+      approvedOrigins(id).clear();
+    }
     const view = storeView(id);
     win.contentView.addChildView(view);
-    if (!recipe) used.add(id);
-    store = { id, view, page: createTeachPage(view.webContents) };
+    const wc = view.webContents;
+    const guard = guardStorePage(win, wc, { id, name: recipe?.name ?? hostName(homeUrl), homeUrl }, {
+      // The address step follows a store that has moved by itself, and the panel says how that ended.
+      quiet: () => last.step === 'address',
+      // Nothing of ours runs on other sites; an empty view and Electron's error page have no site.
+      mayWrite: () => !/^https?:/.test(wc.mainFrame.origin) || isStoreUrl(homeUrl, wc.getURL()),
+    });
+    showAddress(win, wc, title);
+    store = { id, homeUrl, view, wc, guard, page: createTeachPage(wc, homeUrl, { load: guard.show, refusedHost: guard.refusedHost }) };
     layout();
-    return store;
   };
   const page = (): TeachPage => {
     if (!store) throw new Error('no store page yet');
@@ -181,7 +201,7 @@ export function openTeachWindow(
   };
   const lazyPage: TeachPage = {
     load: (url) => {
-      if (!recipe) openStore(recipeIdForHost(url));
+      if (!recipe) openStore(url);
       return page().load(url);
     },
     snapshot: () => page().snapshot(),
@@ -192,20 +212,19 @@ export function openTeachWindow(
     pick: () => page().pick(),
     stopPick: async () => (store ? store.page.stopPick() : undefined),
   };
-  if (recipe) openStore(recipe.id);
+  if (recipe) openStore(recipe.homeUrl);
 
-  let last: TeachState = initialTeachState(recipe ? 'reteach' : 'new');
   const show = (s: TeachState): void => {
-    if (!panel.webContents.isDestroyed()) panel.webContents.send(CHANNELS.teachState, s);
+    if (!panelWc.isDestroyed()) panelWc.send(CHANNELS.teachState, s);
   };
-  panel.webContents.on('did-finish-load', () => show(last));
+  panelWc.on('did-finish-load', () => show(last));
 
   // Guessing runs in this process (jsdom, about a second per step); the panel shows "Sprawdzam…" meanwhile.
   const controller = createTeachController(
     {
       page: lazyPage,
       guestSearch: (start, card) =>
-        guestSearch({ id: store?.id ?? 'teach', name: recipe?.name ?? '', homeUrl: recipe?.homeUrl ?? start.url }, start, card),
+        guestSearch({ id: store?.id ?? 'teach', name: recipe?.name ?? '', homeUrl: store?.homeUrl ?? start.url }, start, card),
       parse: parseHtml,
       isSelector,
       // A store removed while being taught again stays removed.
@@ -233,9 +252,9 @@ export function openTeachWindow(
         clearSessions(ids);
       },
       saveDiagnostics: () => {
-        if (store && !store.view.webContents.isDestroyed()) {
-          void saveForDiagnostics(store.id, store.view.webContents).catch(() => undefined);
-        }
+        if (!store) return;
+        const { id, homeUrl, wc } = store;
+        onlyInStore(wc, homeUrl)(() => saveForDiagnostics(id, wc)).catch(() => undefined);
       },
     },
     recipe ? { kind: 'reteach', recipe } : { kind: 'new' },
@@ -244,7 +263,7 @@ export function openTeachWindow(
   ipcMain.removeHandler(CHANNELS.teachSend);
   ipcMain.handle(CHANNELS.teachSend, async (e, raw: unknown) => {
     // Only our panel speaks to the wizard; the store page has no way to reach this at all.
-    if (e.sender !== panel.webContents) return;
+    if (e.sender !== panelWc) return;
     const event = panelEvent(raw);
     if (!event) return;
     try {
@@ -254,10 +273,21 @@ export function openTeachWindow(
     }
   });
 
+  const back = (): void => {
+    store?.guard.mayAskAgain();
+    store?.wc.navigationHistory.goBack();
+  };
+  const refresh = (): void => {
+    if (!store) return;
+    const { guard, homeUrl, wc } = store;
+    if (!/^https:/.test(wc.getURL())) return void guard.open(homeUrl);
+    guard.mayAskAgain();
+    wc.reload();
+  };
   win.setMenu(
     Menu.buildFromTemplate([
-      { label: 'Wstecz', click: () => store?.view.webContents.navigationHistory.goBack() },
-      { label: 'Odśwież', accelerator: 'F5', click: () => store?.view.webContents.reload() },
+      { label: 'Wstecz', click: back },
+      { label: 'Odśwież', accelerator: 'F5', click: refresh },
     ]),
   );
   win.on('resize', layout);
@@ -281,7 +311,7 @@ export function openTeachWindow(
       .catch(() => undefined)
       .finally(() => {
         if (store) void closeView(store);
-        if (!panel.webContents.isDestroyed()) panel.webContents.close();
+        closePage(panel);
       });
   });
   layout();

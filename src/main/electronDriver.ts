@@ -108,9 +108,10 @@ function firstPresent(selectors: string[]): string | null {
 
 /**
  * A hidden browser window in the store's own persistent session, or in `o.partition` when given
- * (a partition without `persist:` lives in memory only). It never leaves the store on its own.
+ * (a partition without `persist:` lives in memory only). It never leaves the store on its own; `o.approved` takes the
+ * place of the sites the user let this store go to.
  */
-export function createElectronDriver(store: GuardedStore, o: { partition?: string } = {}): PageDriver & { window: BrowserWindow } {
+export function createElectronDriver(store: GuardedStore, o: { partition?: string; approved?: Set<string> } = {}): PageDriver & { window: BrowserWindow } {
   const partition = o.partition ?? storePartition(store.id);
   prepareSession(partition);
   const window = new BrowserWindow({
@@ -124,12 +125,20 @@ export function createElectronDriver(store: GuardedStore, o: { partition?: strin
   const dispose = (): void => {
     if (!window.isDestroyed()) window.destroy();
   };
-  const driver = createPageDriver(wc, dispose, guardStoreWindow(window, store));
+  const driver = createPageDriver(wc, dispose, guardStoreWindow(window, store, o.approved));
   return { ...driver, window };
 }
 
-/** Drives one page (a hidden window's or a view's); `dispose` gets rid of what holds it, `guard` keeps it in the store. */
-export function createPageDriver(wc: Electron.WebContents, dispose: () => void, guard?: NavGuard): PageDriver {
+/**
+ * Drives one page (a hidden window's or a view's); `dispose` gets rid of what holds it, `guard` keeps it in the store.
+ * Every script goes through `execute`, which may refuse to run it.
+ */
+export function createPageDriver(
+  wc: Electron.WebContents,
+  dispose: () => void,
+  guard?: NavGuard,
+  execute: (code: string, userGesture?: boolean) => Promise<unknown> = (code, userGesture) => wc.executeJavaScript(code, userGesture),
+): PageDriver {
   // Resolves as soon as the document is there to look at. Waiting for the full load would let one
   // slow advert or tracker hold up results that are already on the page.
   const load = (url: string) =>
@@ -155,14 +164,14 @@ export function createPageDriver(wc: Electron.WebContents, dispose: () => void, 
           await new Promise((resolve) => setTimeout(resolve, 200));
         }
         const args = [s.inputSelector, s.submitSelector ?? null, s.query].map((a) => JSON.stringify(a)).join(',');
-        const found = await wc.executeJavaScript(`(${submitSearch.toString()})(${args})`, true);
+        const found = await execute(`(${submitSearch.toString()})(${args})`, true);
         if (!found) throw new Error('nie znaleziono pola wyszukiwania');
       }
     },
     async probe(selectors) {
       if (wc.isDestroyed()) return null;
       try {
-        return await wc.executeJavaScript(`(${firstPresent.toString()})(${JSON.stringify(selectors)})`);
+        return (await execute(`(${firstPresent.toString()})(${JSON.stringify(selectors)})`)) as string | null;
       } catch {
         return null; // the page is mid-navigation
       }
@@ -171,7 +180,7 @@ export function createPageDriver(wc: Electron.WebContents, dispose: () => void, 
       return !wc.isDestroyed() && !wc.isLoading();
     },
     async snapshot() {
-      const html: string = await wc.executeJavaScript('document.documentElement.outerHTML');
+      const html = (await execute('document.documentElement.outerHTML')) as string;
       return { html, url: wc.getURL() };
     },
     refusedHost: () => guard?.refusedHost() ?? null,

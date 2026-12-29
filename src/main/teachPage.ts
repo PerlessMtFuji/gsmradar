@@ -5,15 +5,19 @@
 import { randomUUID } from 'node:crypto';
 import { CHALLENGE_SELECTORS, type SearchStart } from '../core/adapter';
 import type { PageDriver } from '../core/runner';
+import { decideNavigation } from '../core/navPolicy';
 import type { TeachPage } from '../core/teachController';
 import { cleanPageUrl, siteRoot } from '../core/storeUrl';
 import type { SearchObservation } from '../core/teachChecks';
 import { MAX_RECIPE_TEXT } from '../shared/recipe';
 import { createPageDriver } from './electronDriver';
+import type { NavGuard } from './navGuard';
 
 /** Our isolated world in the store page; any fixed number other than 0 (the page) and Electron's own 999. */
 export const TEACH_WORLD = 1201;
 const POLL_MS = 200;
+/** How often to look whether the page has finished loading. */
+const LOADING_POLL_MS = 50;
 /** Pause between the first card appearing and reading the page, as in the runner. */
 const SETTLE_MS = 600;
 const MAX_QUERY = 200;
@@ -375,10 +379,40 @@ export async function waitForCard(
   }
 }
 
-/** The wizard's view of the store page in `wc`. */
-export function createTeachPage(wc: Electron.WebContents): TeachPage {
-  const driver = createPageDriver(wc, () => {});
-  const inWorld = (code: string): Promise<unknown> => wc.executeJavaScriptInIsolatedWorld(TEACH_WORLD, [{ code }]);
+const NO_CONSENT: ReadonlySet<string> = new Set();
+
+/** Whether `url` is a page of the store over https. A site the user let the store go to (a login service) is not. */
+const isStorePage = (homeUrl: string, url: string): boolean => decideNavigation(homeUrl, NO_CONSENT, url).go === 'allow';
+
+/**
+ * Lets the program's scripts run only in pages of the store: `run` is called when one is shown, otherwise the promise
+ * rejects. Electron holds a script back while a page loads and then runs it in whatever has arrived, so the wait
+ * happens here, before the address is checked. Waiting scripts run in the order they came.
+ */
+export function onlyInStore(wc: Electron.WebContents, homeUrl: string): <T>(run: () => Promise<T>) => Promise<T> {
+  let loading: Promise<void> | null = null;
+  const isLoading = (): boolean => !wc.isDestroyed() && wc.isLoadingMainFrame();
+  const loaded = async (): Promise<void> => {
+    while (isLoading()) await sleep(LOADING_POLL_MS);
+  };
+  return async (run) => {
+    if (loading === null && isLoading()) loading = loaded().finally(() => (loading = null));
+    if (loading !== null) await loading;
+    if (wc.isDestroyed() || !isStorePage(homeUrl, wc.getURL())) throw new Error('not a page of the store');
+    return run();
+  };
+}
+
+/** The wizard's view of the store page in `wc`; `guard` keeps it in the store. */
+export function createTeachPage(wc: Electron.WebContents, homeUrl: string, guard: NavGuard): TeachPage {
+  const inStore = onlyInStore(wc, homeUrl);
+  const driver = createPageDriver(wc, () => {}, guard, (code, userGesture) => inStore(() => wc.executeJavaScript(code, userGesture)));
+  const inWorld = (code: string): Promise<unknown> => inStore(() => wc.executeJavaScriptInIsolatedWorld(TEACH_WORLD, [{ code }]));
+  /** Where the store wanted to go instead, always over https. */
+  const moved = (): { movedTo?: string } => {
+    const host = guard.refusedHost();
+    return host === null ? {} : { movedTo: `https://${host}/` };
+  };
 
   // --- step 3: watching the search ---
   let watching: { nonce: string; observed: Observation | null; timer: ReturnType<typeof setInterval> } | null = null;
@@ -418,19 +452,25 @@ export function createTeachPage(wc: Electron.WebContents): TeachPage {
       try {
         await driver.start({ kind: 'url', url });
       } catch {
-        return { ok: false, title: '' };
+        return { ok: false, title: '', ...moved() };
       }
+      // A page may open and then send the user on by script.
+      for (const until = Date.now() + SETTLE_MS; Date.now() < until && guard.refusedHost() === null; ) await sleep(LOADING_POLL_MS);
       if (wc.isDestroyed()) return { ok: false, title: '' };
       const title = wc.getTitle();
       // Without a <title> Chromium reports the address; that is no name. The address is where the store
       // ended up, after any redirect.
-      return { ok: true, title: title === wc.getURL() || /^https?:\/\//i.test(title) ? '' : title, url: wc.getURL() };
+      return { ok: true, title: title === wc.getURL() || /^https?:\/\//i.test(title) ? '' : title, url: wc.getURL(), ...moved() };
     },
 
     async snapshot() {
-      const html = await inWorld(pageScripts.snapshot);
+      let url = '';
+      const html = await inStore(() => {
+        url = wc.getURL();
+        return wc.executeJavaScriptInIsolatedWorld(TEACH_WORLD, [{ code: pageScripts.snapshot }]);
+      });
       if (typeof html !== 'string') throw new Error('no page');
-      return { html, url: wc.getURL() };
+      return { html, url };
     },
 
     async watchSearch() {
@@ -471,13 +511,16 @@ export function createTeachPage(wc: Electron.WebContents): TeachPage {
     },
 
     async highlight(mark) {
-      if (wc.isDestroyed()) return;
-      await inWorld(pageScripts.highlight(mark));
+      // On another site there is nothing of ours to mark or to clear.
+      await inWorld(pageScripts.highlight(mark)).catch(() => undefined);
     },
 
     async pick() {
       const token = ++pickToken;
+      // On another site there is nothing to point at: the pick starts once the user is back in the store.
+      while (token === pickToken && !wc.isDestroyed() && !isStorePage(homeUrl, wc.getURL())) await sleep(POLL_MS);
       if (wc.isDestroyed()) return false;
+      if (token !== pickToken) return 'superseded';
       await inWorld(pageScripts.pick);
       // A later pick or a stop takes over, and a replaced page loses the pick: 'superseded', which is no
       // missed click. Esc is one (false).
@@ -494,8 +537,7 @@ export function createTeachPage(wc: Electron.WebContents): TeachPage {
 
     async stopPick() {
       pickToken++;
-      if (wc.isDestroyed()) return;
-      await inWorld(pageScripts.stopPick);
+      await inWorld(pageScripts.stopPick).catch(() => undefined);
     },
   };
 }

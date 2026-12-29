@@ -55,6 +55,8 @@ interface FakeOptions {
   onPick?: (doc: Document, n: number) => void;
   /** Where the store sends a loaded address (a redirect); the address itself when not set. */
   redirect?: (url: string) => string;
+  /** Another site the store wants to go to from a loaded address; the page is not let through. */
+  movedTo?: (url: string) => string | undefined;
 }
 
 type PickResult = boolean | 'superseded';
@@ -78,9 +80,11 @@ class FakePage implements TeachPage {
 
   constructor(private o: FakeOptions) {}
 
-  async load(url: string) {
+  async load(url: string): ReturnType<TeachPage['load']> {
     this.log.push(`load ${url}`);
     if (this.failLoad) throw new Error('net::ERR_NAME_NOT_RESOLVED');
+    const movedTo = this.o.movedTo?.(url);
+    if (movedTo) return { ok: false, title: '', movedTo };
     const final = this.o.redirect?.(url) ?? url;
     this.shown = { html: '<html><head><title>x</title></head><body><a href="/konto">Konto</a></body></html>', url: final };
     return { ok: true, title: this.o.title ?? '', url: final };
@@ -890,12 +894,94 @@ describe('createTeachController — a store that moves to another address', { ti
     expect(t.last()).toMatchObject({ step: 'address', busy: false, message: MSG_LOAD_FAILED });
   });
 
+  const loads = (t: ReturnType<typeof setup>): string[] => t.page.log.filter((l) => l.startsWith('load'));
+  const chain = (hosts: Record<string, string>) => (url: string): string | undefined => {
+    const next = hosts[new URL(url).host];
+    return next && `https://${next}/`;
+  };
+
+  it('follows a store that wants to go to another site, and says where the user logs in', async () => {
+    const t = setup(shopOptions({ movedTo: chain({ 'sklep.pl': 'sklep.com.pl' }), title: '' }));
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await c.send({ type: 'address', text: 'sklep.pl' });
+    expect(loads(t)).toEqual(['load https://sklep.pl/', 'load https://sklep.com.pl/']);
+    expect(t.last()).toMatchObject({ step: 'login', busy: false, host: 'sklep.com.pl', name: 'sklep.com.pl' });
+    await c.send({ type: 'cancel' });
+    expect(t.onDiscard).toHaveBeenCalledWith('u-sklep-com-pl', false);
+  });
+
+  it('takes a page that opened and then wanted to go elsewhere as moved too', async () => {
+    const t = setup(shopOptions());
+    const load = t.page.load.bind(t.page);
+    t.page.load = async (url) => ({ ...(await load(url)), ...(url === 'https://sklep.pl/' ? { movedTo: 'https://sklep.com.pl/' } : {}) });
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await c.send({ type: 'address', text: 'sklep.pl' });
+    expect(t.last()).toMatchObject({ step: 'login', host: 'sklep.com.pl' });
+  });
+
+  it('follows three moves and no more', async () => {
+    const hosts = { 'a.pl': 'b.pl', 'b.pl': 'c.pl', 'c.pl': 'd.pl' };
+    const three = setup(shopOptions({ movedTo: chain(hosts) }));
+    await createTeachController(three.deps, { kind: 'new' }).send({ type: 'address', text: 'a.pl' });
+    expect(three.last()).toMatchObject({ step: 'login', host: 'd.pl' });
+
+    const four = setup(shopOptions({ movedTo: chain({ ...hosts, 'd.pl': 'e.pl' }) }));
+    await createTeachController(four.deps, { kind: 'new' }).send({ type: 'address', text: 'a.pl' });
+    expect(loads(four)).toHaveLength(4);
+    expect(four.last()).toMatchObject({ step: 'address', busy: false, message: MSG_LOAD_FAILED });
+    expect(four.last().host).toBeUndefined();
+  });
+
+  it('gives up on two addresses that point at each other', async () => {
+    const t = setup(shopOptions({ movedTo: chain({ 'a.pl': 'b.pl', 'b.pl': 'a.pl' }) }));
+    await createTeachController(t.deps, { kind: 'new' }).send({ type: 'address', text: 'a.pl' });
+    expect(loads(t)).toHaveLength(4);
+    expect(t.last()).toMatchObject({ step: 'address', busy: false, message: MSG_LOAD_FAILED });
+  });
+
+  it('refuses a known store after a move without opening it', async () => {
+    const t = setup(shopOptions({ movedTo: chain({ 'sklep.pl': 'sklep.com.pl' }) }), {
+      registry: { hasHost: (url) => url.includes('sklep.com.pl'), upsert: vi.fn(() => true) },
+    });
+    await createTeachController(t.deps, { kind: 'new' }).send({ type: 'address', text: 'sklep.pl' });
+    expect(loads(t)).toEqual(['load https://sklep.pl/']);
+    expect(t.last()).toMatchObject({ step: 'address', busy: false, message: MSG_ALREADY_KNOWN });
+  });
+
+  it('does not try an address again that sends to itself', async () => {
+    const t = setup(shopOptions({ movedTo: (url) => url }));
+    await createTeachController(t.deps, { kind: 'new' }).send({ type: 'address', text: 'sklep.pl' });
+    expect(loads(t)).toHaveLength(1);
+    expect(t.last()).toMatchObject({ step: 'address', busy: false, message: MSG_LOAD_FAILED });
+  });
+
+  it('does not follow a store to an address nobody could type in', async () => {
+    const t = setup(shopOptions({ movedTo: () => 'https://192.168.0.1/' }));
+    await createTeachController(t.deps, { kind: 'new' }).send({ type: 'address', text: 'sklep.pl' });
+    expect(loads(t)).toHaveLength(1);
+    expect(t.last()).toMatchObject({ step: 'address', busy: false, message: MSG_LOAD_FAILED });
+  });
+
+  it('opens nothing more once the wizard was cancelled during a move', async () => {
+    const t = setup(shopOptions({ movedTo: chain({ 'sklep.pl': 'sklep.com.pl' }) }));
+    const c = createTeachController(t.deps, { kind: 'new' });
+    const load = t.page.load.bind(t.page);
+    t.page.load = async (url) => {
+      const answer = await load(url);
+      await c.send({ type: 'closed' });
+      return answer;
+    };
+    await c.send({ type: 'address', text: 'sklep.pl' });
+    expect(loads(t)).toEqual(['load https://sklep.pl/']);
+    expect(t.last().step).toBe('done');
+  });
+
   it('keeps the address when the store only adds or drops www', async () => {
     const t = setup(shopOptions({ redirect: (url) => url.replace('https://sklep-test.pl', 'https://www.sklep-test.pl') }));
     const c = createTeachController(t.deps, { kind: 'new' });
     await c.send({ type: 'address', text: 'sklep-test.pl' });
     expect(t.page.log.filter((l) => l.startsWith('load'))).toHaveLength(1);
-    expect(t.last()).toMatchObject({ step: 'login' });
+    expect(t.last()).toMatchObject({ step: 'login', host: 'www.sklep-test.pl' });
   });
 });
 
@@ -980,7 +1066,7 @@ describe('createTeachController — reteach', { timeout: SLOW }, () => {
     const old = await taught();
     const t = setup(marcellOptions({ title: 'Inny tytuł' }));
     const c = createTeachController(t.deps, { kind: 'reteach', recipe: old });
-    expect(t.last()).toMatchObject({ step: 'login', reteach: true, name: 'Mój Mar-Cell' });
+    expect(t.last()).toMatchObject({ step: 'login', reteach: true, name: 'Mój Mar-Cell', host: 'mar-cell.pl' });
     await c.send({ type: 'logged-in' });
     t.page.shown = { ...MC_RESULTS };
     await c.send({ type: 'results-visible' });
