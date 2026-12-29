@@ -1,12 +1,12 @@
 // The store page in the wizard window as the teach controller sees it (TeachPage), on an Electron WebContents.
 // Everything that touches the page runs in a separate isolated world, so the store's own scripts cannot see or
 // change our state; what comes back (a selector, a pick result) is treated as untrusted data. No script looks at what
-// is typed into the page.
+// is typed into the page, and the HTML we take is without it.
 // The page scripts are self-contained functions turned into strings: they must not use anything from this module.
 import { CHALLENGE_SELECTORS, type SearchStart } from '../core/adapter';
 import type { PageDriver } from '../core/runner';
 import { decideNavigation } from '../core/navPolicy';
-import { SearchFieldMissing, type TeachPage } from '../core/teachController';
+import type { TeachPage } from '../core/teachController';
 import { cleanPageUrl } from '../core/storeUrl';
 import type { SearchPart } from '../core/teachFlow';
 import { MAX_RECIPE_TEXT } from '../shared/recipe';
@@ -20,8 +20,12 @@ const POLL_MS = 200;
 const LOADING_POLL_MS = 50;
 /** Pause between the first card appearing and reading the page, as in the runner. */
 const SETTLE_MS = 600;
-/** How long to wait for the page that the first search leads to. */
-const SENT_WAIT_MS = 20_000;
+/** How long the first search may take, from the click to the page it leads to. */
+const BEGIN_LIMIT_MS = 30_000;
+/** How long one reading of the page may take, with the wait for the page to load. */
+const READ_LIMIT_MS = 20_000;
+/** What a search gets on top of its own time before it is given up. */
+const SEARCH_GRACE_MS = 2_000;
 
 /** State our scripts keep in the isolated world's `window`; gone when the page is replaced. */
 interface TeachWorld {
@@ -247,15 +251,27 @@ function pollPickScript(): string {
   return (window as unknown as { __wcTeach?: TeachWorld }).__wcTeach?.pick ?? 'none';
 }
 
-/** The page as HTML, with our overlays taken out for the moment of reading. */
+/**
+ * The page as HTML, without our overlays and without what was typed or chosen in it: frameworks copy that into
+ * attributes and text. Made on a copy in a document that shows nothing, so nothing on the page changes or reacts.
+ */
 function snapshotScript(): string {
-  const overlays = [...document.querySelectorAll('[data-wc-overlay]')].map((el) => ({ el, parent: el.parentNode, next: el.nextSibling }));
-  for (const o of overlays) o.el.remove();
-  try {
-    return document.documentElement.outerHTML;
-  } finally {
-    for (const o of overlays) o.parent?.insertBefore(o.el, o.next);
+  const copy = document.implementation.createHTMLDocument('').importNode(document.documentElement, true);
+  // The page runs scripts, so its <noscript> is one text; in the copy that would come out escaped. It is put back as it
+  // was once written out: a page may forbid scripts to turn text into elements (Trusted Types), and that binds ours too.
+  const texts: string[] = [];
+  for (const el of copy.querySelectorAll('noscript')) {
+    if (!el.firstElementChild) el.textContent = `wc-noscript-${texts.push(el.textContent ?? '') - 1}`;
   }
+  for (const el of copy.querySelectorAll('[data-wc-overlay]')) el.remove();
+  for (const name of ['value', 'selected', 'checked']) for (const el of copy.querySelectorAll(`[${name}]`)) el.removeAttribute(name);
+  for (const el of copy.querySelectorAll('textarea, [contenteditable]:not([contenteditable="false" i])')) el.textContent = '';
+  return copy.outerHTML.replace(/>wc-noscript-(\d+)</g, (_, i) => `>${texts[Number(i)] ?? ''}<`);
+}
+
+/** How many password fields the page has. */
+function lookScript(): number {
+  return document.querySelectorAll('input[type="password" i]').length;
 }
 
 const call = (f: (...args: never[]) => unknown, ...args: string[]): string => `(${f.toString()})(${args.join(',')})`;
@@ -267,6 +283,7 @@ export const pageScripts = {
   stopPick: call(stopPickScript),
   pollPick: call(pollPickScript),
   snapshot: call(snapshotScript),
+  look: call(lookScript),
 };
 
 // --- main process side ------------------------------------------------------------------------------------------
@@ -300,12 +317,14 @@ const NO_CONSENT: ReadonlySet<string> = new Set();
 /** Whether `url` is a page of the store over https. A site the user let the store go to (a login service) is not. */
 const isStorePage = (homeUrl: string, url: string): boolean => decideNavigation(homeUrl, NO_CONSENT, url).go === 'allow';
 
+type RunScript = <T>(script: () => Promise<T>) => Promise<T>;
+
 /**
  * Lets the program's scripts run only in pages of the store: `run` is called when one is shown, otherwise the promise
  * rejects. Electron holds a script back while a page loads and then runs it in whatever has arrived, so the wait
  * happens here, before the address is checked. Waiting scripts run in the order they came.
  */
-export function onlyInStore(wc: Electron.WebContents, homeUrl: string): <T>(run: () => Promise<T>) => Promise<T> {
+export function onlyInStore(wc: Electron.WebContents, homeUrl: string): RunScript {
   let loading: Promise<void> | null = null;
   const isLoading = (): boolean => !wc.isDestroyed() && wc.isLoadingMainFrame();
   const loaded = async (): Promise<void> => {
@@ -319,10 +338,38 @@ export function onlyInStore(wc: Electron.WebContents, homeUrl: string): <T>(run:
   };
 }
 
+/**
+ * Does `work` with scripts run through `inStore`, and rejects after `ms`, calling `late` first. Whatever `work` still
+ * does afterwards runs no script any more, so nothing of ours gets into a page that arrives later.
+ */
+async function limited<T>(ms: number, inStore: RunScript, work: (run: RunScript) => Promise<T>, late: () => void = () => undefined): Promise<T> {
+  let over = false;
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      over = true;
+      late();
+      reject(new Error('the page took too long'));
+    }, ms);
+  });
+  const run: RunScript = (script) =>
+    inStore(() => {
+      if (over) throw new Error('the page took too long');
+      return script();
+    });
+  try {
+    return await Promise.race([work(run), limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** The wizard's view of the store page in `wc`; `guard` keeps it in the store. */
 export function createTeachPage(wc: Electron.WebContents, homeUrl: string, guard: NavGuard): TeachPage {
   const inStore = onlyInStore(wc, homeUrl);
-  const driver = createPageDriver(wc, () => {}, guard, (code, userGesture) => inStore(() => wc.executeJavaScript(code, userGesture)));
+  const driverIn = (run: RunScript): PageDriver =>
+    createPageDriver(wc, () => {}, guard, (code, userGesture) => run(() => wc.executeJavaScript(code, userGesture)));
+  const driver = driverIn(inStore);
   const inWorld = (code: string): Promise<unknown> => inStore(() => wc.executeJavaScriptInIsolatedWorld(TEACH_WORLD, [{ code }]));
   /** Where the store wanted to go instead, always over https. */
   const moved = (): { movedTo?: string } => {
@@ -331,23 +378,31 @@ export function createTeachPage(wc: Electron.WebContents, homeUrl: string, guard
   };
 
   // --- the first search ---
-  /** The field that a freshly opened page did not have: it only comes up once the user opens it. */
-  let opened: string | null = null;
   /** The first search was sent, and what it led to has not been looked at yet. */
   let sent = false;
   const awaySinceSent = (): boolean => sent && guard.refusedHost() !== null;
-  const send = async (start: SearchStart): Promise<void> => {
-    if (start.kind === 'form' && start.inputSelector === opened && guard.refusedHost() === null) {
-      if (!(await inStore(() => wc.executeJavaScript(sendSearchScript(start), true)))) throw new SearchFieldMissing();
-      return;
+  const send = async (start: SearchStart, run: RunScript): Promise<void> => {
+    if (start.kind === 'form') {
+      // The page as the user left it: opened again, it could have lost a field that only a click brings up.
+      const there = await run(async () => {
+        const here = guard.refusedHost() === null && cleanPageUrl(homeUrl, wc.getURL()) === start.url;
+        return here && wc.executeJavaScript(sendSearchScript(start), true);
+      });
+      if (there === true) return;
     }
-    try {
-      await driver.start(start);
-    } catch (e) {
-      if (start.kind !== 'form' || wc.isDestroyed() || guard.refusedHost() !== null || !isStorePage(homeUrl, wc.getURL())) throw e;
-      opened = start.inputSelector;
-      throw new SearchFieldMissing();
-    }
+    await driverIn(run).start(start);
+  };
+  /** One script of ours in the page, with the address it ran at. */
+  const read = async (code: string, may: () => boolean = () => true): Promise<{ answer: unknown; url: string }> => {
+    let url = '';
+    const answer = await limited(READ_LIMIT_MS, inStore, (run) =>
+      run(() => {
+        if (!may()) throw new Error('left the store');
+        url = wc.getURL();
+        return wc.executeJavaScriptInIsolatedWorld(TEACH_WORLD, [{ code }]);
+      }),
+    );
+    return { answer, url };
   };
 
   // --- pointing ---
@@ -370,52 +425,58 @@ export function createTeachPage(wc: Electron.WebContents, homeUrl: string, guard
     },
 
     async snapshot() {
-      let url = '';
-      const html = await inStore(() => {
-        if (awaySinceSent()) throw new Error('left the store');
-        url = wc.getURL();
-        return wc.executeJavaScriptInIsolatedWorld(TEACH_WORLD, [{ code: pageScripts.snapshot }]);
-      });
-      if (typeof html !== 'string') throw new Error('no page');
-      return { html, url };
+      const { answer, url } = await read(pageScripts.snapshot, () => !awaySinceSent());
+      if (typeof answer !== 'string') throw new Error('no page');
+      return { html: answer, url };
+    },
+
+    async look() {
+      const { answer, url } = await read(pageScripts.look);
+      if (typeof answer !== 'number' || !Number.isInteger(answer) || answer < 0) throw new Error('no page');
+      return { url, passwordFields: answer };
     },
 
     async pointed(part) {
-      let url = '';
-      const selector = await inStore(() => {
-        url = wc.getURL();
-        return wc.executeJavaScriptInIsolatedWorld(TEACH_WORLD, [{ code: pageScripts.pointed(part) }]);
-      });
-      if (typeof selector !== 'string' || selector === '' || selector.length > MAX_RECIPE_TEXT) return null;
-      return { selector, pageUrl: cleanPageUrl(homeUrl, url) };
+      const { answer, url } = await read(pageScripts.pointed(part));
+      if (typeof answer !== 'string' || answer === '' || answer.length > MAX_RECIPE_TEXT) return null;
+      return { selector: answer, pageUrl: cleanPageUrl(homeUrl, url) };
     },
 
     async begin(start) {
+      const deadline = Date.now() + BEGIN_LIMIT_MS;
       sent = true;
-      await send(start);
+      // A page still on its way is stopped, or the next click on the page would wait for it.
+      await limited(BEGIN_LIMIT_MS, inStore, (run) => send(start, run), () => {
+        if (!wc.isDestroyed()) wc.stop();
+      });
       // The search may open another page, now or after a moment, and that one may want to leave the store.
-      const deadline = Date.now() + SENT_WAIT_MS;
       let arrived = false;
       const onReady = (): void => void (arrived = true);
       if (!wc.isDestroyed()) wc.once('dom-ready', onReady);
-      for (let quiet = Date.now() + SETTLE_MS; Date.now() < Math.min(quiet, deadline); ) {
-        await sleep(LOADING_POLL_MS);
-        if (wc.isDestroyed() || guard.refusedHost() !== null || !isStorePage(homeUrl, wc.getURL())) throw new Error('left the store');
-        if (wc.isLoadingMainFrame() && !arrived) quiet = Date.now() + SETTLE_MS;
+      try {
+        for (let quiet = Date.now() + SETTLE_MS; Date.now() < Math.min(quiet, deadline); ) {
+          await sleep(LOADING_POLL_MS);
+          if (wc.isDestroyed() || guard.refusedHost() !== null || !isStorePage(homeUrl, wc.getURL())) throw new Error('left the store');
+          if (wc.isLoadingMainFrame() && !arrived) quiet = Date.now() + SETTLE_MS;
+        }
+      } finally {
+        if (!wc.isDestroyed()) wc.off('dom-ready', onReady);
       }
-      wc.off('dom-ready', onReady);
     },
 
     async search(start: SearchStart, card: string, timeoutMs: number, opts?: { settleMs: number }) {
       const deadline = Date.now() + timeoutMs;
       sent = false;
-      await driver.start(start);
-      if (!opts) return waitForCard(driver, card, deadline);
-      // No cards are expected (the empty-results check): once the page has loaded, a short look for a
-      // verification (or cards after all) is enough. A submitted field search starts its navigation first.
-      await sleep(POLL_MS);
-      while (Date.now() < deadline && !(await driver.loaded())) await sleep(POLL_MS);
-      return waitForCard(driver, card, Math.min(deadline, Date.now() + opts.settleMs));
+      return limited(timeoutMs + SEARCH_GRACE_MS, inStore, async (run) => {
+        const d = driverIn(run);
+        await d.start(start);
+        if (!opts) return waitForCard(d, card, deadline);
+        // No cards are expected (the empty-results check): once the page has loaded, a short look for a
+        // verification (or cards after all) is enough. A submitted field search starts its navigation first.
+        await sleep(POLL_MS);
+        while (Date.now() < deadline && !(await d.loaded())) await sleep(POLL_MS);
+        return waitForCard(d, card, Math.min(deadline, Date.now() + opts.settleMs));
+      });
     },
 
     async highlight(mark) {

@@ -93,6 +93,8 @@ export function prepareSecurityCheck(args: string[]): boolean {
   app.setPath('sessionData', profile);
   // Whatever the faked stores do not catch finds no host.
   app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND');
+  // Chromium drops input until a page has been painted, and an off-screen window may wait for that for long.
+  app.commandLine.appendSwitch('allow-pre-commit-input');
   app.on('session-created', (ses) => {
     const answer = answerRequest.bind(null, basename(ses.storagePath ?? ''));
     ses.protocol.handle('https', answer);

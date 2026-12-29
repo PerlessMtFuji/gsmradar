@@ -3,8 +3,12 @@ import { translateQuery } from '../shared/partWords';
 import { CHALLENGE_SELECTORS, type SearchStart, type StoreAdapter } from './adapter';
 import { movedMessage } from './navPolicy';
 
+/** The page opened, but the field to search with is not on it. */
+export class SearchFieldMissing extends Error {}
+
 /** One browser page working for one store. Implemented on Electron in main, faked in tests. */
 export interface PageDriver {
+  /** Rejects with SearchFieldMissing when the page opened without the field. */
   start(s: SearchStart): Promise<void>;
   /** The first of `selectors` currently present on the page, or null. */
   probe(selectors: string[]): Promise<string | null>;

@@ -5,13 +5,13 @@ import { marcell } from '../../src/adapters/marcell';
 import type { SearchStart } from '../../src/core/adapter';
 import { adapterFromRecipe } from '../../src/core/recipeAdapter';
 import { sanitizeRecipes } from '../../src/core/recipeStore';
+import { SearchFieldMissing } from '../../src/core/runner';
 import { NONSENSE_QUERY } from '../../src/core/teachChecks';
 import {
   NOTE_NO_AVAILABILITY,
   NOTE_NO_EMPTY_MARKER,
   NOTE_NO_LOGIN_MARKER,
   NOTE_VAT_UNKNOWN,
-  SearchFieldMissing,
   type TeachDeps,
   type TeachPage,
   createTeachController,
@@ -102,6 +102,11 @@ class FakePage implements TeachPage {
     if (this.failSnapshot) throw new Error('gone');
     this.log.push('snapshot');
     return { ...this.shown };
+  }
+  async look() {
+    if (this.failSnapshot) throw new Error('gone');
+    this.log.push('look');
+    return { url: this.shown.url, passwordFields: parse(this.shown.html, this.shown.url).querySelectorAll('input[type="password"]').length };
   }
   async pointed(part: 'field' | 'button') {
     this.log.push(`pointed ${part}`);
@@ -676,7 +681,7 @@ describe('createTeachController — the first search', { timeout: SLOW }, () => 
   it('sends nothing before the user gives a phrase and points', async () => {
     const { t, c } = await atSearch();
     await c.send({ type: 'phrase1', text: 'b' });
-    expect(t.page.log.filter((l) => l !== 'snapshot')).toEqual([`load ${SHOP_HOME}`]);
+    expect(t.page.log).toEqual([`load ${SHOP_HOME}`, 'look']);
     expect(t.page.begun).toEqual([]);
   });
 
@@ -695,6 +700,15 @@ describe('createTeachController — the first search', { timeout: SLOW }, () => 
     await toSummary(c.send);
     await c.send({ type: 'save' });
     expect(t.upsert.mock.calls[0]![0].search).toEqual(withButton);
+  });
+
+  it('takes no copy of the page before the user sees results', async () => {
+    const { t, c } = await atSearch({ button: { selector: 'button.go', pageUrl: SHOP_HOME } });
+    await c.send({ type: 'phrase1', text: 'bateria' });
+    await c.send({ type: 'nothing-happened' });
+    expect(t.page.log).not.toContain('snapshot');
+    await c.send({ type: 'results-visible' });
+    expect(t.page.log).toContain('snapshot');
   });
 
   it('forgets the button once the user points at a field again', async () => {

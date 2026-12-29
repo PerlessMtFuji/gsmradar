@@ -3,7 +3,7 @@ import { JSDOM } from 'jsdom';
 import type { SearchStart } from '../core/adapter';
 import { describeLoadError } from '../core/loadError';
 import { acceptLanguage, storeIdOfPartition, storePartition } from '../core/pageLang';
-import type { PageDriver } from '../core/runner';
+import { type PageDriver, SearchFieldMissing } from '../core/runner';
 import type { PageLang } from '../shared/types';
 import { type GuardedStore, guardStoreWindow, type NavGuard, RefusedError } from './navGuard';
 
@@ -170,7 +170,7 @@ export function createPageDriver(
           await new Promise((resolve) => setTimeout(resolve, 200));
         }
         const found = await execute(sendSearchScript(s), true);
-        if (!found) throw new Error('nie znaleziono pola wyszukiwania');
+        if (!found) throw new SearchFieldMissing('nie znaleziono pola wyszukiwania');
       }
     },
     async probe(selectors) {

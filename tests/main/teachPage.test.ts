@@ -3,7 +3,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({}));
-const { SearchFieldMissing } = await import('../../src/core/teachController');
+const { SearchFieldMissing } = await import('../../src/core/runner');
 const { createTeachPage, pageScripts, waitForCard } = await import('../../src/main/teachPage');
 
 const run = (code: string): unknown => window.eval(code);
@@ -221,6 +221,64 @@ describe('highlight and snapshot', () => {
     expect(document.querySelector('[data-wc-overlay]')).toBeNull();
   });
 
+  it('never holds what was typed or chosen in the page', () => {
+    document.body.innerHTML =
+      '<input id="a"><input id="b" type="password" value="z-serwera"><textarea id="t"></textarea><div id="e" contenteditable="true"></div>' +
+      '<p contenteditable="false">Bateria</p><select><option value="x1">A</option><option id="o" value="x2">B</option></select><input id="c" type="checkbox">';
+    // Frameworks copy what is typed into the attribute or the text of the element.
+    $('#a').setAttribute('value', 'KOD123456');
+    $('#b').setAttribute('value', 'KOD123456');
+    $('#t').textContent = 'KOD123456';
+    $('#e').innerHTML = 'KOD<b>123456</b>';
+    $('#o').setAttribute('selected', '');
+    $('#c').setAttribute('checked', '');
+    const before = document.documentElement.outerHTML;
+    const html = run(pageScripts.snapshot) as string;
+    expect(html).not.toMatch(/KOD|123456|z-serwera|x2| selected| checked/);
+    expect(html).toContain('Bateria');
+    expect(document.documentElement.outerHTML).toBe(before);
+  });
+
+  it('keeps the rest: the base address, links, names, the pick and what is for browsers without scripts', () => {
+    const base = document.createElement('base');
+    base.href = 'https://sklep.pl/pl/';
+    document.head.append(base);
+    document.body.innerHTML = '<div id="lista" class="card a"><a href="p/1" data-wc-pick="1">LCD &amp; ramka</a><img data-src="1.jpg"><noscript></noscript></div>';
+    // As a browser that runs scripts has it: one text.
+    $('noscript').textContent = '<img src="1.jpg">';
+    const html = run(pageScripts.snapshot) as string;
+    base.remove();
+    expect(html).toContain('<base href="https://sklep.pl/pl/">');
+    expect(html).toContain('<a href="p/1" data-wc-pick="1">LCD &amp; ramka</a><img data-src="1.jpg"><noscript><img src="1.jpg"></noscript></div>');
+    expect(html).toContain('<div id="lista" class="card a">');
+  });
+
+  it('does not touch the page, and nothing in it reacts', async () => {
+    let made = 0;
+    customElements.define('sklep-licznik', class extends HTMLElement {
+      constructor() {
+        super();
+        made++;
+      }
+    });
+    document.body.innerHTML = '<sklep-licznik>5</sklep-licznik><input value="x">';
+    run(pageScripts.highlight({ card: 'sklep-licznik', fields: [] }));
+    expect(made).toBe(1);
+    const changed = vi.fn();
+    const observer = new MutationObserver(changed);
+    observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    expect(run(pageScripts.snapshot)).toContain('<sklep-licznik>5</sklep-licznik>');
+    await Promise.resolve();
+    observer.disconnect();
+    expect(changed).not.toHaveBeenCalled();
+    expect(made).toBe(1);
+  });
+
+  it('counts the password fields without copying the page', () => {
+    document.body.innerHTML = '<input type="password"><form><input type="PASSWORD"></form><input>';
+    expect(run(pageScripts.look)).toBe(2);
+  });
+
   it('a mark that does not fit the page draws nothing and does not throw', () => {
     document.body.innerHTML = page;
     expect(() => run(pageScripts.highlight({ card: '[[bad', fields: [] }))).not.toThrow();
@@ -299,6 +357,7 @@ describe('only in the store', () => {
       isLoading: () => wc.loading,
       isLoadingMainFrame: () => wc.loading,
       isDestroyed: () => wc.destroyed,
+      stop: vi.fn(() => void (wc.loading = false)),
       once: (_event: string, cb: () => void) => void ready.add(cb),
       off: (_event: string, cb: () => void) => void ready.delete(cb),
       executeJavaScript: (code: string) => run(code),
@@ -306,7 +365,7 @@ describe('only in the store', () => {
     };
     const guard = { load: vi.fn(async (_url: string): Promise<void> => undefined), refusedHost: (): string | null => null };
     const page = createTeachPage(wc as unknown as Electron.WebContents, HOME, guard);
-    return { wc, ran, guard, page, domReady: () => ready.forEach((cb) => cb()) };
+    return { wc, ran, ready, guard, page, domReady: () => ready.forEach((cb) => cb()) };
   }
 
   it.each([SSO, 'https://sklep.pl.example/', 'http://sklep.pl/', '', 'about:blank'])('runs nothing on %j', async (url) => {
@@ -316,6 +375,7 @@ describe('only in the store', () => {
     await t.page.highlight(null);
     const picking = t.page.pick();
     await expect(t.page.pointed('field')).rejects.toThrow();
+    await expect(t.page.look()).rejects.toThrow();
     expect(await t.page.search({ kind: 'url', url: `${HOME}szukaj` }, '.card', 250)).toBe('nothing');
     expect(await t.page.search({ kind: 'url', url: `${HOME}szukaj` }, '.card', 250, { settleMs: 50 })).toBe('nothing');
     await t.page.stopPick();
@@ -408,6 +468,45 @@ describe('only in the store', () => {
     expect(await t.page.load(HOME)).toEqual({ ok: true, title: 'Sklep', url: HOME });
   });
 
+  it('says where the page is and how many password fields it has', async () => {
+    expect(await fakePage(`${HOME}x`, () => 2).page.look()).toEqual({ url: `${HOME}x`, passwordFields: 2 });
+    for (const odd of [null, '2', -1, 1.5]) await expect(fakePage(HOME, () => odd).page.look()).rejects.toThrow();
+  });
+
+  it.each(['snapshot', 'look', 'pointed'] as const)('%s gives up on a page that never stops loading, and runs nothing later', async (what) => {
+    vi.useFakeTimers();
+    try {
+      const t = fakePage(HOME, () => '<html></html>');
+      t.wc.loading = true;
+      const reading = expect(t.page[what]('field')).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(21_000);
+      await reading;
+      t.wc.loading = false;
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(t.ran).toEqual([]);
+      // The page is read as usual once it has arrived.
+      expect(await t.page.snapshot()).toMatchObject({ url: HOME });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives up a search on a page that never stops loading, and runs nothing later', async () => {
+    vi.useFakeTimers();
+    try {
+      const t = fakePage(HOME);
+      t.wc.loading = true;
+      const searching = expect(t.page.search({ kind: 'url', url: HOME }, '.card', 5000)).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(8000);
+      await searching;
+      t.wc.loading = false;
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(t.ran).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe('what was pointed at', () => {
     it.each([null, 5, '', {}, { selector: 'input' }, 'x'.repeat(501)])('refuses the answer %j', async (answer) => {
       expect(await fakePage(HOME, () => answer).page.pointed('field')).toBeNull();
@@ -433,12 +532,28 @@ describe('only in the store', () => {
       return { ...t, typed };
     };
 
-    it('opens the page and sends the phrase as an ordinary search does', async () => {
+    it('sends the phrase from the page the user pointed at, as it is', async () => {
       const t = searchable(() => true);
+      t.wc.url = `${HOME}?sid=DEMO#menu`;
       await t.page.begin(START);
-      expect(t.guard.load).toHaveBeenCalledWith(HOME);
+      expect(t.guard.load).not.toHaveBeenCalled();
       expect(t.typed()).toHaveLength(1);
       expect(t.typed()[0]).toMatch(/\("#q",null,"lcd"\)$/);
+    });
+
+    it('opens the page again when another one is shown, or the field is gone from it', async () => {
+      const other = searchable(() => true);
+      other.wc.url = `${HOME}szukaj?q=lcd`;
+      other.guard.load.mockImplementation(async (url) => void (other.wc.url = url));
+      await other.page.begin(START);
+      expect(other.guard.load).toHaveBeenCalledWith(HOME);
+      expect(other.typed()).toEqual([expect.stringMatching(/^https:\/\/sklep\.pl\/ /)]);
+
+      let there = false;
+      const gone = searchable(() => there);
+      gone.guard.load.mockImplementation(async () => void (there = true));
+      await gone.page.begin(START);
+      expect(gone.guard.load).toHaveBeenCalledTimes(1);
     });
 
     it('waits for the page the search leads to', async () => {
@@ -485,29 +600,49 @@ describe('only in the store', () => {
       expect(await t.page.snapshot()).toMatchObject({ url: HOME });
     });
 
-    it('types into the page as it is when the field only comes up once the user opens it', async () => {
+    it('says the field is missing only when the page opened without it', async () => {
       vi.useFakeTimers();
       try {
-        let open = false;
-        const t = searchable(() => open);
-        const first = expect(t.page.begin(START)).rejects.toBeInstanceOf(SearchFieldMissing);
+        const t = searchable(() => false);
+        const missing = expect(t.page.begin(START)).rejects.toBeInstanceOf(SearchFieldMissing);
         await vi.advanceTimersByTimeAsync(11_000);
-        await first;
-        expect(t.guard.load).toHaveBeenCalledTimes(1);
-        open = true;
-        const second = t.page.begin(START);
-        await vi.advanceTimersByTimeAsync(2000);
-        await second;
-        expect(t.guard.load).toHaveBeenCalledTimes(1);
-        expect(t.typed()).toHaveLength(2);
-        // Another field is tried the ordinary way first.
-        const other = t.page.begin({ ...START, inputSelector: '#inne' });
-        await vi.advanceTimersByTimeAsync(2000);
-        await other;
-        expect(t.guard.load).toHaveBeenCalledTimes(2);
+        await missing;
+        t.guard.load.mockRejectedValue(new Error('net::ERR_CONNECTION_RESET'));
+        await expect(t.page.begin(START)).rejects.not.toBeInstanceOf(SearchFieldMissing);
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it.each<[string, (t: ReturnType<typeof fakePage>) => void]>([
+      ['never answers', (t) => t.guard.load.mockImplementation(() => new Promise(() => undefined))],
+      ['never stops loading', (t) => t.guard.load.mockImplementation(async () => void (t.wc.loading = true))],
+    ])('gives up on a page that %s, and types nothing into what arrives later', async (_name, hold) => {
+      vi.useFakeTimers();
+      try {
+        const t = searchable(() => true);
+        t.wc.url = `${HOME}inna`;
+        hold(t);
+        const beginning = expect(t.page.begin(START)).rejects.not.toBeInstanceOf(SearchFieldMissing);
+        await vi.advanceTimersByTimeAsync(31_000);
+        await beginning;
+        // Stopped, so the next click on the page is not held back by it.
+        expect(t.wc.stop).toHaveBeenCalledTimes(1);
+        t.wc.url = HOME;
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(t.ran).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('leaves no listener behind, however it ends', async () => {
+      const fine = searchable(() => true);
+      await fine.page.begin(START);
+      expect(fine.ready.size).toBe(0);
+      const left: ReturnType<typeof searchable> = searchable(() => true, () => setTimeout(() => (left.wc.url = SSO), 100));
+      await expect(left.page.begin(START)).rejects.toThrow();
+      expect(left.ready.size).toBe(0);
     });
   });
 });

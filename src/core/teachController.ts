@@ -6,6 +6,7 @@ import { CHALLENGE_SELECTORS, type SearchStart } from './adapter';
 import { type CardGuess, badgeFromPick, cardFromPicks, fieldFromPick, guessCards } from './guess';
 import { type CardRun, adapterFromRecipe } from './recipeAdapter';
 import { type StoreRegistry, recipeIdForHost, sanitizeRecipes } from './recipeStore';
+import { SearchFieldMissing } from './runner';
 import {
   NONSENSE_QUERY,
   type RunProblem,
@@ -46,12 +47,16 @@ export interface TeachPage {
    * page wanted to go to; it was not let through.
    */
   load(url: string): Promise<{ ok: boolean; title: string; url?: string; movedTo?: string }>;
+  /** The page as HTML, without what was typed or chosen in it. Rejects when it cannot be read in time. */
   snapshot(): Promise<{ html: string; url: string }>;
+  /** Where the page is and how many password fields it has; nothing else of it is taken. */
+  look(): Promise<{ url: string; passwordFields: number }>;
   /** The search field or its button that the last `pick` clicked, and the page it is on; null when it is neither. */
   pointed(part: SearchPart): Promise<{ selector: string; pageUrl: string } | null>;
   /**
-   * Sends the first search as an ordinary one is sent, and waits for the page it leads to. Rejects with
-   * SearchFieldMissing when the page has no such field, and with another error when the store was left or did not open.
+   * Sends the first search and waits for the page it leads to: from the page shown when that is the one of `start` and
+   * the field is there, otherwise as an ordinary search is sent. Rejects with SearchFieldMissing when the page opened
+   * without the field, and with another error when the store was left, did not open or took too long.
    */
   begin(start: SearchStart): Promise<void>;
   /**
@@ -69,9 +74,6 @@ export interface TeachPage {
   /** Ends a pick that is still waiting, so the page works as usual again; its `pick()` answers 'superseded'. */
   stopPick(): Promise<void>;
 }
-
-/** The page opened, but the field to search with is not on it. */
-export class SearchFieldMissing extends Error {}
 
 export interface TeachTiming {
   /** How long `page.search` may wait for the cards. */
@@ -260,11 +262,11 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
       if (e instanceof StalePick) return;
       throw e;
     }
-    const before = at && part === 'field' ? await snapshot() : null;
+    const before = at && part === 'field' ? await page.look().catch(() => null) : null;
     if (!stillPicking(gen, part)) return;
     if (at && before) {
       field = { pageUrl: at.pageUrl, inputSelector: at.selector };
-      passwordsBefore = passwordFields(before.doc);
+      passwordsBefore = before.passwordFields;
     } else if (at && field && part === 'button') {
       field = { ...field, submitSelector: at.selector };
     } else {
@@ -655,10 +657,10 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
 
   /** The user's answer to the login step: remember where they were, if the page moved during login. */
   async function rememberLoginPage(): Promise<void> {
-    const shot = await snapshot();
+    const at = await page.look().catch(() => null);
     // Asked to log in again, the user may be on a page of the first search.
-    if (shot && state.firstPhrase !== undefined && holdsPhrase(shot.url, state.firstPhrase)) return;
-    loginUrl = storePageOr(homeUrl, shot?.url, loginUrl);
+    if (at && state.firstPhrase !== undefined && holdsPhrase(at.url, state.firstPhrase)) return;
+    loginUrl = storePageOr(homeUrl, at?.url, loginUrl);
   }
 
   async function send(e: TeachEvent): Promise<void> {

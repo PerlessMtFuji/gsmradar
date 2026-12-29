@@ -93,18 +93,26 @@ async function confirmAll(w: Wizard): Promise<void> {
   await w.says('Wszystko sprawdzone.');
 }
 
-/** Writes down every script the program runs in the page, with where the page was then and once the script had run. */
-function recordScripts(wc: WebContents): { url: string; code: string }[] {
-  const ran: { url: string; code: string }[] = [];
+/** A script the program ran in a page: with where the page was, and its answer once it had run. */
+interface Ran {
+  url: string;
+  code: string;
+  answer?: unknown;
+}
+
+/** Writes down every script the program runs in the page, before it runs and once it has. */
+function recordScripts(wc: WebContents): Ran[] {
+  const ran: Ran[] = [];
   const record =
     <A extends unknown[]>(original: (...args: A) => Promise<unknown>) =>
     async (...args: A): Promise<unknown> => {
       const code = JSON.stringify(args).slice(0, 60);
       ran.push({ url: wc.getURL(), code });
+      let answer: unknown;
       try {
-        return await original.apply(wc, args);
+        return (answer = await original.apply(wc, args));
       } finally {
-        if (!wc.isDestroyed()) ran.push({ url: wc.getURL(), code });
+        if (!wc.isDestroyed()) ran.push({ url: wc.getURL(), code, answer });
       }
     };
   wc.executeJavaScript = record(wc.executeJavaScript) as typeof wc.executeJavaScript;
@@ -195,7 +203,7 @@ scenario('kreator-sso', async (t) => {
   const store = w.store();
   const wc = store.webContents;
   const ran = recordScripts(wc);
-  const outside = (): { url: string; code: string }[] => ran.filter((r) => !r.url.startsWith(HOME));
+  const outside = (): Ran[] => ran.filter((r) => !r.url.startsWith(HOME));
   const at = (what: string, url: string): Promise<void> => t.until(what, () => wc.getURL().startsWith(url) && !wc.isLoading());
 
   await click(store, '#zaloguj');
@@ -318,9 +326,18 @@ scenario('kreator-otp', async (t) => {
     return;
   }
 
-  // The code form never sends anything by itself, and has no `autocomplete` to tell what it is.
-  const codeForm = '<form id="kod" onsubmit="event.preventDefault(); window.wyslane = (window.wyslane ?? 0) + 1"><input name="otp"><button>OK</button></form>';
-  t.site('sklep.test', (url) => page(searchForm + (url.pathname === '/szukaj' ? results(url.searchParams.get('q') ?? '') : codeForm), 'Sklep'));
+  // The code form never sends anything by itself, and has no `autocomplete` to tell what it is. The page copies what is
+  // typed into the attribute and into an editable frame, as frameworks do, and counts the elements it is asked to make.
+  const codeForm = `<form id="kod" onsubmit="event.preventDefault(); window.wyslane = (window.wyslane ?? 0) + 1">
+      <input name="otp" oninput="this.setAttribute('value', this.value); document.querySelector('#kopia').textContent = this.value"><button>OK</button></form>
+    <div id="kopia" contenteditable="true"></div><noscript><img src="/bez-skryptow.png"></noscript><sklep-licznik></sklep-licznik>
+    <script>customElements.define('sklep-licznik', class extends HTMLElement {
+      constructor() { super(); window.zrobione = (window.zrobione ?? 0) + 1; }
+    });</script>`;
+  const strict = `<meta http-equiv="content-security-policy" content="require-trusted-types-for 'script'">`;
+  t.site('sklep.test', (url) =>
+    page(searchForm + codeForm + (url.pathname === '/szukaj' ? results(url.searchParams.get('q') ?? '') : ''), 'Sklep').replace('<title>', `${strict}<title>`),
+  );
   const w = await wizard(t);
   await w.says('Wklej adres hurtowni.');
   await w.answer('Dalej', 'sklep.test');
@@ -329,6 +346,7 @@ scenario('kreator-otp', async (t) => {
   await w.says('Wpisz część');
   const store = w.store();
   const wc = store.webContents;
+  const ran = recordScripts(wc);
   // Keys go only to a page with the focus, and this window must not take it from the user.
   wc.debugger.attach();
   await wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
@@ -367,10 +385,20 @@ scenario('kreator-otp', async (t) => {
   await w.answer('Dalej');
   await pointAt(t, store, '[name=q]');
   await w.says('Czy po lewej widać wyniki dla „bateria”?');
+  // The code is on the page that is read now, also where the page itself has copied it.
+  await typeCode();
+  t.equal('kod w kodzie strony', String(await run(store, 'document.documentElement.outerHTML')).split(MARKER).length, 3);
+  const before = ran.length;
   await w.answer('Widzę wyniki');
+  await w.says('Znalazłem 4 produkty.');
+  const taken = ran.slice(before).filter((r) => String(r.answer).startsWith('<html')).map((r) => String(r.answer));
+  t.equal('odczytane strony', taken.length, 1);
+  t.equal('strona bez kodu, reszta na miejscu', ['name="otp"', '<noscript><img src="/bez-skryptow.png"></noscript>', 'bateria numer 1', MARKER].map((x) => taken[0]!.includes(x)), [true, true, true, false]);
+  t.equal('elementy zrobione przez stronę', await run(store, 'window.zrobione'), 1);
   await confirmAll(w);
   await w.answer('Dodaj hurtownię');
   await t.until('zapis hurtowni', () => loadRecipes().length > 0 && w.win.isDestroyed());
+  t.equal('odpowiedzi skryptów z kodem', ran.filter((r) => JSON.stringify(r.answer ?? null).includes(MARKER)).map((r) => r.code), []);
 
   const guest = t.requests.filter((r) => r.session === '');
   t.equal('próba gościa', guest.map((r) => r.url), [`${HOME}szukaj?q=bateria`]);
@@ -380,41 +408,47 @@ scenario('kreator-otp', async (t) => {
 });
 
 scenario('kreator-lupa', async (t) => {
-  // The search box is drawn only once the magnifier is clicked, and only a click on its arrow searches.
-  const body = `<div id="lupa">szukaj</div><div id="miejsce"></div><main></main><script>
+  /** A page whose search box is drawn only once the magnifier is clicked; `then` is its script from there on. */
+  const body = (then: string): string => `<span id="lupa">szukaj</span><div id="miejsce"></div><script>
+    const search = () => {
+      const q = document.querySelector('[name=fraza]').value;
+      if (q) location.href = '/szukaj?q=' + encodeURIComponent(q);
+    };
     document.querySelector('#lupa').addEventListener('click', () => {
-      document.querySelector('#miejsce').innerHTML = '<div class="ramka"><input name="fraza"><span class="strzalka">OK</span></div>';
-      document.querySelector('.strzalka').addEventListener('click', () => {
-        const q = document.querySelector('[name=fraza]').value;
-        if (q) location.href = '/szukaj?q=' + encodeURIComponent(q);
-      });
+      if (!document.querySelector('.ramka')) {
+        document.querySelector('#miejsce').innerHTML = '<div class="ramka"><input name="fraza"><span class="strzalka">OK</span></div>';
+        ${then}
+      }
     });
   </script>`;
-  t.site('sklep.test', (url) => page(url.pathname === '/szukaj' ? results(url.searchParams.get('q') ?? '') : body, 'Sklep'));
-  const w = await wizard(t);
-  await w.says('Wklej adres hurtowni.');
-  await w.answer('Dalej', 'sklep.test');
-  await w.says('Zaloguj się po lewej');
-  await w.answer('Ta hurtownia nie wymaga logowania');
-  const store = w.store();
-  // The first try opens the page again and does not find the field; the second one uses it where the user opened it.
-  await click(store, '#lupa');
-  await w.answer('Dalej', 'bateria');
-  await pointAt(t, store, '.ramka');
-  await w.says(MSG_NO_RESULTS_SEARCH);
-  await click(store, '#lupa');
-  await w.answer('Dalej');
-  await pointAt(t, store, '.ramka');
-  await w.says('Czy po lewej widać wyniki dla „bateria”?');
-  t.equal('adres bez przycisku', store.webContents.getURL(), HOME);
-  await w.answer('Nic się nie stało');
-  await w.says('Kliknij po lewej przycisk, który uruchamia szukanie.');
-  await pointAt(t, store, '.strzalka');
-  await w.says('Czy po lewej widać wyniki dla „bateria”?');
-  await w.answer('Widzę wyniki');
-  await confirmAll(w);
-  await w.answer('Dodaj hurtownię');
-  await t.until('zamknięcie kreatora', () => w.win.isDestroyed());
-  await t.until('zapis hurtowni', () => loadRecipes().length > 0);
-  t.equal('zapisane szukanie', loadRecipes().map((r) => r.search), [{ kind: 'url', template: `${HOME}szukaj?q={query}` }]);
+  // Only a click on the arrow searches; in the other store a second click on the magnifier does.
+  const stores = {
+    'strzalka.test': { body: body(`document.querySelector('.strzalka').addEventListener('click', search);`), button: '.strzalka' },
+    'lupa.test': { body: body(`document.querySelector('#lupa').addEventListener('click', search);`), button: '#lupa' },
+  };
+  for (const [host, { body, button }] of Object.entries(stores)) {
+    const home = `https://${host}/`;
+    t.site(host, (url) => page(url.pathname === '/szukaj' ? results(url.searchParams.get('q') ?? '') : body, 'Sklep'));
+    const w = await wizard(t);
+    await w.says('Wklej adres hurtowni.');
+    await w.answer('Dalej', host);
+    await w.says('Zaloguj się po lewej');
+    await w.answer('Ta hurtownia nie wymaga logowania');
+    const store = w.store();
+    await click(store, '#lupa');
+    await w.answer('Dalej', 'bateria');
+    await pointAt(t, store, '.ramka');
+    await w.says('Czy po lewej widać wyniki dla „bateria”?');
+    t.equal('adres bez przycisku', store.webContents.getURL(), home);
+    await w.answer('Nic się nie stało');
+    await w.says('Kliknij po lewej przycisk, który uruchamia szukanie.');
+    await pointAt(t, store, button);
+    await w.says('Czy po lewej widać wyniki dla „bateria”?');
+    t.equal('żądania do pierwszych wyników', t.requestsTo(host).map((r) => r.url), [home, `${home}szukaj?q=bateria`]);
+    await w.answer('Widzę wyniki');
+    await confirmAll(w);
+    await w.answer('Dodaj hurtownię');
+    await t.until('zapis hurtowni', () => loadRecipes().some((r) => r.homeUrl === home) && w.win.isDestroyed());
+    t.equal('zapisane szukanie', loadRecipes().map((r) => r.search), [{ kind: 'url', template: `${home}szukaj?q={query}` }]);
+  }
 });
