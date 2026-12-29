@@ -68,9 +68,13 @@ function decode(s: string): string | null {
 /** As `decode`, for a query string, where `+` is a space. */
 const decodeParam = (s: string): string | null => decode(s.replaceAll('+', ' '));
 
+/** Whether a text gives a value to a session or tracking name, as `sid=...` or `sid:...`; the phrase may be such a value. */
+const holdsSession = (text: string): boolean =>
+  [...text.matchAll(/([^?&#,:=]*)[=:](?!\{query\}(?:[?&#,:]|$))/g)].some(([, name = '']) => DROPPED.test(name.trim().toLowerCase()));
+
 const plainValue = (raw: string): boolean => {
   const value = decodeParam(raw);
-  return value !== null && PLAIN_VALUE.test(value) && !tokenLike(value);
+  return value !== null && PLAIN_VALUE.test(value) && !tokenLike(value) && !holdsSession(value);
 };
 
 /** The name of a parameter in lower case; null when it cannot be decoded. */
@@ -86,16 +90,12 @@ function judgeParam(raw: string): 'keep' | 'drop' | 'unknown' {
   return FUNCTIONAL.has(name) && plainValue(eq === -1 ? '' : raw.slice(eq + 1)) ? 'keep' : 'unknown';
 }
 
-/** Whether a path holds no session data: no `;` parameters, no `sid=...`, nothing token-like. */
+/** Whether a path holds no session data: no `;` parameters, no `sid=...` or `sid:...`, nothing token-like. */
 function plainPath(path: string): boolean {
   return path.split('/').every((raw) => {
     const segment = decode(raw);
     // Still encoded after decoding once: nobody writes a shop path like that.
-    if (segment === null || segment.includes(';') || /%[0-9a-f]{2}/i.test(segment) || tokenLike(segment)) return false;
-    return segment.split(/[?&#]/).every((part) => {
-      const eq = part.indexOf('=');
-      return eq === -1 || part.slice(eq + 1) === PHRASE || !DROPPED.test(part.slice(0, eq).toLowerCase());
-    });
+    return segment !== null && !segment.includes(';') && !/%[0-9a-f]{2}/i.test(segment) && !tokenLike(segment) && !holdsSession(segment);
   });
 }
 
@@ -105,7 +105,7 @@ function plainPhraseParam(raw: string): boolean {
   const eq = raw.indexOf('=');
   if (eq === -1) return false;
   const name = decodeParam(raw.slice(0, eq));
-  if (name === null || !PHRASE_NAME.test(name) || tokenLike(name)) return false;
+  if (name === null || !PHRASE_NAME.test(name) || tokenLike(name) || holdsSession(name)) return false;
   return raw.slice(eq + 1).split(PHRASE).every(plainValue);
 }
 

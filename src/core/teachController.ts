@@ -49,7 +49,7 @@ export interface TeachPage {
   load(url: string): Promise<{ ok: boolean; title: string; url?: string; movedTo?: string }>;
   /** The page as HTML, without what was typed or chosen in it. Rejects when it cannot be read in time. */
   snapshot(): Promise<{ html: string; url: string }>;
-  /** Where the page is and how many password fields it has; nothing else of it is taken. */
+  /** Where the page is and how many password fields it has, those inside <noscript> left out; nothing else of it is taken. */
   look(): Promise<{ url: string; passwordFields: number }>;
   /** The full address of the last page of the store that had a password field; null when there was none. */
   loginPage(): string | null;
@@ -743,7 +743,8 @@ function waitsFor(s: TeachState): FixTarget | SearchPart | undefined {
   return s.step === 'pick' ? s.pickTarget : s.step === 'point-search' ? s.searchPart : undefined;
 }
 
-const passwordFields = (doc: Document): number => doc.querySelectorAll('input[type="password" i]').length;
+/** As TeachPage.look counts them: read without scripts, a page also has what its <noscript> holds. */
+const passwordFields = (doc: Document): number => doc.querySelectorAll('input[type="password" i]:not(noscript *)').length;
 
 function hasCard(doc: Document, card: string): boolean {
   try {

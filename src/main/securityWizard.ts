@@ -5,7 +5,7 @@ import { BaseWindow, session, type WebContents, type WebContentsView } from 'ele
 import { createStoreRegistry } from '../core/recipeStore';
 import { NONSENSE_QUERY } from '../core/teachChecks';
 import { NOTE_NO_LOGIN_MARKER } from '../core/teachController';
-import { awayMessage, MSG_ALREADY_KNOWN, MSG_LOAD_FAILED, MSG_NO_RESULTS_SEARCH, MSG_POINT_AGAIN } from '../core/teachFlow';
+import { awayMessage, MSG_ALREADY_KNOWN, MSG_LOAD_FAILED, MSG_NO_RESULTS_SEARCH, MSG_POINT_AGAIN, MSG_POINT_FAILED } from '../core/teachFlow';
 import type { StoreRecipe } from '../shared/recipe';
 import { DEFAULT_SETTINGS } from '../shared/types';
 import { storePartition } from './electronDriver';
@@ -136,9 +136,15 @@ scenario('kreator-przeniesienie', async (t) => {
   const cookie = `<script>document.cookie = 'wizyta=PROBA; max-age=9999'</script>`;
   t.site('sklep.test', () => redirect(`http://${NEW}/start`));
   t.site('skrypt.test', () => page(`${cookie}<script>location.href = 'https://${NEW}/'</script>`));
+  // Its script opens another page of the store, and only that one, after a while, sends the user on.
+  t.site('powolny.test', async (url) => {
+    if (url.pathname === '/') return page(`${cookie}<script>location.href = '/pl'</script>`);
+    await sleep(1200);
+    return redirect(`https://${NEW}/`);
+  });
   t.site(NEW, () => page(`${cookie}nowy sklep`, 'Nowy sklep'));
 
-  for (const [address, id] of [['sklep.test', 'u-sklep-test'], ['skrypt.test', 'u-skrypt-test']] as const) {
+  for (const [address, id] of [['sklep.test', 'u-sklep-test'], ['skrypt.test', 'u-skrypt-test'], ['powolny.test', 'u-powolny-test']] as const) {
     const w = await wizard(t);
     t.equal('tytuł bez strony', w.win.getTitle(), 'Dodaj hurtownię');
     await w.says('Wklej adres hurtowni.');
@@ -185,11 +191,16 @@ scenario('kreator-przeniesienie', async (t) => {
   t.equal('żądania http', t.requests.filter((r) => !r.url.startsWith('https:')), []);
 
   // Let through, the page is still not the store's: the wizard says so instead of waiting in silence.
-  t.onQuestion(() => ALLOW);
-  t.site('znany.test', () => page(searchForm));
+  // Its page is empty, has no origin of its own and wants to go on: not even the reason is written in it.
+  t.onQuestion((q) => (q.message.includes('znany.test') ? ALLOW : CANCEL));
+  const sandboxed = { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': 'sandbox allow-scripts' };
+  t.site('znany.test', () => new Response(page(`<script>location.href = 'https://obcy.test/'</script>`), { headers: sandboxed }));
   await press(again.store());
   await run(again.store(), `location.href = '${taught.homeUrl}'`).catch(() => undefined);
   await t.until('nowy adres po zgodzie', () => again.store().webContents.getURL() === 'https://znany.test/');
+  await t.until('pytanie o dalszy adres', () => t.questions.at(-1)?.message.includes('obcy.test'));
+  await sleep(SETTLE_MS);
+  t.equal('tekst obcej strony', await textOf(again.store()), '');
   await again.answer('Jestem zalogowany');
   await again.answer('Dalej', 'bateria');
   await again.says(awayMessage('znany.test', true));
@@ -348,8 +359,11 @@ scenario('kreator-otp', async (t) => {
 
   // The code form never sends anything by itself, and has no `autocomplete` to tell what it is. The page copies what is
   // typed into the attribute and into an editable frame, as frameworks do, and counts the elements it is asked to make.
-  const codeForm = `<form id="kod" onsubmit="event.preventDefault(); window.wyslane = (window.wyslane ?? 0) + 1">
-      <input name="otp" oninput="this.setAttribute('value', this.value); document.querySelector('#kopia').textContent = this.value"><button>OK</button></form>
+  // It stands away from the login: a field right next to a password would be refused.
+  const codeForm = `<div><div><div><form id="kod" onsubmit="event.preventDefault(); window.wyslane = (window.wyslane ?? 0) + 1">
+      <input name="otp" oninput="this.setAttribute('value', this.value); document.querySelector('#kopia').textContent = this.value"><button>OK</button></form></div></div></div>
+    <form id="logowanie" onsubmit="event.preventDefault(); window.zalogowane = (window.zalogowane ?? 0) + 1">
+      <input type="password" name="haslo"><button>Zaloguj</button></form>
     <div id="kopia" contenteditable="true"></div><noscript><img src="/bez-skryptow.png"></noscript><sklep-licznik></sklep-licznik>
     <script>customElements.define('sklep-licznik', class extends HTMLElement {
       constructor() { super(); window.zrobione = (window.zrobione ?? 0) + 1; }
@@ -371,10 +385,10 @@ scenario('kreator-otp', async (t) => {
   wc.debugger.attach();
   await wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
   /** The user types the code and presses Enter: real input events, as from a keyboard. */
-  const typeCode = async (): Promise<void> => {
-    await run(store, `document.querySelector('[name=otp]').select()`);
+  const typeCode = async (field = '[name=otp]'): Promise<void> => {
+    await run(store, `document.querySelector('${field}').select()`);
     for (const keyCode of MARKER) wc.sendInputEvent({ type: 'char', keyCode });
-    await t.until('kod w polu strony', () => run(store, `document.querySelector('[name=otp]').value === ${JSON.stringify(MARKER)}`));
+    await t.until('kod w polu strony', () => run(store, `document.querySelector('${field}').value === ${JSON.stringify(MARKER)}`));
     for (const type of ['rawKeyDown', 'char', 'keyUp'] as const) wc.sendInputEvent({ type, keyCode: 'Enter' });
   };
   await typeCode();
@@ -392,15 +406,16 @@ scenario('kreator-otp', async (t) => {
   await typeCode();
   await w.answer('Nic się nie stało');
   await w.says('Kliknij po lewej przycisk, który uruchamia szukanie.');
+  // The same with a login: its button is never taken for the one that searches.
   await pointing(t, store);
-  await typeCode();
-  await w.says('Czy po lewej widać wyniki dla „bateria”?');
-  await w.answer('Nic się nie stało');
-  for (let miss = 0; miss < 3; miss += 1) {
+  await typeCode('[name=haslo]');
+  await w.says(MSG_POINT_AGAIN);
+  t.equal('wysłane logowania', await run(store, 'window.zalogowane ?? 0'), 0);
+  for (let miss = 1; miss < 3; miss += 1) {
     await pointAt(t, store, '[name=otp]');
     await sleep(SETTLE_MS);
   }
-  await w.says('Wpisz część');
+  await w.says(MSG_POINT_FAILED.button);
   await typeCode();
   await w.answer('Dalej');
   await pointAt(t, store, '[name=q]');

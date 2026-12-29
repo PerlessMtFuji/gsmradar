@@ -21,6 +21,8 @@ const POLL_MS = 200;
 const LOADING_POLL_MS = 50;
 /** Pause between the first card appearing and reading the page, as in the runner. */
 const SETTLE_MS = 600;
+/** How long a page just opened may keep loading before the wizard goes on: a slow script may still send it elsewhere. */
+const MOVE_LIMIT_MS = 4_000;
 /** How long the first search may take, from the click to the page it leads to. */
 const BEGIN_LIMIT_MS = 30_000;
 /** How long one reading of the page may take, with the wait for the page to load. */
@@ -41,7 +43,7 @@ interface TeachWorld {
 
 /**
  * What the element stamped by the pick is in the store's search: a selector of the field or of the button, or null.
- * The field is never a password, a field of a form that has one, or an account field.
+ * The field is never a password or an account field, and neither is ever part of a form with a password: that is a login.
  */
 function pointedScript(part: string): string | null {
   const quote = (v: string): string => `"${v.replace(/["\\]/g, '\\$&').replace(/\n/g, '\\a ')}"`;
@@ -75,12 +77,13 @@ function pointedScript(part: string): string | null {
     }
     return ['html', ...parts].join(' > ');
   };
+  const isLogin = (form: HTMLFormElement | null): boolean =>
+    form !== null && [...form.elements].some((e) => e instanceof HTMLInputElement && e.type === 'password');
   /** The element as a field the program may type a phrase into, or null. */
   const searchField = (target: Element | null): HTMLInputElement | null => {
     if (!(target instanceof HTMLInputElement)) return null;
     if (target.type !== 'text' && target.type !== 'search') return null;
-    const form = target.form;
-    if (form && [...form.elements].some((e) => e instanceof HTMLInputElement && e.type === 'password')) return null;
+    if (isLogin(target.form)) return null;
     // A login without a <form>: a password field close by. A field that looks like a search box is exempt,
     // because shop headers often hold both side by side.
     const attr = (n: string): string => target.getAttribute(n) ?? '';
@@ -114,7 +117,12 @@ function pointedScript(part: string): string | null {
     return plain?.matches('html, body, input, textarea, select') ? null : plain;
   };
   const picked = document.querySelector('[data-wc-pick="1"]');
-  const el = picked && (part === 'field' ? fieldAt(picked) : buttonAt(picked));
+  /** The form an element sends, or the one it stands in. */
+  const formOf = (el: Element): HTMLFormElement | null =>
+    (el instanceof HTMLButtonElement || el instanceof HTMLInputElement ? el.form : null) ?? el.closest('form');
+  const pointed = picked && (part === 'field' ? fieldAt(picked) : buttonAt(picked));
+  // Enter in a form counts as a click on its button, so a user logging in points at one without meaning to.
+  const el = pointed && part === 'button' && isLogin(formOf(pointed)) ? null : pointed;
   return el ? selectorOf(el) : null;
 }
 
@@ -272,9 +280,9 @@ function snapshotScript(): string {
   return copy.outerHTML.replace(/>wc-noscript-(\d+)</g, (_, i) => `>${texts[Number(i)] ?? ''}<`);
 }
 
-/** How many password fields the page has. */
+/** How many password fields the page has, those inside <noscript> left out. */
 function lookScript(): number {
-  return document.querySelectorAll('input[type="password" i]').length;
+  return document.querySelectorAll('input[type="password" i]:not(noscript *)').length;
 }
 
 /** The address of this page when it has a password field, otherwise null. */
@@ -447,7 +455,12 @@ export function createTeachPage(wc: Electron.WebContents, homeUrl: string, guard
         return { ok: false, title: '', ...moved() };
       }
       // A page may open and then send the user on by script.
-      for (const until = Date.now() + SETTLE_MS; Date.now() < until && guard.refusedHost() === null; ) await sleep(LOADING_POLL_MS);
+      const from = Date.now();
+      const mayMove = (): boolean => {
+        const took = Date.now() - from;
+        return took < SETTLE_MS || (took < MOVE_LIMIT_MS && !wc.isDestroyed() && wc.isLoadingMainFrame());
+      };
+      while (guard.refusedHost() === null && mayMove()) await sleep(LOADING_POLL_MS);
       if (wc.isDestroyed()) return { ok: false, title: '' };
       const title = wc.getTitle();
       // Without a <title> Chromium reports the address; that is no name. The address is where the store

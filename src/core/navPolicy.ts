@@ -27,6 +27,14 @@ export function decideNavigation(homeUrl: string, approved: ReadonlySet<string>,
 export const movedMessage = (host: string): string => `hurtownia przeniosła się na inny adres: ${host}`;
 
 /**
+ * Whether the program may write the reason for a refusal in the document shown at `url`, of the origin `origin`: only in
+ * a page of the store, also one that did not open, and in an empty window, which has no address. An origin that says
+ * nothing (`null`) is no proof: a page of another site may have one too.
+ */
+export const mayExplain = (homeUrl: string, origin: string, url: string): boolean =>
+  url === '' ? !/^https?:/.test(origin) : isStoreUrl(homeUrl, url);
+
+/**
  * The address a clicked offer opens at, over https; null when it opens nowhere.
  * Offer addresses come from shop pages, so only a web page of the store itself is ever opened.
  */

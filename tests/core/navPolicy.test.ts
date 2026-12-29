@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decideNavigation, movedMessage, offerTarget } from '../../src/core/navPolicy';
+import { decideNavigation, mayExplain, movedMessage, offerTarget } from '../../src/core/navPolicy';
 
 const home = 'https://sklep.pl/';
 const none = new Set<string>();
@@ -57,6 +57,19 @@ describe('offerTarget', () => {
   it.each(['https://evil.example/x', 'javascript:alert(1)', 'file:///c:/x', 'ms-settings:privacy', 'not a url'])('gives nothing for %s', (url) => {
     expect(offerTarget(shop, url)).toBeNull();
   });
+});
+
+describe('mayExplain', () => {
+  it.each([
+    ['a store page', 'https://sklep.pl', 'https://sklep.pl/x', true],
+    ['a store page that did not open', 'null', 'https://sklep.pl/x', true],
+    ['a store page without an origin of its own', 'null', 'https://b2b.sklep.pl/x', true],
+    ['an empty window', 'null', '', true],
+    ['another site', 'https://obcy.example', 'https://obcy.example/', false],
+    ['another site without an origin of its own', 'null', 'https://obcy.example/', false],
+    ['another site whose address is not known', 'https://obcy.example', '', false],
+    ['a look-alike host', 'null', 'https://sklep.pl.obcy.example/', false],
+  ])('on %s', (_name, origin, url, may) => expect(mayExplain(home, origin, url)).toBe(may));
 });
 
 it('names the host a store moved to', () => {

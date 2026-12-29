@@ -296,6 +296,9 @@ describe('teachReduce — the first search', () => {
     }
     const r = teachReduce(s, { type: 'search-pointed', ok: false });
     expect(r.state).toMatchObject({ step: 'search', busy: false, firstPhrase: 'bateria', rounds: 0 });
+    expect(r.state.message).toBe(
+      `Nie udało się wskazać pola. Wpisz część jeszcze raz i kliknij ${part === 'field' ? 'samo pole wyszukiwania' : 'sam przycisk szukania'}.`,
+    );
     expect(r.effects).toEqual([]);
     // The next try has three clicks again.
     const again = drive(r.state, { type: 'phrase1', text: 'ekran' }, { type: 'search-pointed', ok: false }, { type: 'search-pointed', ok: false });

@@ -4,6 +4,7 @@ import { BaseWindow, ipcMain, Menu, session, type WebContents, WebContentsView }
 import { join } from 'node:path';
 import type { SearchStart } from '../core/adapter';
 import { isStoreUrl } from '../core/diagnostics';
+import { mayExplain } from '../core/navPolicy';
 import { recipeIdForHost, type StoreRegistry } from '../core/recipeStore';
 import { createTeachController, type TeachPage } from '../core/teachController';
 import { hostName } from '../core/teachDraft';
@@ -188,8 +189,8 @@ export function openTeachWindow(
     const guard = guardStorePage(win, wc, { id, name: recipe?.name ?? hostName(homeUrl), homeUrl }, {
       // The address step follows a store that has moved by itself, and the panel says how that ended.
       quiet: () => last.step === 'address',
-      // Nothing of ours runs on other sites; an empty view and Electron's error page have no site.
-      mayWrite: () => !/^https?:/.test(wc.mainFrame.origin) || isStoreUrl(homeUrl, wc.getURL()),
+      // Nothing of ours runs on other sites.
+      mayWrite: () => mayExplain(homeUrl, wc.mainFrame.origin, wc.getURL()),
     });
     showAddress(win, wc, title);
     store = { id, homeUrl, view, wc, guard, page: createTeachPage(wc, homeUrl, { load: guard.show, refusedHost: guard.refusedHost }) };

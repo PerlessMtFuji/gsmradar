@@ -875,6 +875,15 @@ describe('createTeachController — the first search', { timeout: SLOW }, () => 
     expect(t.states.some((s) => s.step === 'pick')).toBe(true);
   });
 
+  it('does not count a login meant for browsers without scripts', async () => {
+    const { t, c } = await atSearch({ onPick: () => {} });
+    await c.send({ type: 'phrase1', text: 'bateria' });
+    t.page.shown = shopPage(`<noscript>${LOGIN_FORM}</noscript>`);
+    await c.send({ type: 'results-visible' });
+    expect(t.states.some((s) => s.message === MSG_LOGIN_AGAIN)).toBe(false);
+    expect(t.states.some((s) => s.step === 'pick')).toBe(true);
+  });
+
   it('asks to log in again when a login page took the place of the one with the field', async () => {
     const { t, c } = await atSearch();
     t.page.onBegin = () => {

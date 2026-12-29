@@ -92,6 +92,11 @@ export const MSG_CHALLENGE = 'Hurtownia prosi o weryfikację — rozwiąż ją p
 export const MSG_PICK_AGAIN = 'To nie pasuje. Kliknij jeszcze raz w to samo miejsce w pierwszym produkcie.';
 /** After a click that was not the search field or its button. */
 export const MSG_POINT_AGAIN = 'To nie pasuje. Kliknij jeszcze raz.';
+/** After the last of the clicks that were no such part. */
+export const MSG_POINT_FAILED: Record<SearchPart, string> = {
+  field: 'Nie udało się wskazać pola. Wpisz część jeszcze raz i kliknij samo pole wyszukiwania.',
+  button: 'Nie udało się wskazać pola. Wpisz część jeszcze raz i kliknij sam przycisk szukania.',
+};
 /** After the product list was pointed right, but its prices are not read. */
 export const MSG_PICK_PRICE = 'Listę produktów mam. Teraz kliknij po lewej cenę pierwszego produktu.';
 /** After a name or availability was pointed right, but the prices are not read. */
@@ -226,8 +231,9 @@ export function teachReduce(s: TeachState, e: TeachEvent): Result {
       if (s.step !== 'point-search') return ignore(s);
       if (e.ok) return to(s, { step: 'search-sent', busy: false });
       const searchMisses = (s.searchMisses ?? 0) + 1;
-      if (searchMisses >= MAX_SEARCH_MISSES) return to(s, { step: 'search', busy: false });
-      return pointSearch(s, s.searchPart ?? 'field', { searchMisses, message: MSG_POINT_AGAIN });
+      const part = s.searchPart ?? 'field';
+      if (searchMisses >= MAX_SEARCH_MISSES) return to(s, { step: 'search', busy: false, message: MSG_POINT_FAILED[part] });
+      return pointSearch(s, part, { searchMisses, message: MSG_POINT_AGAIN });
     }
     case 'nothing-happened': {
       if (s.step !== 'search-sent') return ignore(s);

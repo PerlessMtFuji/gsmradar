@@ -157,6 +157,21 @@ describe('pointed: the button', () => {
   });
 });
 
+describe('pointed: a button of a login', () => {
+  it('is refused however it belongs to a form with a password field', () => {
+    document.body.innerHTML =
+      '<form id="login"><input><input type="PASSWORD"><button id="a"><i></i></button><input id="b" type="submit"><a id="c">OK</a><span id="d">OK</span></form>' +
+      '<button id="e" form="login">OK</button><form id="kod"><input name="otp"><button id="f">OK</button></form><input type="password" form="kod">';
+    for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) expect(pointAt('button', $(`#${id}`)), id).toBeNull();
+    expect(pointAt('button', $('#a i'))).toBeNull();
+  });
+
+  it('leaves the button of a search next to a login', () => {
+    document.body.innerHTML = '<header><form><input name="q"><button id="szukaj">Szukaj</button></form><form><input type="password"><button>Zaloguj</button></form></header>';
+    expect(found(pointAt('button', $('#szukaj')))).toEqual([$('#szukaj')]);
+  });
+});
+
 describe('pick', () => {
   it('stamps the clicked element without running the page', () => {
     document.body.innerHTML = '<div class="card"><span class="price">189,00 zł</span></div>';
@@ -276,6 +291,12 @@ describe('highlight and snapshot', () => {
 
   it('counts the password fields without copying the page', () => {
     document.body.innerHTML = '<input type="password"><form><input type="PASSWORD"></form><input>';
+    // Written by a script it is there, but nobody sees it.
+    const hidden = document.createElement('noscript');
+    hidden.append(document.createElement('div'));
+    hidden.firstElementChild!.innerHTML = '<input type="password">';
+    document.body.append(hidden);
+    expect(hidden.querySelector('input')).not.toBeNull();
     expect(run(pageScripts.look)).toBe(2);
   });
 
@@ -502,6 +523,40 @@ describe('only in the store', () => {
     expect(await t.page.load(HOME)).toMatchObject({ movedTo: 'https://sklep.com.pl/' });
     t.guard.refusedHost = () => null;
     expect(await t.page.load(HOME)).toEqual({ ok: true, title: 'Sklep', url: HOME });
+  });
+
+  it('waits for a slow script move while the page is loading, but not for ever', async () => {
+    vi.useFakeTimers();
+    try {
+      const t = fakePage(HOME);
+      t.wc.loading = true;
+      setTimeout(() => {
+        t.guard.refusedHost = () => 'sklep.com.pl';
+        t.wc.loading = false;
+      }, 1800);
+      const moving = t.page.load(HOME);
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(await moving).toMatchObject({ movedTo: 'https://sklep.com.pl/' });
+
+      // A picture that never comes.
+      t.guard.refusedHost = () => null;
+      t.wc.loading = true;
+      const from = Date.now();
+      const loading = t.page.load(HOME).then((r) => ({ r, took: Date.now() - from }));
+      await vi.advanceTimersByTimeAsync(10_000);
+      const { r, took } = await loading;
+      expect(r).toEqual({ ok: true, title: 'Sklep', url: HOME });
+      expect(took).toBeGreaterThan(1800);
+      expect(took).toBeLessThanOrEqual(5000);
+      // A page that has loaded is not held up.
+      t.wc.loading = false;
+      const again = Date.now();
+      const quick = t.page.load(HOME).then(() => Date.now() - again);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await quick).toBeLessThan(800);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('says where the page is and how many password fields it has', async () => {

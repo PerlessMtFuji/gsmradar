@@ -5,7 +5,6 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { adapters } from '../adapters';
-import { offerTarget } from '../core/navPolicy';
 import { createStoreRegistry, sanitizeSupported, type StoreRegistry } from '../core/recipeStore';
 import { readingInDoubt } from '../core/runner';
 import { storeInfos } from '../core/storeInfo';
@@ -20,6 +19,7 @@ import { runCapture } from './capture';
 import { createElectronDriver, parseHtml, setPageLangResolver, withCookieTools } from './electronDriver';
 import { encryptSavedCookies, saveCookiesAgain } from './encryptCookies';
 import { runOnboard } from './onboardRun';
+import { openOffer } from './openOffer';
 import { quitWhenClosed } from './quitWhenClosed';
 import { removeStore } from './removeStore';
 import { createSearchSession } from './searchSession';
@@ -149,11 +149,10 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: {
     const adapter = typeof storeId === 'string' ? registry.find(storeId) : undefined;
     if (!adapter) return;
     if (typeof url === 'string') {
-      // Product links come from shop pages; only ever follow them to the shop itself.
-      const target = offerTarget(adapter.homeUrl, url);
-      if (target === null) return;
-      if (settings.openOffersInBrowser) void shell.openExternal(target);
-      else openStoreWindow(adapter, target);
+      openOffer(adapter.homeUrl, url, settings.openOffersInBrowser, {
+        browser: (target) => void shell.openExternal(target),
+        window: (target) => void openStoreWindow(adapter, target),
+      });
       return;
     }
     // A store the user added whose reading no longer fits its page goes straight to teaching it again.
