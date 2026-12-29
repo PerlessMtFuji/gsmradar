@@ -28,6 +28,13 @@ describe('thumb registry', () => {
     const u = 'https://magboss.pl/a.png';
     expect(r.register('magboss', MB, u)).toBe(r.register('magboss', MB, u));
   });
+  it('keeps every address over https, without a user name and password', () => {
+    const r = createThumbRegistry();
+    const t = r.register('magboss', MB, 'http://ktos:haslo@magboss.pl/a.png')!;
+    expect(r.resolve(t)).toEqual({ storeId: 'magboss', url: 'https://magboss.pl/a.png' });
+    expect(r.register('magboss', MB, 'https://magboss.pl/a.png')).toBe(t);
+    expect(r.register('magboss', MB, 'http://magboss.pl:8080/a.png')).toBeNull();
+  });
   it('forgets on clear and tracks failures', () => {
     const r = createThumbRegistry();
     expect(r.resolve('thumb://t/nieznany')).toBeUndefined();

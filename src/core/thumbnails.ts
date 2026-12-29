@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { StoreUpdate } from '../shared/types';
-import { isStoreUrl } from './diagnostics';
+import { secureStoreUrl } from './storeUrl';
 
 export const THUMB_SCHEME = 'thumb';
 export const THUMB_MAX_BYTES = 2 * 1024 * 1024;
+/** For the whole picture: redirects, headers and body. */
 export const THUMB_TIMEOUT_MS = 10_000;
+export const THUMB_MAX_REDIRECTS = 3;
 export const THUMB_CACHE_SIZE = 300;
 
 const PREFIX = `${THUMB_SCHEME}://t/`;
@@ -19,7 +21,7 @@ export interface ThumbTarget { storeId: string; url: string }
 export const thumbReferer = (homeUrl: string): string => `${new URL(homeUrl).origin}/`;
 
 export interface ThumbRegistry {
-  /** Zwraca `thumb://t/<żeton>` albo null, gdy adres nie jest http(s) ze sklepu. Ten sam (storeId,url) → ten sam żeton. */
+  /** Zwraca `thumb://t/<żeton>` albo null, gdy adres nie jest ze sklepu. Adres `http` staje się `https`. Ten sam (storeId,url) → ten sam żeton. */
   register(storeId: string, homeUrl: string, url: string): string | null;
   resolve(thumbUrl: string): ThumbTarget | undefined;
   markFailed(thumbUrl: string): void;
@@ -33,13 +35,14 @@ export function createThumbRegistry(newToken: () => string = () => randomUUID())
   const failed = new Set<string>();
   return {
     register(storeId, homeUrl, url) {
-      if (!isStoreUrl(homeUrl, url)) return null;
-      const key = `${storeId}\n${url}`;
+      const secure = secureStoreUrl(homeUrl, url);
+      if (secure === null) return null;
+      const key = `${storeId}\n${secure}`;
       const known = byKey.get(key);
       if (known) return known;
       const thumb = PREFIX + newToken();
       byKey.set(key, thumb);
-      byThumb.set(thumb, { storeId, url });
+      byThumb.set(thumb, { storeId, url: secure });
       return thumb;
     },
     resolve: (thumbUrl) => byThumb.get(thumbUrl),

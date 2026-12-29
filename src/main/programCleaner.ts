@@ -6,6 +6,7 @@ import { dataFile, readJson, writeJson } from './settings';
 import { createStoreCleaner, type StoreCleaner } from './storeCleaner';
 import { closeStoreWindows, setStoreCleaner, wipeStoreSession } from './storeWindows';
 import { closeTeachWindowFor } from './teachWindow';
+import { stopThumbnails } from './thumbnails';
 
 const PENDING = 'pending-clears.json';
 /** What the list says about a store whose search was running. */
@@ -26,6 +27,7 @@ export function createProgramCleaner(cancelSearch: (id: string, reason: string) 
     savePending: (ids) => writeJson(dataFile(PENDING), ids),
     closeStore: (id) => {
       cancelSearch(id, MSG_SEARCH_STOPPED);
+      stopThumbnails(id);
       return closeStorePages(id);
     },
     wipe: wipeStoreSession,

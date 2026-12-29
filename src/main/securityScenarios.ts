@@ -7,6 +7,7 @@ import { app, BaseWindow, BrowserWindow, Menu, session, type WebContentsView, ty
 import type { StoreAdapter } from '../core/adapter';
 import { createStoreRegistry } from '../core/recipeStore';
 import { runStoreSearch } from '../core/runner';
+import { createThumbRegistry, THUMB_MAX_BYTES } from '../core/thumbnails';
 import { DEFAULT_SETTINGS, type StoreStatus, type StoreUpdate } from '../shared/types';
 import { MSG_DIAGNOSTICS_WARNING } from '../core/teachFlow';
 import { ownAddress, showOwnPage } from './appPages';
@@ -21,6 +22,7 @@ import { answered, type CheckTools, page, type Question, redirect, scenario, sle
 import { dataFile, loadSettings, readJson, saveSettings } from './settings';
 import type { StoreCleaner } from './storeCleaner';
 import { createSearchDriver, openStoreWindow, revealSearchWindow, storeWindowOptions } from './storeWindows';
+import { serveThumbnails } from './thumbnails';
 import { noUpdates } from './updater';
 
 export const HOME = 'https://sklep.test/';
@@ -753,4 +755,75 @@ scenario('obca-ramka-ipc', async (t) => {
   t.site(FOREIGN, () => page('obca'));
   await win.webContents.loadURL(`https://${FOREIGN}/`);
   await refused(win.webContents.mainFrame);
+});
+
+scenario('miniatura-przekierowanie', async (t) => {
+  const png = (body: BodyInit): Response => new Response(body, { headers: { 'content-type': 'image/png' } });
+  const CHUNK = 64 * 1024;
+  const WHOLE = 40 * 1024 * 1024;
+  /** Bytes the store has sent of its endless pictures, and whether it saw their transfer end early. */
+  const sent = { duzy: 0, wisi: 0 };
+  const cutOff = { duzy: false, wisi: false };
+  /** A picture without Content-Length: `size` bytes, after which nothing more comes. */
+  const long = (name: keyof typeof sent, size: number, ends: boolean): Response =>
+    png(
+      new ReadableStream<Uint8Array>({
+        async pull(out) {
+          if (sent[name] === size) return ends ? out.close() : new Promise(() => undefined);
+          sent[name] += CHUNK;
+          out.enqueue(new Uint8Array(CHUNK));
+          await sleep(1);
+        },
+        cancel: () => void (cutOff[name] = true),
+      }),
+    );
+  t.site('sklep.test', (url) => {
+    const [, step, n] = /^\/(petla|http)(\d)$/.exec(url.pathname) ?? [];
+    if (step) return n === '0' ? png(PICTURE) : redirect(`${step === 'http' ? 'http' : 'https'}://sklep.test/${step}${Number(n) - 1}`);
+    if (url.pathname === '/obcy') return redirect(`https://${FOREIGN}/1.png`);
+    if (url.pathname === '/cdn') return redirect('https://img.sklep.test/1.png');
+    if (url.pathname === '/duzy') return long('duzy', WHOLE, true);
+    if (url.pathname === '/wisi') return long('wisi', CHUNK, false);
+    return png(PICTURE);
+  });
+  for (const host of [FOREIGN, 'img.sklep.test']) t.site(host, () => png(PICTURE));
+
+  const store = t.store();
+  const { cleaner } = searching([store]);
+  const thumbs = createThumbRegistry();
+  serveThumbnails(thumbs, () => store.homeUrl, cleaner.busy);
+  /** What the main window gets for a picture of the store: the status and the number of bytes. */
+  const got = async (path: string, scheme = 'https'): Promise<[number, number]> => {
+    const thumb = thumbs.register(store.id, store.homeUrl, `${scheme}://sklep.test/${path}`)!;
+    const res = await answered(`miniatura ${path}`, session.defaultSession.fetch(thumb));
+    return [res.status, (await res.arrayBuffer()).byteLength];
+  };
+  const [picture, none] = [[200, PICTURE.byteLength], [404, 0]];
+
+  t.equal('zwykła miniatura', await got('1.png', 'http'), picture);
+  t.equal('przekierowanie do obcego', await got('obcy'), none);
+  t.equal('przekierowanie do poddomeny', await got('cdn'), picture);
+  for (const step of ['petla', 'http']) t.equal(`trzy i cztery przekierowania (${step})`, [await got(`${step}3`), await got(`${step}4`)], [picture, none]);
+  await sleep(SETTLE_MS);
+  t.equal('żądania obcego', t.requestsTo(FOREIGN), []);
+  t.equal('pierwsze żądania', t.requests.slice(0, 4).map((r) => [r.url, r.session]), [
+    [`${HOME}1.png`, 'store-sklep'],
+    [`${HOME}obcy`, 'store-sklep'],
+    [`${HOME}cdn`, 'store-sklep'],
+    ['https://img.sklep.test/1.png', 'store-sklep'],
+  ]);
+  t.equal('żądania http', t.requests.filter((r) => !r.url.startsWith('https:')), []);
+
+  t.equal('miniatura ponad limit', await got('duzy'), none);
+  await t.until('przerwane pobieranie', () => cutOff.duzy);
+  // A little more than the limit is on its way when the program hangs up.
+  t.equal('wysłane przed przerwaniem', sent.duzy > THUMB_MAX_BYTES && sent.duzy < 2 * THUMB_MAX_BYTES, true);
+
+  // Clearing the session ends a request under way.
+  const hanging = got('wisi');
+  await t.until('początek miniatury', () => sent.wisi === CHUNK);
+  t.equal('wyczyszczone', await cleaner.clear(store.id), true);
+  t.equal('miniatura w czasie czyszczenia', await hanging, none);
+  await t.until('przerwane czyszczeniem', () => cutOff.wisi);
+  t.equal('miniatura po czyszczeniu', await got('2.png'), picture);
 });
