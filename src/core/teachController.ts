@@ -300,6 +300,8 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     const shot = await snapshot();
     if (!field || !shot) return answerRead(null, null, 'no-results');
     search = searchFromObservation({ ...field, query, resultUrl: shot.url });
+    // The rest of the address may hold a phrase too, the same one again or an earlier one.
+    if (search.kind === 'url' && holdsSearched(search.template.replace('{query}', ''))) search = formSearch(field);
     // The field may have been pointed at on a page of earlier results, and that address holds a phrase.
     if (search.kind === 'form' && holdsSearched(search.url)) search = { ...search, url: homeUrl };
     newTrial(1, shot);

@@ -8,7 +8,7 @@ import { CHALLENGE_SELECTORS, type SearchStart } from '../core/adapter';
 import type { PageDriver } from '../core/runner';
 import { decideNavigation } from '../core/navPolicy';
 import type { TeachPage } from '../core/teachController';
-import { cleanPageUrl } from '../core/storeUrl';
+import { cleanPageUrl, MAX_ADDRESS } from '../core/storeUrl';
 import type { SearchPart } from '../core/teachFlow';
 import { MAX_RECIPE_TEXT } from '../shared/recipe';
 import { createPageDriver, sendSearchScript } from './electronDriver';
@@ -29,8 +29,6 @@ const BEGIN_LIMIT_MS = 30_000;
 const READ_LIMIT_MS = 20_000;
 /** What a search gets on top of its own time before it is given up. */
 const SEARCH_GRACE_MS = 2_000;
-/** The longest address of a login page that is looked at; return addresses in it can be long. */
-const MAX_ADDRESS = 8_000;
 
 /** State our scripts keep in the isolated world's `window`; gone when the page is replaced. */
 interface TeachWorld {

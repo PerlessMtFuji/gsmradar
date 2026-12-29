@@ -40,6 +40,21 @@ describe('holdsPhrase', () => {
     ['LCD S21+ 6.1', 'szukaj/lcd-s21-6-1'],
     ['LCD S21+ 6.1', 'szukaj?q=lcd+s21%2B+6.1'],
   ])('finds %j written the way of the store in %s', (phrase, path) => expect(holdsPhrase(`https://x.pl/${path}`, phrase)).toBe(true));
+  it('takes a short phrase only as whole words', () => {
+    for (const [path, phrase, held] of [
+      ['szukaj?q=', 'sz', false],
+      ['search?q=', 'chq', false],
+      ['szukaj/s8-plus', 's8+', true],
+      ['szukaj/s-8', 'S8', true],
+      ['szukaj/lcd?q=', 'lcd', true],
+    ] as const) {
+      expect(holdsPhrase(`https://x.pl/${path}`, phrase), path).toBe(held);
+    }
+  });
+  it('knows a phrase in another alphabet, and only where it is', () => {
+    expect(holdsPhrase('https://x.pl/szukaj', 'экран')).toBe(false);
+    expect(holdsPhrase(`https://x.pl/szukaj/${encodeURIComponent('экран')}`, 'Экран')).toBe(true);
+  });
   it('does not take the name of the store for the phrase', () => {
     expect(holdsPhrase('https://baterie.pl/szukaj', 'baterie')).toBe(false);
     expect(holdsPhrase('https://baterie.pl/szukaj/baterie', 'baterie')).toBe(true);
@@ -47,6 +62,20 @@ describe('holdsPhrase', () => {
 });
 
 describe('searchFromObservation', () => {
+  it('finds the phrase after the host of a store named after it', () => {
+    const o = { query: 'baterie', pageUrl: 'https://baterie.pl/', inputSelector: '#q' };
+    const template = 'https://baterie.pl/szukaj?q={query}';
+    expect(searchFromObservation({ ...o, resultUrl: 'https://baterie.pl/szukaj?q=baterie' })).toEqual({ kind: 'url', template });
+    expect(searchFromObservation({ ...o, resultUrl: 'https://baterie.pl/szukaj' })).toMatchObject({ kind: 'form' });
+  });
+
+  it('does not search a very long address', () => {
+    const from = performance.now();
+    const resultUrl = `https://x.pl/szukaj?${'%41'.repeat(1_000_000)}&q=lcd`;
+    expect(searchFromObservation({ query: 'lcd', pageUrl: 'https://x.pl/', resultUrl, inputSelector: '#q' })).toMatchObject({ kind: 'form' });
+    expect(performance.now() - from).toBeLessThan(1000);
+  });
+
   const obs = (query: string, resultUrl: string): SearchObservation => ({
     query,
     pageUrl: 'https://x.pl/',

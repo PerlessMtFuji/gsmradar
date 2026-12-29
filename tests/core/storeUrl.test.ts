@@ -119,6 +119,23 @@ describe('cleanPageUrl', () => {
   });
 });
 
+describe('a very long address', () => {
+  // Long enough for a scan that is not linear to take many seconds.
+  const long = 'a'.repeat(100_000);
+  it.each([`${home}${long}`, `${home}?q=${long}`, `${home}${'a,'.repeat(50_000)}`])('is refused at once (%#)', (url) => {
+    const from = performance.now();
+    expect(cleanPageUrl(home, url)).toBe(home);
+    expect(cleanTemplate(home, `${url}{query}`)).toBeNull();
+    expect(performance.now() - from).toBeLessThan(1000);
+  });
+
+  it('may still be cleaned when what makes it long is left out', () => {
+    const tracking = `utm_source=${'x'.repeat(6000)}`;
+    expect(cleanPageUrl(home, `${home}szukaj?${tracking}&page=2`)).toBe(`${home}szukaj?page=2`);
+    expect(cleanTemplate(home, `${home}szukaj?${tracking}&q={query}`)).toBe(`${home}szukaj?q={query}`);
+  });
+});
+
 describe('cleanTemplate', () => {
   it.each([
     ['https://shop.invalid/?q={query}&sid=DEMO', 'https://shop.invalid/?q={query}'],
@@ -151,6 +168,11 @@ describe('cleanTemplate', () => {
     '/szukaj,{query},1.html',
     '/szukaj,code={query}',
     '/szukaj?q=nazwa:{query},1',
+    '/szukaj?q={query}&sort=code:asc',
+    '/szukaj?q={query}&order=ref:desc',
+    '/szukaj?q=author:{query}',
+    '/szukaj?q=code:{query}',
+    '/szukaj/author:jan/{query}',
     '/advanced_search_result.php?keywords={query}',
   ])('keeps the order and the encoding of %s', (path) => {
     const template = `https://shop.invalid${path}`;
@@ -197,6 +219,8 @@ describe('cleanTemplate', () => {
     ['a session name after the phrase in the path', 'https://shop.invalid/szukaj,{query},sid=DEMO'],
     ['a session name glued to the phrase', 'https://shop.invalid/?q={query},sid:DEMO'],
     ['an encoded session name glued to the phrase', 'https://shop.invalid/?q={query}%2CSID%3ADEMO'],
+    ['a login code after a colon in the path', 'https://shop.invalid/szukaj,code:DEMO/{query}'],
+    ['an authorization after a colon', 'https://shop.invalid/?q={query},authorization:DEMO'],
     ['a session name in the name of the phrase', 'https://shop.invalid/?sid:DEMO,q={query}'],
     ['a session name in a known parameter', 'https://shop.invalid/?q={query}&mode=a,sid:DEMO'],
     ['a path that cannot be decoded', 'https://shop.invalid/%ZZ/{query}'],

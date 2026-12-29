@@ -5,7 +5,7 @@ import type { RecipeSearch } from '../shared/recipe';
 import { normalize } from '../shared/text';
 import type { CardRun } from './recipeAdapter';
 import { absoluteSelector, isStableClass } from './selectors';
-import { cleanPageUrl, cleanTemplate, siteRoot } from './storeUrl';
+import { cleanPageUrl, cleanTemplate, MAX_ADDRESS, siteRoot } from './storeUrl';
 
 export const NONSENSE_QUERY = 'qzxv7jwk3';
 
@@ -57,6 +57,9 @@ function decodeUnits(raw: string): Unit[] {
   return units;
 }
 
+/** What follows the host of an address. A store may be named after what it sells, so its host never counts as a phrase. */
+const afterHost = (url: string): string => url.replace(/^https?:\/\/[^/?#]*/i, '');
+
 const BEFORE_VALUE = new Set(['/', '=', '?', '&']);
 const AFTER_VALUE = new Set(['/', '&', '#', '?', ';', '.']);
 
@@ -77,7 +80,7 @@ export function formSearch(o: Omit<SearchObservation, 'query' | 'resultUrl'>): E
  */
 export function searchFromObservation(o: SearchObservation): RecipeSearch {
   const query = [...o.query.trim()].map((c) => c.toLowerCase());
-  if (query.length < 2) return formSearch(o);
+  if (query.length < 2 || o.resultUrl.length > MAX_ADDRESS) return formSearch(o);
   let result: URL;
   let page: URL;
   try {
@@ -90,9 +93,10 @@ export function searchFromObservation(o: SearchObservation): RecipeSearch {
 
   const raw = o.resultUrl;
   const units = decodeUnits(raw);
+  const from = raw.length - afterHost(raw).length;
   const hits: Array<{ start: number; end: number }> = [];
   for (let k = 0; k + query.length <= units.length; k++) {
-    if (query.every((c, j) => units[k + j]!.ch.toLowerCase() === c)) {
+    if (units[k]!.start >= from && query.every((c, j) => units[k + j]!.ch.toLowerCase() === c)) {
       hits.push({ start: units[k]!.start, end: units[k + query.length - 1]!.end });
     }
   }
@@ -105,19 +109,38 @@ export function searchFromObservation(o: SearchObservation): RecipeSearch {
   return template ? { kind: 'url', template } : formSearch(o);
 }
 
-/** The letters and digits alone: stores put a phrase in an address with any signs between the words, or without them. */
-const lettersOnly = (s: string): string => normalize(s.replace(/[^\p{L}\p{N}]+/gu, ' ')).replaceAll(' ', '');
+/** Words of letters and digits: stores put a phrase in an address with any signs between them, or without them. */
+const wordsOf = (s: string): string[] =>
+  s.toLowerCase().replaceAll('ł', 'l').normalize('NFD').replace(/\p{M}/gu, '').match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** From this many letters and digits on, a phrase is also found inside longer words. */
+const LONG_PHRASE = 4;
+
+/** Whether some words of the text in a row, written together, are exactly `phrase`. */
+function inWholeWords(words: string[], phrase: string): boolean {
+  return words.some((_, first) => {
+    let run = '';
+    for (let i = first; i < words.length && run.length < phrase.length; i++) run += words[i]!;
+    return run === phrase;
+  });
+}
 
 /**
  * Whether the path or the parameters of an address hold the phrase searched for, also inside an address they carry
- * (`back=%2Fszukaj%3Fq%3D...`). The host does not count: a store may be named after what it sells.
+ * (`back=%2Fszukaj%3Fq%3D...`). The host does not count. A short phrase counts only as whole words: `sz` is no part of
+ * `szukaj`.
  */
 export function holdsPhrase(url: string, phrase: string): boolean {
-  const forms = [normalize, lettersOnly];
-  let text = url.replace(/^https?:\/\/[^/?#]*/i, '');
+  const letters = wordsOf(phrase).join('');
+  if (letters === '') return false;
+  let text = afterHost(url);
   for (let depth = 0; depth < 3; depth++) {
     text = decodeUnits(text).map((u) => u.ch).join('');
-    if (forms.some((form) => form(text).includes(form(phrase)))) return true;
+    const words = wordsOf(text);
+    if (inWholeWords(words, letters)) return true;
+    if (letters.length < LONG_PHRASE) continue;
+    const plain = normalize(phrase);
+    if (words.join('').includes(letters) || (plain !== '' && normalize(text).includes(plain))) return true;
   }
   return false;
 }

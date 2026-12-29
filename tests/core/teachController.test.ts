@@ -754,6 +754,42 @@ describe('createTeachController — the first search', { timeout: SLOW }, () => 
     expect(JSON.stringify(recipe)).not.toMatch(/bateria|iphone|ekran/i);
   });
 
+  /** Searches `phrases` one after another; all but the last find too few products. Answers with what is saved. */
+  async function savedSearch(phrases: string[], resultUrl: string, home = SHOP_HOME) {
+    const t = setup(shopOptions({ field: { pageUrl: home, selector: 'input[name="q"]' } }));
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await c.send({ type: 'address', text: home });
+    await c.send({ type: 'no-login' });
+    const html = SHOP_RESULTS.html.replaceAll(SHOP_HOME, home);
+    const few = parse(html, home);
+    [...few.querySelectorAll('article.product')].slice(2).forEach((a) => a.remove());
+    for (const [i, phrase] of phrases.entries()) {
+      await c.send({ type: 'phrase1', text: phrase });
+      t.page.shown = i < phrases.length - 1 ? { html: few.documentElement.outerHTML, url: `${home}wyniki` } : { html, url: resultUrl };
+      await c.send({ type: 'results-visible' });
+    }
+    await toSummary(c.send);
+    await c.send({ type: 'save' });
+    return t.upsert.mock.calls[0]![0].search;
+  }
+
+  it.each([
+    ['the same phrase in the path', ['Bateria iPhone'], 'szukaj/bateria-iphone?q=bateria+iphone'],
+    ['an earlier phrase in the path', ['Bateria iPhone', 'ekran'], 'szukaj/bateria-iphone?q=ekran'],
+    ['an earlier phrase in a parameter', ['Bateria iPhone', 'ekran'], 'szukaj?q=ekran&fraza=bateria+iphone'],
+  ])('saves no search address with %s', async (_name, phrases, path) => {
+    expect(await savedSearch(phrases, SHOP_HOME + path)).toEqual({ kind: 'form', url: SHOP_HOME, inputSelector: 'input[name="q"]' });
+  });
+
+  it.each([
+    ['a phrase', ['Bateria iPhone', 'ekran'], SHOP_HOME],
+    ['short phrases', ['sz', 'uk', 's8'], SHOP_HOME],
+    ['phrases in the name of the store', ['baterie', 'baterie'], 'https://baterie.pl/'],
+  ])('still saves a plain search address after %s', async (_name, phrases, home) => {
+    const url = `${home}szukaj?q=${phrases.at(-1)}&page=1`;
+    expect(await savedSearch(phrases, url, home)).toEqual({ kind: 'url', template: `${home}szukaj?q={query}&page=1` });
+  });
+
   it('takes no copy of the page before the user sees results', async () => {
     const { t, c } = await atSearch({ button: { selector: 'button.go', pageUrl: SHOP_HOME } });
     await c.send({ type: 'phrase1', text: 'bateria' });
