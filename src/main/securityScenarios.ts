@@ -1,6 +1,8 @@
 // What the pages of a store may do in the program's windows, tried on a real Electron with faked stores.
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { app, BrowserWindow, Menu } from 'electron';
 import type { StoreAdapter } from '../core/adapter';
 import { runStoreSearch } from '../core/runner';
@@ -8,7 +10,9 @@ import { DEFAULT_SETTINGS, type StoreStatus, type StoreUpdate } from '../shared/
 import { MSG_DIAGNOSTICS_WARNING } from '../core/teachFlow';
 import { clearDiagnostics, countDiagnostics, dropOldLogLines, logTimeout } from './diagnostics';
 import { createElectronDriver, parseHtml } from './electronDriver';
+import { cookieState } from './encryptCookies';
 import { createProgramCleaner } from './programCleaner';
+import { prepareSavedSessions } from './savedSessions';
 import { createSearchSession, type SearchSession } from './searchSession';
 import { answered, type CheckTools, page, type Question, redirect, scenario, sleep } from './securityCheck';
 import { dataFile, readJson } from './settings';
@@ -503,3 +507,101 @@ scenario('czyszczenie-przerwane', async (t) => {
   t.equal('logowanie', await loginSeen(await opened(t)), LOGGED_OUT);
   t.equal('logowanie w innej hurtowni', await loginSeen(await opened(t, other, OTHER_TITLE)), LOGGED_IN);
 });
+
+/** The cookie database of a store and what lies beside it. */
+const cookieFolder = (id: string): string => join(app.getPath('sessionData'), 'Partitions', `store-${id}`, 'Network');
+const cookieFile = (id: string): string => join(cookieFolder(id), 'Cookies');
+/** The files of that folder with `text` in them. */
+const filesWith = (id: string, text: string): string[] => readdirSync(cookieFolder(id)).filter((name) => readFileSync(join(cookieFolder(id), name)).includes(text));
+const migrationMemory = (): unknown => readJson(dataFile('cookie-migration.json'));
+/** The start of the installed program, as main.ts makes it. */
+async function startedAsInstalled(stores: StoreAdapter[]): Promise<StoreCleaner> {
+  const { cleaner } = searching(stores);
+  await prepareSavedSessions(cleaner, (id) => stores.find((s) => s.id === id)?.name, true);
+  return cleaner;
+}
+
+scenario(
+  'migracja-1.0.1',
+  async (t) => {
+    const VALUE = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+    // More than one, so that writing them again also moves them about in the file.
+    const COUNT = 60;
+    t.site('sklep.test', (url) =>
+      page(url.pathname === '/' ? 'sklep' : `<script>for (let i = 0; i < ${COUNT}; i++) document.cookie = 'c' + i + '=${VALUE}' + i + '; max-age=99999';</script>`),
+    );
+    const store = t.store();
+    const cookiesSeen = (win: Shown): Promise<unknown> => run(win, `document.cookie.split('; ').filter((c) => c.includes('=${VALUE}')).length`);
+    if (t.start === 1) {
+      const win = await opened(t);
+      openStoreWindow(store, `${HOME}konto`);
+      await t.until('zapisane ciasteczka', async () => win.webContents.getURL().endsWith('/konto') && (await cookiesSeen(win)) === COUNT);
+      return t.startAgain();
+    }
+    if (t.start === 2) {
+      t.equal('po wersji 1.0.1', [cookieState(cookieFile(store.id)), filesWith(store.id, VALUE)], ['plain', ['Cookies']]);
+      await startedAsInstalled([store]);
+      t.equal('pamięć po próbie', migrationMemory(), { tried: [store.id], kept: [] });
+    } else {
+      t.equal('po migracji', cookieState(cookieFile(store.id)), 'clean');
+      // Chromium leaves an old value in the free part of the file only now and then; here it always does.
+      const db = new DatabaseSync(cookieFile(store.id));
+      db.exec(`PRAGMA secure_delete = 0; CREATE TABLE dawne AS SELECT '${VALUE}' AS value; DROP TABLE dawne`);
+      db.close();
+      t.equal('dawna wartość przed kontrolą', filesWith(store.id, VALUE), ['Cookies']);
+      await startedAsInstalled([store]);
+      t.equal('dawna wartość na dysku', filesWith(store.id, VALUE), []);
+      t.equal('pamięć po kontroli', migrationMemory(), { tried: [], kept: [] });
+    }
+    t.equal('pytania', t.questions, []);
+    t.equal('ciasteczka w sesji', await cookiesSeen(await opened(t)), COUNT);
+    if (t.start === 2) t.startAgain();
+  },
+  { from101: true },
+);
+
+/** Another program holds the file, as a backup or an antivirus may; ends together with this one. */
+async function lockedByAnother(t: CheckTools, file: string): Promise<void> {
+  const script = "$f = [IO.File]::Open($env:PLIK, 'Open', 'Read', 'None'); 'trzymam'; [Console]::In.ReadLine() | Out-Null";
+  const other = spawn('powershell.exe', ['-NoProfile', '-Command', script], { env: { ...process.env, PLIK: file }, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+  let said = '';
+  other.stdout.on('data', (text) => (said += String(text)));
+  await t.until('zablokowany plik', () => said.includes('trzymam'));
+}
+
+scenario(
+  'migracja-zablokowana',
+  async (t) => {
+    for (const host of ['sklep.test', 'inna.test']) t.site(host, (url) => page(url.pathname === '/konto' ? keepLogin : ''));
+    const [store, other] = [t.store(), otherStore(t)];
+    if (t.start === 1) {
+      await logIn(t, store);
+      await logIn(t, other, OTHER_TITLE);
+      return t.startAgain();
+    }
+    if (t.start < 4) await lockedByAnother(t, cookieFile(store.id));
+    t.onQuestion((q) => (q.buttons.includes('Usuń te logowania') ? 'Usuń te logowania' : 'OK'));
+    const cleaner = await startedAsInstalled([store, other]);
+    if (t.start === 2) {
+      t.equal('po pierwszej próbie', [t.questions, migrationMemory()], [[], { tried: ['inna', store.id], kept: [] }]);
+      return t.startAgain();
+    }
+    if (t.start === 3) {
+      t.equal('pytania', t.questions, [
+        {
+          message: 'Logowania do Sklep są zapisane na dysku bez szyfrowania i nie udało się tego naprawić.',
+          buttons: ['Usuń te logowania', 'Zostaw'],
+          byDefault: 'Zostaw',
+          onEsc: 'Zostaw',
+        },
+        { message: 'Nie udało się wyczyścić wszystkiego. Program dokończy to przy następnym uruchomieniu.', buttons: ['OK'], byDefault: 'OK', onEsc: 'OK' },
+      ]);
+      t.equal('czeka na następny start', [cleaner.busy(store.id), pendingClears(), sessionFolder(store.id), migrationMemory()], [true, [store.id], true, { tried: [], kept: [] }]);
+      return t.startAgain();
+    }
+    t.equal('po odblokowaniu', [t.questions, pendingClears(), sessionFolder(store.id), cleaner.busy(store.id)], [[], [], false, false]);
+    t.equal('logowanie', await loginSeen(await opened(t)), LOGGED_OUT);
+    t.equal('logowanie w innej hurtowni', await loginSeen(await opened(t, other, OTHER_TITLE)), LOGGED_IN);
+  },
+  { from101: true },
+);

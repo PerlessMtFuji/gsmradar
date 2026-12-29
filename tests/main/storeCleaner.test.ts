@@ -156,3 +156,31 @@ describe('finishPending', () => {
     expect(setup({ savePending: fail }, ['a']).cleaner.finishPending()).toEqual([]);
   });
 });
+
+describe('removeUnused', () => {
+  it('writes the stores down before it removes any session, and crosses off what went', () => {
+    const { cleaner, calls, disk } = setup({}, ['inna']);
+    expect(cleaner.removeUnused(['a', 'b'])).toBe(true);
+    expect(calls).toEqual(['save inna,a', 'save inna,a,b', 'folder a', 'save inna,b', 'folder b', 'save inna']);
+    expect([disk.file, cleaner.busy('a')]).toEqual([['inna'], false]);
+  });
+
+  it('leaves what did not go for the next start, and busy until then', () => {
+    const removeFolder = (id: string): void => {
+      if (id === 'a') throw new Error('EBUSY');
+    };
+    const { cleaner, disk } = setup({ removeFolder });
+    expect(cleaner.removeUnused(['a', 'b'])).toBe(false);
+    expect([disk.file, cleaner.busy('a'), cleaner.busy('b')]).toEqual([['a'], true, false]);
+  });
+
+  it('removes also when the list cannot be written', () => {
+    const { cleaner, calls } = setup({
+      savePending: () => {
+        throw new Error('dysk pełny');
+      },
+    });
+    expect(cleaner.removeUnused(['a'])).toBe(true);
+    expect(calls).toEqual(['folder a']);
+  });
+});

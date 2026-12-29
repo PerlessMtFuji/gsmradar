@@ -51,7 +51,8 @@ const COOKIE_TOOLS_WAIT_MS = 10_000;
  * disk. A view and not a window: closing the last window would end the program.
  */
 export async function withCookieTools(storeId: string, work: (send: (method: string, params?: object) => Promise<unknown>) => Promise<void>): Promise<void> {
-  const wc = new WebContentsView({ webPreferences: { partition: storePartition(storeId), sandbox: true } }).webContents;
+  const view = new WebContentsView({ webPreferences: { partition: storePartition(storeId), sandbox: true } });
+  const wc = view.webContents;
   let timer: NodeJS.Timeout | undefined;
   const run = async (): Promise<void> => {
     await wc.loadURL('about:blank');
@@ -67,7 +68,8 @@ export async function withCookieTools(storeId: string, work: (send: (method: str
     await Promise.race([run(), late]);
   } finally {
     clearTimeout(timer);
-    if (!wc.isDestroyed()) wc.close();
+    // Through the view, so that something refers to it until here: a view thrown away takes its page with it.
+    if (!wc.isDestroyed()) view.webContents.close();
   }
 }
 

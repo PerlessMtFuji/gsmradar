@@ -64,10 +64,14 @@ export interface CheckTools {
   crash(): void;
 }
 
-const scenarios = new Map<string, (t: CheckTools) => Promise<void>>();
+interface ScenarioOptions {
+  /** Its first start does not encrypt cookies, as version 1.0.1 did not. */
+  from101?: boolean;
+}
+const scenarios = new Map<string, { run: (t: CheckTools) => Promise<void>; from101: boolean }>();
 
-export function scenario(name: string, run: (t: CheckTools) => Promise<void>): void {
-  scenarios.set(name, run);
+export function scenario(name: string, run: (t: CheckTools) => Promise<void>, { from101 = false }: ScenarioOptions = {}): void {
+  scenarios.set(name, { run, from101 });
 }
 
 export const page = (body: string, title = 'Strona'): string => `<!doctype html><meta charset="utf-8"><title>${title}</title><body>${body}`;
@@ -224,14 +228,14 @@ function createTools(start: number, again: () => void): CheckTools {
   };
 }
 
-/** `--list` prints the names of the scenarios, one a line. Returns the exit code. */
+/** `--list` prints the names of the scenarios, one a line, with a mark at those that begin as version 1.0.1. Returns the exit code. */
 export async function runSecurityCheck([name = '', , start = '1']: string[]): Promise<number> {
   if (name === '--list') {
     // Before the app is ready: ending right after that now and then crashes Electron.
-    console.log([...scenarios.keys()].join('\n'));
+    console.log([...scenarios].map(([known, { from101 }]) => (from101 ? `${known} od-1.0.1` : known)).join('\n'));
     return 0;
   }
-  const run = scenarios.get(name);
+  const run = scenarios.get(name)?.run;
   if (!run) {
     console.error(`nie ma scenariusza „${name}”`);
     return 1;

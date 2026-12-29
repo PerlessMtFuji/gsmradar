@@ -9,6 +9,8 @@ export interface StoreCleaner {
   clear(storeId: string): Promise<boolean>;
   /** Call before any session exists; returns the stores still not clean. */
   finishPending(): string[];
+  /** Removes sessions not used yet in this run; false: what is left goes at the next start. Never throws. */
+  removeUnused(storeIds: string[]): boolean;
 }
 
 export interface StoreCleanerDeps {
@@ -45,6 +47,17 @@ export function createStoreCleaner(deps: StoreCleanerDeps): StoreCleaner {
       if (!listed.includes(id)) deps.savePending([...listed, id]);
     });
   const crossOff = (id: string): void => tryTo(() => deps.savePending(deps.readPending().filter((other) => other !== id)));
+
+  const removeFolder = (id: string): boolean => {
+    try {
+      deps.removeFolder(id);
+      return true;
+    } catch (e) {
+      console.error('nie usunięto sesji hurtowni', e);
+      unfinished.add(id);
+      return false;
+    }
+  };
 
   const clearNow = async (id: string): Promise<boolean> => {
     let timer: NodeJS.Timeout | undefined;
@@ -91,17 +104,21 @@ export function createStoreCleaner(deps: StoreCleanerDeps): StoreCleaner {
         const listed = deps.readPending();
         if (listed.length === 0) return;
         for (const id of new Set(listed)) {
-          if (!STORE_ID.test(id)) continue;
-          try {
-            deps.removeFolder(id);
-          } catch (e) {
-            console.error('nie usunięto sesji hurtowni', e);
-            unfinished.add(id);
-          }
+          if (STORE_ID.test(id)) removeFolder(id);
         }
         deps.savePending([...unfinished]);
       });
       return [...unfinished];
+    },
+    removeUnused(ids) {
+      // All of them before the first goes: the user has decided about all.
+      ids.forEach(writeDown);
+      let all = true;
+      for (const id of ids) {
+        if (removeFolder(id)) crossOff(id);
+        else all = false;
+      }
+      return all;
     },
   };
 }

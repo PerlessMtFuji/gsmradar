@@ -17,13 +17,13 @@ import type { Settings, StoreStatus } from '../shared/types';
 import { supportedRaw } from '../stores/supported';
 import { runCapture } from './capture';
 import { clearDiagnostics, countDiagnostics, dropOldLogLines, logTimeout } from './diagnostics';
-import { parseHtml, setPageLangResolver, withCookieTools } from './electronDriver';
-import { encryptSavedCookies, saveCookiesAgain } from './encryptCookies';
+import { parseHtml, setPageLangResolver } from './electronDriver';
 import { runOnboard } from './onboardRun';
 import { openOffer } from './openOffer';
 import { closeStorePages, createProgramCleaner } from './programCleaner';
 import { quitWhenClosed } from './quitWhenClosed';
 import { removeStore } from './removeStore';
+import { prepareSavedSessions } from './savedSessions';
 import { createSearchSession, type SearchSession } from './searchSession';
 import { prepareSecurityCheck, runSecurityCheck } from './securityCheck';
 import './securityScenarios';
@@ -373,15 +373,9 @@ async function main(): Promise<void> {
 
   let search: SearchSession | undefined;
   const cleaner = createProgramCleaner((id, reason) => search?.cancel(id, reason));
-  // The smoke check may run beside another copy of the program, which still uses those sessions.
-  if (smokeAt === -1) cleaner.finishPending();
-
-  // Before the window exists, so that no store page uses these sessions yet. What is to be removed is not opened again.
-  if (app.isPackaged) {
-    await encryptSavedCookies(app.getPath('userData'), async (id) => {
-      if (!cleaner.busy(id)) await withCookieTools(id, saveCookiesAgain);
-    });
-  }
+  // Before the window exists, so that no store page uses these sessions yet. The smoke check may run beside another copy of
+  // the program, which still does.
+  if (smokeAt === -1) await prepareSavedSessions(cleaner, (id) => registry.find(id)?.name, app.isPackaged);
 
   // Loaded before the window exists: once it does, its requests must find their handlers at once.
   // Required, not imported: Electron's import() of this package does not see its lazily defined `autoUpdater`.

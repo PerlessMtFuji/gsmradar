@@ -1,0 +1,108 @@
+// What main() does with the saved logins at its start, on a made-up Electron and a real profile folder.
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+let profile = '';
+const showMessageBox = vi.fn();
+const withCookieTools = vi.fn(async (_id: string) => undefined);
+
+vi.mock('electron', () => ({
+  app: { getPath: () => profile },
+  BrowserWindow: class {},
+  dialog: { showMessageBox },
+  Menu: {},
+  session: {},
+  WebContentsView: class {},
+}));
+vi.mock('../../src/main/electronDriver', async (original) => ({ ...(await original<object>()), withCookieTools }));
+
+const { createProgramCleaner } = await import('../../src/main/programCleaner');
+const { prepareSavedSessions } = await import('../../src/main/savedSessions');
+
+const MEMORY = 'cookie-migration.json';
+const PENDING = 'pending-clears.json';
+const folder = (id: string): string => join(profile, 'Partitions', `store-${id}`);
+const saved = (name: string): unknown => JSON.parse(readFileSync(join(profile, name), 'utf8'));
+const write = (name: string, value: unknown): void => writeFileSync(join(profile, name), typeof value === 'string' ? value : JSON.stringify(value));
+function plain(id: string): void {
+  mkdirSync(join(folder(id), 'Network'), { recursive: true });
+  const db = new DatabaseSync(join(folder(id), 'Network', 'Cookies'));
+  db.exec("CREATE TABLE cookies (value TEXT); INSERT INTO cookies VALUES ('v')");
+  db.close();
+}
+const NAMES = new Map([['gsmok', 'GSMOK'], ['u-elgar-pl', 'Elgar']]);
+const start = async (encrypt = true): Promise<ReturnType<typeof createProgramCleaner>> => {
+  const cleaner = createProgramCleaner(() => undefined);
+  await prepareSavedSessions(cleaner, (id) => NAMES.get(id), encrypt);
+  return cleaner;
+};
+
+beforeEach(() => {
+  profile = mkdtempSync(join(tmpdir(), 'gsmradar-test-'));
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  showMessageBox.mockReset().mockResolvedValue({ response: 1 });
+  withCookieTools.mockClear();
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  rmSync(profile, { recursive: true, force: true });
+});
+
+it('finishes the clearing first, and never opens what it removed', async () => {
+  for (const id of ['gsmok', 'u-elgar-pl']) plain(id);
+  write(PENDING, ['gsmok']);
+  await start();
+  expect(existsSync(folder('gsmok'))).toBe(false);
+  expect(withCookieTools.mock.calls.map(([id]) => id)).toEqual(['u-elgar-pl']);
+  expect([saved(MEMORY), saved(PENDING)]).toEqual([{ tried: ['u-elgar-pl'], kept: [] }, []]);
+  expect(showMessageBox).not.toHaveBeenCalled();
+});
+
+it('only finishes the clearing when the cookies are not to be encrypted', async () => {
+  for (const id of ['gsmok', 'u-elgar-pl']) plain(id);
+  write(PENDING, ['gsmok']);
+  await start(false);
+  expect([existsSync(folder('gsmok')), existsSync(join(profile, MEMORY))]).toEqual([false, false]);
+  expect(withCookieTools).not.toHaveBeenCalled();
+});
+
+it('asks one question about all stuck stores, and by default nothing is lost', async () => {
+  const ids = ['gsmok', 'u-elgar-pl', 'u-dawna-pl'];
+  ids.forEach(plain);
+  write(MEMORY, { tried: ids, kept: [] });
+  await start();
+  expect(showMessageBox.mock.calls).toEqual([[
+    {
+      type: 'warning',
+      buttons: ['Usuń te logowania', 'Zostaw'],
+      defaultId: 1,
+      cancelId: 1,
+      message: 'Logowania do GSMOK, dawna-pl, Elgar są zapisane na dysku bez szyfrowania i nie udało się tego naprawić.',
+    },
+  ]]);
+  expect(ids.map((id) => existsSync(folder(id)))).toEqual([true, true, true]);
+  expect(saved(MEMORY)).toEqual({ tried: [], kept: expect.arrayContaining(ids) });
+  await start();
+  expect(showMessageBox).toHaveBeenCalledTimes(1);
+});
+
+it('removes the sessions the user gives up, and only those', async () => {
+  for (const id of ['gsmok', 'u-elgar-pl']) plain(id);
+  write(MEMORY, { tried: ['gsmok'], kept: [] });
+  showMessageBox.mockResolvedValue({ response: 0 });
+  const cleaner = await start();
+  expect([existsSync(folder('gsmok')), existsSync(folder('u-elgar-pl')), cleaner.busy('gsmok')]).toEqual([false, true, false]);
+  expect([saved(MEMORY), saved(PENDING)]).toEqual([{ tried: ['u-elgar-pl'], kept: [] }, []]);
+  expect(showMessageBox).toHaveBeenCalledTimes(1);
+});
+
+it.each(['{"tried": [', '7', '{"tried": "gsmok"}', '{"tried": ["gsmok"], "kept": null}'])('starts with a damaged memory (%s) as if there were none', async (text) => {
+  plain('gsmok');
+  write(MEMORY, text);
+  await start();
+  expect(showMessageBox).not.toHaveBeenCalled();
+  expect(saved(MEMORY)).toEqual({ tried: ['gsmok'], kept: [] });
+});

@@ -2,10 +2,10 @@
 // Użycie: npm run check:electron [-- scenariusz…]. Scenariusze są w src/main/securityScenarios.ts i securityWizard.ts.
 import { FuseV1Options, FuseVersion, flipFuses } from '@electron/fuses';
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** For one group of scenarios; the groups run one after another. */
@@ -30,6 +30,21 @@ export function checkFuses(electronFuses) {
     if (!PACKAGE_ONLY.has(name)) config[option] = on;
   }
   return config;
+}
+
+/** What `--list` wrote: name -> whether the first start is made as version 1.0.1, without cookie encryption. */
+export function listedScenarios(output) {
+  const lines = output.split(/\r?\n/).map((line) => /^([\w.-]+)( od-1\.0\.1)?$/.exec(line));
+  return new Map(lines.filter(Boolean).map(([, name, from101]) => [name, from101 !== undefined]));
+}
+
+/** The folder `from` once more, as hard links; only the file `own` is not in it. */
+function linkFolder(from, to, own) {
+  mkdirSync(to, { recursive: true });
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    if (entry.isDirectory()) linkFolder(join(from, entry.name), join(to, entry.name));
+    else if (entry.name !== own) linkSync(join(from, entry.name), join(to, entry.name));
+  }
 }
 
 const STEP = 'krok: ';
@@ -97,16 +112,23 @@ async function run(wanted) {
     const { electronFuses } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).build;
     // Named electron.exe on purpose: any other name makes app.isPackaged true.
     const exe = join(temp, 'electron', process.platform === 'win32' ? 'electron.exe' : 'electron');
-    cpSync(join(root, 'node_modules', 'electron', 'dist'), join(temp, 'electron'), { recursive: true });
+    const dist = join(root, 'node_modules', 'electron', 'dist');
+    cpSync(dist, dirname(exe), { recursive: true });
     await flipFuses(exe, checkFuses(electronFuses));
+    const exe101 = join(temp, 'electron-1.0.1', basename(exe));
+    const make101 = async () => {
+      linkFolder(dirname(exe), dirname(exe101), basename(exe));
+      cpSync(join(dist, basename(exe)), exe101);
+      await flipFuses(exe101, checkFuses({ ...electronFuses, enableCookieEncryption: false }));
+    };
 
     const env = { ...process.env };
     for (const name of ['ELECTRON_RENDERER_URL', 'ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS']) delete env[name];
-    const launch = (name, profile, start) =>
+    const launch = (name, profile, start, program = exe) =>
       new Promise((done) => {
         if (expired || stopped) return done({ code: null, output: '' });
         // windowsHide would also hide the first window of the program, and the check needs visible ones.
-        const child = spawn(exe, [root, '--security-check', name, profile, String(start)], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: false });
+        const child = spawn(program, [root, '--security-check', name, profile, String(start)], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: false });
         running.add(child);
         let output = '';
         child.stdout.setEncoding('utf8').on('data', (text) => (output += text));
@@ -119,12 +141,13 @@ async function run(wanted) {
       });
 
     const listed = await withinLimit(() => launch('--list', join(temp, 'profil-lista'), 1));
-    const known = listed.output.split(/\r?\n/).filter((line) => /^[\w.-]+$/.test(line));
-    if (listed.code !== 0 || known.length === 0) throw new Error(`program nie podał scenariuszy (kod ${listed.code}):\n${listed.output}`);
-    const unknown = wanted.filter((name) => !known.includes(name));
-    if (unknown.length > 0) throw new Error(`nie ma scenariusza: ${unknown.join(', ')}. Są: ${known.join(', ')}`);
+    const known = listedScenarios(listed.output);
+    if (listed.code !== 0 || known.size === 0) throw new Error(`program nie podał scenariuszy (kod ${listed.code}):\n${listed.output}`);
+    const unknown = wanted.filter((name) => !known.has(name));
+    if (unknown.length > 0) throw new Error(`nie ma scenariusza: ${unknown.join(', ')}. Są: ${[...known.keys()].join(', ')}`);
 
-    const names = wanted.length > 0 ? [...new Set(wanted)] : known;
+    const names = wanted.length > 0 ? [...new Set(wanted)] : [...known.keys()];
+    if (names.some((name) => known.get(name))) await make101();
     let failed = 0;
     const worker = async (queue) => {
       for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
@@ -136,7 +159,7 @@ async function run(wanted) {
           return true;
         };
         let start = 1;
-        let result = await launch(name, profile, start);
+        let result = await launch(name, profile, start, known.get(name) ? exe101 : exe);
         while (wantsAgain(result.code) && start < MAX_STARTS) result = await launch(name, profile, ++start);
         if (result.code === 0) {
           console.log(`ok    ${name} (${((Date.now() - from) / 1000).toFixed(1)} s)`);

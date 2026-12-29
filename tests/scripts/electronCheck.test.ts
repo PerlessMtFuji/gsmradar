@@ -1,7 +1,7 @@
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { describe, expect, it } from 'vitest';
 import pkg from '../../package.json';
-import { checkFuses, whereItStood } from '../../scripts/electron-check.mjs';
+import { checkFuses, listedScenarios, whereItStood } from '../../scripts/electron-check.mjs';
 
 describe('checkFuses', () => {
   it("sets the release's own switches", () => {
@@ -19,6 +19,13 @@ describe('checkFuses', () => {
 
   it('refuses a switch it does not know', () => {
     expect(() => checkFuses({ enableCookieEncrypton: true })).toThrow('enableCookieEncrypton');
+  });
+});
+
+describe('listedScenarios', () => {
+  it('takes the names, and which of them begin as version 1.0.1, out of all the program wrote', () => {
+    const output = 'odnosnik\r\nmigracja-1.0.1 od-1.0.1\n[1234:ERROR] coś z Chromium\n\n';
+    expect([...listedScenarios(output)]).toEqual([['odnosnik', false], ['migracja-1.0.1', true]]);
   });
 });
 
