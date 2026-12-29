@@ -16,6 +16,7 @@ import { dropStore, enableStore, sanitizeSettings } from '../shared/settings';
 import type { Settings, StoreStatus } from '../shared/types';
 import { supportedRaw } from '../stores/supported';
 import { runCapture } from './capture';
+import { clearDiagnostics, countDiagnostics, dropOldLogLines, logTimeout } from './diagnostics';
 import { createElectronDriver, parseHtml, setPageLangResolver, withCookieTools } from './electronDriver';
 import { encryptSavedCookies, saveCookiesAgain } from './encryptCookies';
 import { runOnboard } from './onboardRun';
@@ -28,7 +29,7 @@ import './securityScenarios';
 import './securityWizard';
 import { isSelector, loadLexicon, loadRecipes, loadSettings, resetLexicon, saveLexicon, saveRecipes, saveSettings } from './settings';
 import { runSmoke } from './smoke';
-import { clearStoreSession, closeStoreWindow, logTimeout, onStoreWindowLeft, openLoginPage, openStoreWindow, revealSearchWindow } from './storeWindows';
+import { clearStoreSession, closeStoreWindow, onStoreWindowLeft, openLoginPage, openStoreWindow, revealSearchWindow } from './storeWindows';
 import { closeTeachWindowFor, openTeachWindow } from './teachWindow';
 import { registerThumbScheme, serveThumbnails } from './thumbnails';
 import { UPDATE_KEYS } from './updateKeys';
@@ -220,6 +221,9 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: {
     ),
   );
 
+  ipcMain.handle(CHANNELS.countDiagnostics, () => countDiagnostics());
+  ipcMain.handle(CHANNELS.clearDiagnostics, () => clearDiagnostics());
+
   return () => settings;
 }
 
@@ -348,6 +352,8 @@ async function main(): Promise<void> {
     }
     return;
   }
+
+  if (smokeAt === -1) dropOldLogLines();
 
   // The smoke check runs on the built-in stores only, whatever the user has added.
   const registry =

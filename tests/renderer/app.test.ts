@@ -53,6 +53,8 @@ async function start(delayed: Partial<Api> = {}): Promise<void> {
     checkUpdates: vi.fn(async () => undefined),
     restartToUpdate: vi.fn(async () => undefined),
     openRelease: vi.fn(async () => undefined),
+    countDiagnostics: vi.fn(async () => 0),
+    clearDiagnostics: vi.fn(async () => 0),
   };
   Object.assign(api, delayed);
   (window as unknown as { api: unknown }).api = api;
@@ -1465,6 +1467,24 @@ describe('the banner: a ready update and the notice about the counter', () => {
     expect(api.checkUpdates).not.toHaveBeenCalled();
     press('Sprawdź aktualizacje');
     expect(api.checkUpdates).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts the diagnostic files whenever the settings open, and again once they were removed', async () => {
+    let files = 3;
+    const line = (): string | null => $('#settings .diagnostics-line').textContent;
+    await open({ countNoticeSeen: true }, { countDiagnostics: async () => files, clearDiagnostics: vi.fn(async () => { files = 1; return 2; }) });
+    $('#settings-link').click();
+    await flush();
+    expect(line()).toBe('Zapisy diagnostyczne: 3');
+    press('Usuń zapisy');
+    await flush();
+    // What could not be removed is still counted.
+    expect(line()).toBe('Zapisy diagnostyczne: 1');
+    $('#settings-link').click();
+    files = 2;
+    $('#settings-link').click();
+    await flush();
+    expect(line()).toBe('Zapisy diagnostyczne: 2');
   });
 
   it('opens the release page only on a click, and the row stays', async () => {

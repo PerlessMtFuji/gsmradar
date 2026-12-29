@@ -8,7 +8,7 @@ import { createFilterBar } from './filtersView';
 import { play, snapshot } from './motion';
 import { addGroup, addSynonym, addVariant, removeGroup, removeSynonym, removeVariant } from '../shared/lexicon';
 import { lexiconAdd, lexiconClick, type LexiconEdit } from './lexiconView';
-import { openList, readSettings, renderSettings, renderUpdateLine, toggleList } from './settingsView';
+import { openList, type ProgramInfo, readSettings, renderDiagnosticsLine, renderSettings, renderUpdateLine, toggleList } from './settingsView';
 import { loginRowsAfter, startEnds } from './startState';
 import { firstSearchHint, renderLoginCard, renderPicker } from './startView';
 import { observeThumbs, resetThumbCache } from './thumbs';
@@ -50,7 +50,7 @@ let settings: Settings = DEFAULT_SETTINGS;
 /** The stores and settings have arrived; until then nothing is known about the selection. */
 let loaded = false;
 let lexicon: Lexicon = { synonyms: [], variants: [] };
-let appInfo: { version: string; update: UpdateState } = { version: '', update: { kind: 'idle' } };
+let appInfo: ProgramInfo = { version: '', update: { kind: 'idle' } };
 /** The notice about the counter is on screen: from the first run that has one until a click on it. */
 let countNotice = false;
 /** Narrows the current results only; every new search starts unfiltered. */
@@ -283,6 +283,14 @@ function openSettings(): void {
   // With no store chosen yet, choosing them is what the panel was opened for.
   if (selectedStores(stores, settings).length === 0) openList(settingsPanel, 'stores');
   settingsPanel.querySelector<HTMLElement>('.close-settings')?.focus();
+  void countDiagnostics();
+}
+
+/** The files come and go while the settings are closed, so they are counted anew each time. */
+async function countDiagnostics(): Promise<void> {
+  const diagnostics = await window.api.countDiagnostics();
+  appInfo = { ...appInfo, diagnostics };
+  renderDiagnosticsLine(settingsPanel, diagnostics);
 }
 
 function syncSettingsToggles(): void {
@@ -548,6 +556,7 @@ settingsPanel.addEventListener('click', (event) => {
   else if (target.closest('.close-settings')) closeSettings();
   else if (target.closest('.add-store')) void window.api.addStore();
   else if (target.closest('.check-updates')) void window.api.checkUpdates();
+  else if (target.closest('.clear-diagnostics')) void window.api.clearDiagnostics().then(countDiagnostics);
   else {
     const reteach = target.closest<HTMLElement>('button.reteach-store')?.dataset['storeId'];
     const remove = target.closest<HTMLElement>('button.remove-store')?.dataset['storeId'];
@@ -692,7 +701,9 @@ async function followUpdates(): Promise<void> {
     drawBanner();
     if (!settingsPanel.hidden) renderUpdateLine(settingsPanel, update);
   });
-  appInfo = await window.api.getAppInfo();
+  const info = await window.api.getAppInfo();
+  // The diagnostic files may have been counted meanwhile.
+  appInfo = { ...appInfo, ...info };
   drawBanner();
 }
 

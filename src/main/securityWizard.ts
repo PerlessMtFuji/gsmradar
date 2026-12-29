@@ -5,12 +5,12 @@ import { BaseWindow, session, type WebContents, type WebContentsView } from 'ele
 import { createStoreRegistry } from '../core/recipeStore';
 import { NONSENSE_QUERY } from '../core/teachChecks';
 import { NOTE_NO_LOGIN_MARKER } from '../core/teachController';
-import { awayMessage, MSG_ALREADY_KNOWN, MSG_LOAD_FAILED, MSG_NO_RESULTS_SEARCH, MSG_POINT_AGAIN, MSG_POINT_FAILED } from '../core/teachFlow';
+import { awayMessage, MSG_ALREADY_KNOWN, MSG_FAILED, MSG_LOAD_FAILED, MSG_NO_RESULTS_SEARCH, MSG_POINT_AGAIN, MSG_POINT_FAILED } from '../core/teachFlow';
 import type { StoreRecipe } from '../shared/recipe';
 import { DEFAULT_SETTINGS } from '../shared/types';
 import { storePartition } from './electronDriver';
 import { type CheckTools, page, redirect, scenario, sleep } from './securityCheck';
-import { ALLOW, CANCEL, click, HOME, IN_BROWSER, moved, press, question, run, searched, SETTLE_MS, textOf } from './securityScenarios';
+import { ALLOW, CANCEL, checkPreview, click, diagnosticFiles, HOME, IN_BROWSER, moved, press, question, run, SAVE, searched, SETTLE_MS, textOf } from './securityScenarios';
 import { dataFile, isSelector, loadRecipes, saveRecipes } from './settings';
 import type { TeachMode } from './teachTarget';
 import { openTeachWindow } from './teachWindow';
@@ -556,4 +556,51 @@ scenario('kreator-lupa', async (t) => {
     await t.until('zapis hurtowni', () => loadRecipes().some((r) => r.homeUrl === home) && w.win.isDestroyed());
     t.equal('zapisane szukanie', loadRecipes().map((r) => r.search), [{ kind: 'url', template: `${home}szukaj?q={query}` }]);
   }
+});
+
+scenario('kreator-diagnostyka', async (t) => {
+  const SSO = 'konto.test';
+  const SAVE_PAGE = 'Zapisz stronę do diagnostyki';
+  // Nothing here can be read as a product, wherever the user points.
+  t.site('sklep.test', () => page(`${searchForm}<p id="nic" class="ze-sklepu">nic tu nie ma</p>`, 'Sklep'));
+  t.site(SSO, () => page('<p class="z-logowania">login</p>'));
+  const w = await wizard(t);
+  await w.says('Wklej adres hurtowni.');
+  await w.answer('Dalej', 'sklep.test');
+  await w.says('Zaloguj się po lewej');
+  await w.answer('Ta hurtownia nie wymaga logowania');
+  await w.answer('Dalej', 'bateria');
+  const store = w.store();
+  await pointAt(t, store, '[name=q]');
+  await w.answer('Widzę wyniki');
+  let over = false;
+  const failed = w.says(MSG_FAILED).finally(() => (over = true));
+  failed.catch(() => undefined); // reported below
+  while (!over) {
+    await click(store, '#nic');
+    await sleep(100);
+  }
+  await failed;
+
+  // The page goes to another site while the user looks at the preview: what they saw is what is saved.
+  t.onQuestion(async (q) => {
+    if (!q.buttons.includes(SAVE)) return ALLOW;
+    await press(store);
+    void run(store, `location.href = 'https://${SSO}/login'`).catch(() => undefined);
+    await t.until('strona logowania', () => store.webContents.getURL().startsWith(`https://${SSO}/`) && !store.webContents.isLoading());
+    return SAVE;
+  });
+  await w.answer(SAVE_PAGE);
+  await t.until('zapis strony', () => t.shownFiles.length > 0);
+  checkPreview(t, t.questions[0], 'sklep.test');
+  const saved = [...diagnosticFiles(t).values()];
+  t.equal('zapisana strona', saved.map((text) => [text.includes('"ze-sklepu"'), text.includes('z-logowania'), text.includes(SSO)]), [[true, false, false]]);
+
+  // The page of another site is not saved, and nobody is asked.
+  const asked = t.questions.length;
+  await w.answer(SAVE_PAGE);
+  await sleep(2 * SETTLE_MS);
+  t.equal('pytania na obcej stronie', t.questions.length, asked);
+  t.equal('zapisy na obcej stronie', diagnosticFiles(t).size, 1);
+  await w.cancel();
 });

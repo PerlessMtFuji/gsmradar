@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { openList, readSettings, renderSettings, renderUpdateLine, toggleList } from '../../src/renderer/settingsView';
+import { openList, readSettings, renderSettings, renderDiagnosticsLine, renderUpdateLine, toggleList } from '../../src/renderer/settingsView';
 import type { StoreInfo } from '../../src/shared/api';
 import type { ShippingInfo } from '../../src/shared/shipping';
 import { DEFAULT_SETTINGS, type Settings } from '../../src/shared/types';
@@ -369,9 +369,9 @@ describe('switches of the filtering', () => {
 });
 
 describe('the program itself in the settings', () => {
-  const withApp = (over: Partial<Settings> = {}): HTMLElement => {
+  const withApp = (over: Partial<Settings> = {}, diagnostics?: number): HTMLElement => {
     const el = document.createElement('section');
-    renderSettings(el, stores, { ...settings, ...over }, undefined, { version: '1.0.0', update: { kind: 'current' } });
+    renderSettings(el, stores, { ...settings, ...over }, undefined, { version: '1.0.0', update: { kind: 'current' }, ...(diagnostics === undefined ? {} : { diagnostics }) });
     return el;
   };
   const group = (el: HTMLElement) => [...el.querySelectorAll('fieldset')].find((f) => f.querySelector('legend')?.textContent === 'Program');
@@ -382,6 +382,18 @@ describe('the program itself in the settings', () => {
     expect(set.textContent).toContain('Wersja 1.0.0');
     expect(set.querySelector('button.check-updates')?.textContent).toBe('Sprawdź aktualizacje');
     expect(set.querySelector('[role=status]')?.textContent).toBe('Masz najnowszą wersję.');
+  });
+  it('shows how many diagnostic files there are, next to the button that removes them', () => {
+    const el = withApp({}, 3);
+    const line = el.querySelector('.diagnostics-line')!;
+    expect(line.textContent).toBe('Zapisy diagnostyczne: 3');
+    expect(line.parentElement?.querySelector('button.clear-diagnostics')?.textContent).toBe('Usuń zapisy');
+    renderDiagnosticsLine(el, 0);
+    expect(el.querySelector('.diagnostics-line')).toBe(line);
+    expect(line.textContent).toBe('Zapisy diagnostyczne: 0');
+    expect(() => renderDiagnosticsLine(panel(), 1)).not.toThrow();
+    // Not counted yet: no number that could be wrong.
+    expect(withApp().querySelector('.diagnostics-line')?.textContent).toBe('Zapisy diagnostyczne: …');
   });
   it('is left out when nothing is known about the program', () => {
     expect(group(panel())).toBeUndefined();

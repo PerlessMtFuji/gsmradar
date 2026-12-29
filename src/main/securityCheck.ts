@@ -5,7 +5,7 @@
 import { app, BrowserWindow, dialog, shell } from 'electron';
 import { mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, isAbsolute, relative, resolve } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import type { StoreAdapter } from '../core/adapter';
 import { setStoreWindowOptions } from './storeWindows';
 
@@ -49,6 +49,8 @@ export interface CheckTools {
   onQuestion(answer: (q: Question) => string | Promise<string>): void;
   /** Addresses the program gave to the user's browser. */
   inBrowser: string[];
+  /** Files the program showed in their folder. */
+  shownFiles: string[];
   /** A hidden window about to be shown stays out of the user's way, but counts as visible. */
   offScreen(win: BrowserWindow): void;
   /** Waits until `done` holds; fails naming `what` when it does not. */
@@ -91,6 +93,10 @@ export function prepareSecurityCheck(args: string[]): boolean {
   dir = profile;
   app.setPath('userData', profile);
   app.setPath('sessionData', profile);
+  // The program keeps its diagnostics there; the user's own ones are never read or written here.
+  const documents = join(profile, 'Dokumenty');
+  mkdirSync(documents, { recursive: true });
+  app.setPath('documents', documents);
   // Whatever the faked stores do not catch finds no host.
   app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND');
   // Chromium drops input until a page has been painted, and an off-screen window may wait for that for long.
@@ -119,6 +125,7 @@ export function prepareSecurityCheck(args: string[]): boolean {
 function createTools(start: number, again: () => void): CheckTools {
   const questions: Question[] = [];
   const inBrowser: string[] = [];
+  const shownFiles: string[] = [];
   let answer: ((q: Question) => string | Promise<string>) | null = null;
 
   const showMessageBox = async (...args: unknown[]): Promise<Electron.MessageBoxReturnValue> => {
@@ -133,6 +140,7 @@ function createTools(start: number, again: () => void): CheckTools {
   };
   dialog.showMessageBox = showMessageBox as typeof dialog.showMessageBox;
   shell.openExternal = async (url) => void inBrowser.push(url);
+  shell.showItemInFolder = (path) => void shownFiles.push(path);
 
   return {
     start,
@@ -158,6 +166,7 @@ function createTools(start: number, again: () => void): CheckTools {
     questions,
     onQuestion: (next) => void (answer = next),
     inBrowser,
+    shownFiles,
     offScreen(win) {
       win.setPosition(OFF_SCREEN.x, OFF_SCREEN.y);
       win.setFocusable(OFF_SCREEN.focusable);

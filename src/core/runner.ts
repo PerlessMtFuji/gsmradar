@@ -1,6 +1,7 @@
 import type { Product, StoreStatus } from '../shared/types';
 import { translateQuery } from '../shared/partWords';
 import { CHALLENGE_SELECTORS, type SearchStart, type StoreAdapter } from './adapter';
+import { isStoreUrl } from './diagnostics';
 import { movedMessage } from './navPolicy';
 
 /** The page opened, but the field to search with is not on it. */
@@ -25,18 +26,17 @@ export interface StoreOutcome {
   products: Product[];
 }
 
-/** Why a search ran out of time: what the user's "przekroczono czas" does not say. */
+/**
+ * Why a search ran out of time: what the user's "przekroczono czas" does not say. It goes to a file outside the profile, so
+ * it holds neither the phrase nor an address.
+ */
 export interface TimeoutReport {
   storeId: string;
-  /** The query as the store got it. */
-  sent: string;
-  /** The address the search opened. */
-  requested: string;
   /** 'start': the page never opened. 'waiting': it opened, kept loading and showed neither results nor "no results". */
   stage: 'start' | 'waiting';
   timeoutMs: number;
-  /** Where the page stood and how much of it there was; absent when it could not be read. */
-  pageUrl?: string;
+  /** Whether the page was the store's and how much of it there was; absent when it could not be read. */
+  onStore?: boolean;
   htmlLength?: number;
 }
 
@@ -114,13 +114,13 @@ export async function runStoreSearch(
   const search = a.startSearch(sent);
   const timedOut = async (stage: TimeoutReport['stage']): Promise<StoreOutcome | null> => {
     if (o.onTimeout) {
-      const report: TimeoutReport = { storeId: a.id, sent, requested: search.url, stage, timeoutMs: o.timeoutMs };
+      const report: TimeoutReport = { storeId: a.id, stage, timeoutMs: o.timeoutMs };
       if (stage === 'waiting') {
         const reading = d.snapshot().catch(() => null);
         const page = await Promise.race([reading, sleep(REPORT_READ_MS, o.signal).then(() => null)]);
         if (o.signal.aborted) return null;
         if (page) {
-          report.pageUrl = page.url;
+          report.onStore = isStoreUrl(a.homeUrl, page.url);
           report.htmlLength = page.html.length;
         }
       }

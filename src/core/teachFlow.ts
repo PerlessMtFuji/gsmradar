@@ -87,7 +87,7 @@ export const MSG_OTHER_PART = 'Nie znalazłem tej części. Wpisz inną część
 export const MSG_EMPTY_PHRASE = 'Wpisz nazwę części.';
 export const MSG_FAILED = 'Nie umiem odczytać tej hurtowni.';
 export const MSG_DIAGNOSTICS_WARNING =
-  'Zapisany plik zawiera ceny i dane konta widoczne na stronie. Sam zdecyduj, komu go wyślesz.';
+  'Plik opisuje budowę strony. Teksty i liczby są zamaskowane, ale obejrzyj go przed wysłaniem.';
 export const MSG_CHALLENGE = 'Hurtownia prosi o weryfikację — rozwiąż ją po lewej';
 export const MSG_PICK_AGAIN = 'To nie pasuje. Kliknij jeszcze raz w to samo miejsce w pierwszym produkcie.';
 /** After a click that was not the search field or its button. */

@@ -1,10 +1,14 @@
 // What the pages of a store may do in the program's windows, tried on a real Electron with faked stores.
-import { BrowserWindow } from 'electron';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { app, BrowserWindow, Menu } from 'electron';
 import type { StoreAdapter } from '../core/adapter';
 import { runStoreSearch } from '../core/runner';
 import type { StoreStatus } from '../shared/types';
+import { MSG_DIAGNOSTICS_WARNING } from '../core/teachFlow';
+import { clearDiagnostics, countDiagnostics, dropOldLogLines, logTimeout } from './diagnostics';
 import { createElectronDriver, parseHtml } from './electronDriver';
-import { type CheckTools, page, redirect, scenario, sleep } from './securityCheck';
+import { type CheckTools, page, type Question, redirect, scenario, sleep } from './securityCheck';
 import { openStoreWindow, revealSearchWindow } from './storeWindows';
 
 export const HOME = 'https://sklep.test/';
@@ -13,6 +17,7 @@ const FOREIGN = 'obcy.test';
 export const CANCEL = 'Anuluj';
 export const IN_BROWSER = 'Otwórz w mojej przeglądarce';
 export const ALLOW = 'Zezwól w tym oknie';
+export const SAVE = 'Zapisz';
 /** Long enough for a page to go where it should not. */
 export const SETTLE_MS = 400;
 
@@ -47,6 +52,19 @@ export async function press(win: Shown): Promise<void> {
 /** The text of the page; null when the page went away before it answered (that answer never comes). */
 export const textOf = (win: Shown): Promise<unknown> =>
   Promise.race([run(win, 'document.body ? document.body.innerText.trim() : ""').catch(() => null), sleep(500).then(() => null)]);
+
+/** The diagnostics folder of this check: its own, in the throw-away profile. */
+const diagnosticsFolder = (): string => join(app.getPath('documents'), 'GSMRadar', 'diagnostyka');
+/** The files there, by name. */
+export function diagnosticFiles(t: CheckTools): Map<string, string> {
+  t.equal('folder diagnostyki w profilu próby', diagnosticsFolder().startsWith(t.profile), true);
+  mkdirSync(diagnosticsFolder(), { recursive: true });
+  return new Map(readdirSync(diagnosticsFolder()).sort().map((name) => [name, readFileSync(join(diagnosticsFolder(), name), 'utf8')]));
+}
+/** The question before a page of `host` is saved. */
+export function checkPreview(t: CheckTools, q: Question | undefined, host: string): void {
+  t.equal('pytanie o zapis', q && [q.message.startsWith(`${MSG_DIAGNOSTICS_WARNING} Strona: ${host}\nElementy: `), q.buttons, q.onEsc], [true, [SAVE, CANCEL], CANCEL]);
+}
 
 /** The store's own window, once its page is there. */
 async function opened(t: CheckTools, store = t.store(), title = TITLE): Promise<BrowserWindow> {
@@ -282,4 +300,61 @@ scenario('pytanie-raz', async (t) => {
   }
   t.equal('liczba pytań', t.questions.length, 3);
   t.equal('żądania poza sklep', t.requests.filter((r) => r.host !== 'sklep.test'), []);
+});
+
+scenario('diagnostyka', async (t) => {
+  const MARKER = '9f8e7d6c5b4a39281706';
+  const LOG = 'przekroczenia-czasu.log';
+  const marked = `<!-- ${MARKER} --><p class="${MARKER} opis" data-klient="${MARKER}">Klient Kowalski ${MARKER}</p><a href="/konto?sid=${MARKER}">Konto</a>
+    <input type="hidden" name="csrf" value="${MARKER}"><script>window.stan = '${MARKER}'</script>`;
+  // Added once the page is there, as shops do with a chat: before that Electron runs no script in the page at all.
+  const chat = `<script>onload = () => setTimeout(() => (document.body.append(document.createElement('iframe')), (frames[0].location = '/czat')), 50)</script>`;
+  t.site('sklep.test', (url) => {
+    // Slower than the search, so the page with it keeps loading. A promise that nobody holds would be dropped, and the answer with it.
+    if (url.pathname === '/czat') return sleep(60_000).then(() => page(''));
+    return page(marked + (url.pathname === '/szukaj' ? chat : ''), MARKER);
+  });
+  const nothingOf = (what: string, texts: Iterable<string>): void =>
+    t.equal(what, [...texts].filter((text) => text.includes(MARKER) || /kowalski|https?:/i.test(text)), []);
+
+  let menu: Menu | undefined;
+  const build = Menu.buildFromTemplate;
+  Menu.buildFromTemplate = (template) => (menu = build.call(Menu, template));
+  const win = openStoreWindow(t.store(), `${HOME}konto?sid=${MARKER}`);
+  Menu.buildFromTemplate = build;
+  await t.until('strona sklepu', () => win.webContents.getURL().startsWith(`${HOME}konto`) && !win.webContents.isLoading());
+  const save = (): void => menu!.items.find((item) => item.label === 'Zapisz stronę do diagnostyki')!.click();
+
+  save();
+  await t.until('pytanie o zapis', () => t.questions.length === 1);
+  await sleep(SETTLE_MS);
+  t.equal('pliki po odmowie', [...diagnosticFiles(t).keys()], []);
+  t.onQuestion(() => SAVE);
+  save();
+  await t.until('zapis strony', () => t.shownFiles.length > 0);
+  const [name = '', report = ''] = [...diagnosticFiles(t)][0] ?? [];
+  t.equal('nazwa zapisu', /^sklep-\d{8}-\d{6}\.json$/.test(name), true);
+  t.equal('pokazany plik', t.shownFiles, [join(diagnosticsFolder(), name)]);
+  t.equal('opis elementu', ['"opis"', '"xxxxxx xxxxxxxx 0x0x0x0x0x0x00000000"'].map((x) => report.includes(x)), [true, true]);
+  for (const q of t.questions) checkPreview(t, q, 'sklep.test');
+  nothingOf('treść strony w podglądzie', t.questions.map((q) => q.message));
+
+  const driver = createElectronDriver(t.store());
+  const outcome = await runStoreSearch(t.store(), MARKER, driver, { timeoutMs: 1500, signal: new AbortController().signal, parse: parseHtml, onTimeout: logTimeout });
+  t.equal('wynik szukania', outcome?.status, { kind: 'timeout' });
+  t.equal('wysłana fraza', t.requests.some((r) => r.url === `${HOME}szukaj?q=${MARKER}`), true);
+  t.equal('linia logu', /^[\d: -]{19} \| sklep \| strona otwarta, .* po 2 s .* \| w hurtowni: tak \| rozmiar: \d+ znaków\n$/.test(diagnosticFiles(t).get(LOG) ?? ''), true);
+  nothingOf('treść strony w plikach', diagnosticFiles(t).values());
+  t.equal('konsola ze znacznikiem', t.console.filter((line) => line.includes(MARKER)), []);
+
+  // What an older version left there: its log lines go at the start of the program, its pages with the button.
+  const put = (file: string, text: string): void => writeFileSync(join(diagnosticsFolder(), file), text);
+  put(LOG, `2026-12-11 10:54:01 | sklep | „${MARKER}” | wysłano: ${HOME}szukaj?q=${MARKER}\n${diagnosticFiles(t).get(LOG)}`);
+  dropOldLogLines();
+  nothingOf('treść strony w plikach po starcie', diagnosticFiles(t).values());
+  put('sklep-20261126-090507.html', marked);
+  put('faktura.html', 'nie nasz');
+  t.equal('liczba zapisów', countDiagnostics(), 3);
+  t.equal('usunięte zapisy', clearDiagnostics(), 3);
+  t.equal('pliki po usunięciu', [...diagnosticFiles(t).keys()], ['faktura.html']);
 });

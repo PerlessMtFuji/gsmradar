@@ -214,6 +214,7 @@ const firstRunAnswers = (): typeof ANSWERS =>
 
 const listeners: ((u: StoreUpdate) => void)[] = [];
 let searchId = 0;
+let savedReports = 3;
 
 const push = (update: StoreUpdate): void => {
   if (update.searchId !== searchId) return;
@@ -266,6 +267,12 @@ const api: Api = {
   checkUpdates: done,
   restartToUpdate: done,
   openRelease: done,
+  countDiagnostics: () => Promise.resolve(savedReports),
+  clearDiagnostics() {
+    const removed = savedReports;
+    savedReports = 0;
+    return Promise.resolve(removed);
+  },
 };
 
 window.api = api;

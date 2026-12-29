@@ -11,10 +11,11 @@ import { hostName } from '../core/teachDraft';
 import { initialTeachState, type TeachState } from '../core/teachFlow';
 import { CHANNELS, panelEvent } from '../shared/api';
 import type { Settings } from '../shared/types';
+import { notSaved, saveForDiagnostics } from './diagnostics';
 import { createElectronDriver, parseHtml, prepareStoreSession, storePartition } from './electronDriver';
 import { approvedOrigins, type GuardedStore, guardStorePage, showAddress, type WindowGuard } from './navGuard';
 import { isSelector } from './settings';
-import { clearStoreSession, saveForDiagnostics, storeWindowOptions } from './storeWindows';
+import { clearStoreSession, storeWindowOptions } from './storeWindows';
 import { createTeachPage, onlyInStore, waitForCard } from './teachPage';
 import { teachTargetOf, type TeachMode, wizardIsFor } from './teachTarget';
 
@@ -257,7 +258,8 @@ export function openTeachWindow(
       saveDiagnostics: () => {
         if (!store) return;
         const { id, homeUrl, wc } = store;
-        onlyInStore(wc, homeUrl)(() => saveForDiagnostics(id, wc)).catch(() => undefined);
+        // Only the reading needs the store's page: what the user then agrees to save is what was read there.
+        onlyInStore(wc, homeUrl)(() => saveForDiagnostics(win, id, wc)).catch(notSaved);
       },
     },
     recipe ? { kind: 'reteach', recipe } : { kind: 'new' },

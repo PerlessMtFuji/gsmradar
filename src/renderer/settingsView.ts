@@ -164,8 +164,17 @@ function readShipping(container: HTMLElement, base: Settings['shippingOverrides'
   return out;
 }
 
-/** The program itself: its version, its updates and the counter it reports to. */
-function programFieldset(app: { version: string; update: UpdateState }, settings: Settings): HTMLFieldSetElement {
+/** What the panel says about the program itself; `diagnostics` = its diagnostic files, absent until they are counted. */
+export interface ProgramInfo {
+  version: string;
+  update: UpdateState;
+  diagnostics?: number;
+}
+
+const diagnosticsText = (n: number | undefined): string => `Zapisy diagnostyczne: ${n ?? '…'}`;
+
+/** The program itself: its version, its updates, its diagnostic files and the counter it reports to. */
+function programFieldset(app: ProgramInfo, settings: Settings): HTMLFieldSetElement {
   const set = fieldset('Program');
   const row = document.createElement('div');
   row.className = 'app-entry';
@@ -176,8 +185,15 @@ function programFieldset(app: { version: string; update: UpdateState }, settings
   line.setAttribute('role', 'status');
   line.textContent = updateText(app.update);
   row.append(version, button('check-updates', 'Sprawdź aktualizacje'), line);
+  const files = document.createElement('div');
+  files.className = 'app-entry';
+  const saved = document.createElement('span');
+  saved.className = 'diagnostics-line';
+  saved.setAttribute('role', 'status');
+  saved.textContent = diagnosticsText(app.diagnostics);
+  files.append(saved, button('clear-diagnostics', 'Usuń zapisy'));
   const count = input('checkbox', { name: 'countUse', checked: settings.countUse });
-  set.append(row, labelled(count, 'Wysyłaj anonimową informację, że program jest używany'));
+  set.append(row, files, labelled(count, 'Wysyłaj anonimową informację, że program jest używany'));
   return set;
 }
 
@@ -187,13 +203,19 @@ export function renderUpdateLine(container: HTMLElement, s: UpdateState): void {
   if (line) line.textContent = updateText(s);
 }
 
+/** The same for the number of diagnostic files. */
+export function renderDiagnosticsLine(container: HTMLElement, n: number): void {
+  const line = container.querySelector('.diagnostics-line');
+  if (line) line.textContent = diagnosticsText(n);
+}
+
 /** The whole panel; with a lexicon, its synonym editor at the end. A list the user unfolded stays so when the panel is drawn again. */
 export function renderSettings(
   container: HTMLElement,
   stores: StoreInfo[],
   settings: Settings,
   lexicon?: Lexicon,
-  app?: { version: string; update: UpdateState },
+  app?: ProgramInfo,
 ): void {
   const isOpen = (name: ListName): boolean => container.querySelector<HTMLElement>(`[data-list=${name}]`)?.dataset['open'] === 'true';
   // Nothing is ticked for the user: a store is searched only once they tick it here.

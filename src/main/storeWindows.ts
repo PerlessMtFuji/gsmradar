@@ -1,9 +1,6 @@
-import { app, BrowserWindow, dialog, Menu, shell } from 'electron';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { BrowserWindow, dialog, Menu } from 'electron';
 import type { StoreAdapter } from '../core/adapter';
-import { diagnosticsPath, timeoutLogLine } from '../core/diagnostics';
-import type { TimeoutReport } from '../core/runner';
+import { notSaved, saveForDiagnostics } from './diagnostics';
 import { prepareStoreSession, storePartition } from './electronDriver';
 import { guardOf, guardStoreWindow, showAddress } from './navGuard';
 
@@ -36,26 +33,6 @@ export const storeWindowOptions = (): Electron.BaseWindowConstructorOptions => w
 /** Lets the security check keep the windows off the user's screen. */
 export function setStoreWindowOptions(options: Electron.BaseWindowConstructorOptions): void {
   windowOptions = options;
-}
-
-/** Kept outside AppData on purpose: both the user and the adapter author must find these files. */
-export const diagnosticsDir = (): string => join(app.getPath('documents'), 'GSMRadar', 'diagnostyka');
-
-/** Saves the page shown in `wc` to the diagnostics folder and shows the file. */
-export async function saveForDiagnostics(storeId: string, wc: Electron.WebContents): Promise<void> {
-  const html: string = await wc.executeJavaScript('document.documentElement.outerHTML');
-  const dir = diagnosticsDir();
-  mkdirSync(dir, { recursive: true });
-  const file = diagnosticsPath(dir, storeId, new Date());
-  writeFileSync(file, html, 'utf8');
-  shell.showItemInFolder(file);
-}
-
-/** Adds a search that ran out of time to `przekroczenia-czasu.log` in the diagnostics folder. */
-export function logTimeout(r: TimeoutReport): void {
-  const dir = diagnosticsDir();
-  mkdirSync(dir, { recursive: true });
-  appendFileSync(join(dir, 'przekroczenia-czasu.log'), timeoutLogLine(r, new Date()), 'utf8');
 }
 
 export async function clearStoreSession(storeId: string): Promise<void> {
@@ -105,7 +82,7 @@ function storeMenu(a: StoreAdapter, win: BrowserWindow): Menu {
     { label: 'Wstecz', click: back },
     { label: 'Odśwież', accelerator: 'F5', click: refresh },
     { label: 'Strona logowania', click: () => go(win, a.loginUrl) },
-    { label: 'Zapisz stronę do diagnostyki', click: () => void saveForDiagnostics(a.id, win.webContents) },
+    { label: 'Zapisz stronę do diagnostyki', click: () => void saveForDiagnostics(win, a.id, wc).catch(notSaved) },
     { label: 'Wyczyść sesję', click: () => void confirmAndClear(a, win) },
   ]);
 }

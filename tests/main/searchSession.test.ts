@@ -90,11 +90,11 @@ describe('createSearchSession', () => {
       parse,
       getSettings: () => ON,
       emit: () => undefined,
-      onTimeout: (r) => reports.push(`${r.storeId} ${r.stage} ${r.sent}`),
+      onTimeout: (r) => reports.push(`${r.storeId} ${r.stage}`),
     });
     session.search('lcd');
     await vi.advanceTimersByTimeAsync(ON.timeoutMs + 2000);
-    expect(reports).toEqual(['a waiting lcd']);
+    expect(reports).toEqual(['a waiting']);
   });
 
   it('announces each enabled store as searching, then delivers its results', async () => {

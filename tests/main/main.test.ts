@@ -1,6 +1,6 @@
 // Starts the whole main process on a made-up Electron, to see that its parts are connected.
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
@@ -60,7 +60,11 @@ vi.mock('../../src/main/storeWindows', async (original) => ({ ...(await original
 const store = adapters[0]!;
 const ask = (channel: string, ...args: unknown[]): unknown => handlers.get(channel)!({}, ...args);
 
+const diagnostics = join(folder, 'documents', 'GSMRadar', 'diagnostyka');
+
 beforeAll(async () => {
+  mkdirSync(diagnostics, { recursive: true });
+  writeFileSync(join(diagnostics, 'przekroczenia-czasu.log'), 'gsmok | wysłano: https://gsmok.pl/?q=lcd\n');
   await import('../../src/main/main');
   await vi.waitFor(() => expect(handlers.has(CHANNELS.openRelease)).toBe(true), 10_000);
 }, 30_000);
@@ -81,6 +85,12 @@ it('opens a clicked offer only when it is an address of its store, where the use
   ask(CHANNELS.openStore, store.id, offer);
   expect(openExternal.mock.calls).toEqual([[offer]]);
   expect(openStoreWindow).toHaveBeenCalledTimes(1);
+});
+
+it('starts without the phrases an older version logged, and lets the window count and remove what is left', () => {
+  expect(existsSync(join(diagnostics, 'przekroczenia-czasu.log'))).toBe(false);
+  writeFileSync(join(diagnostics, 'gsmok-20261126-090507.html'), 'x');
+  expect([ask(CHANNELS.countDiagnostics), ask(CHANNELS.clearDiagnostics), ask(CHANNELS.countDiagnostics)]).toEqual([1, 1, 0]);
 });
 
 it('ends the program when the main window closes, and not before', async () => {

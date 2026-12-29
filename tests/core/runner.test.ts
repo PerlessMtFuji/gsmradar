@@ -341,7 +341,7 @@ describe('runStoreSearch for user-added stores', () => {
       await vi.advanceTimersByTimeAsync(15500);
       expect((await pending)?.status).toEqual({ kind: 'timeout' });
       expect(reports).toEqual([
-        { storeId: 'test', sent: 'lcd', requested: 'https://shop.test/s?q=lcd', stage: 'start', timeoutMs: 15000 },
+        { storeId: 'test', stage: 'start', timeoutMs: 15000 },
       ]);
     });
 
@@ -352,14 +352,20 @@ describe('runStoreSearch for user-added stores', () => {
       expect(reports).toEqual([
         {
           storeId: 'test',
-          sent: 'lcd',
-          requested: 'https://shop.test/s?q=lcd',
           stage: 'waiting',
           timeoutMs: 15000,
-          pageUrl: 'https://shop.test/s?q=x',
+          onStore: true,
           htmlLength: 11,
         },
       ]);
+    });
+
+    it('says when the page that kept loading was not the store\'s', async () => {
+      const reports: TimeoutReport[] = [];
+      const d = new FakeDriver({ hits: [null], loaded: false });
+      d.snapshot = async () => ({ html: 'x', url: 'https://konto.test/login?back=lcd' });
+      await settle(reported(d, (r) => reports.push(r)));
+      expect(reports).toEqual([{ storeId: 'test', stage: 'waiting', timeoutMs: 15000, onStore: false, htmlLength: 1 }]);
     });
 
     it('still reports, without page details, when the page cannot be read', async () => {
@@ -369,7 +375,7 @@ describe('runStoreSearch for user-added stores', () => {
       const pending = reported(d, (r) => reports.push(r));
       await vi.advanceTimersByTimeAsync(20000);
       expect((await pending)?.status).toEqual({ kind: 'timeout' });
-      expect(reports.map((r) => [r.stage, r.pageUrl])).toEqual([['waiting', undefined]]);
+      expect(reports.map((r) => [r.stage, r.onStore, r.htmlLength])).toEqual([['waiting', undefined, undefined]]);
     });
 
     it('keeps the timeout status when writing the report fails', async () => {

@@ -65,6 +65,10 @@ export interface Api {
   restartToUpdate(): Promise<void>;
   /** Opens the release page of an `available` version in the browser; does nothing in any other state. */
   openRelease(): Promise<void>;
+  /** How many files `clearDiagnostics` would remove. */
+  countDiagnostics(): Promise<number>;
+  /** Removes the reports of store pages and the timeout log; resolves to how many files are gone. */
+  clearDiagnostics(): Promise<number>;
 }
 
 export const CHANNELS = {
@@ -88,6 +92,8 @@ export const CHANNELS = {
   checkUpdates: 'check-updates',
   restartToUpdate: 'restart-to-update',
   openRelease: 'open-release',
+  countDiagnostics: 'count-diagnostics',
+  clearDiagnostics: 'clear-diagnostics',
   teachState: 'teach-state',
   teachSend: 'teach-send',
 } as const;
