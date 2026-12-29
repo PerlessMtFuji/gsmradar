@@ -10,7 +10,7 @@ import { clearDiagnostics, countDiagnostics, dropOldLogLines, logTimeout } from 
 import { createElectronDriver, parseHtml } from './electronDriver';
 import { createProgramCleaner } from './programCleaner';
 import { createSearchSession, type SearchSession } from './searchSession';
-import { type CheckTools, page, type Question, redirect, scenario, sleep } from './securityCheck';
+import { answered, type CheckTools, page, type Question, redirect, scenario, sleep } from './securityCheck';
 import { dataFile, readJson } from './settings';
 import type { StoreCleaner } from './storeCleaner';
 import { createSearchDriver, openStoreWindow, revealSearchWindow } from './storeWindows';
@@ -33,10 +33,19 @@ const movedStatus = (host: string): StoreStatus => ({ kind: 'error', message: mo
 /** What shows a page: a window, or a view in one. */
 export type Shown = Pick<BrowserWindow, 'webContents'>;
 
-export const run = (win: Shown, code: string): Promise<unknown> => win.webContents.mainFrame.executeJavaScript(code, true);
+/** The answer of a script in the page; fails, naming `what`, when none comes. */
+export const run = (win: Shown, code: string, what = `skrypt ${code.replace(/\s+/g, ' ').slice(0, 80)}`): Promise<unknown> =>
+  answered(what, win.webContents.mainFrame.executeJavaScript(code, true));
+/** The page takes itself to `url`; it may be gone before it could answer. */
+export const goTo = (win: Shown, url: string): void => void run(win, `location.href = ${JSON.stringify(url)}`).catch(() => undefined);
 /** Clicks an element of the page once it is there: a page counts as open before all of it has been read. */
-export const click = (win: Shown, selector: string): Promise<unknown> =>
-  run(
+export async function click(win: Shown, selector: string): Promise<void> {
+  const wc = win.webContents;
+  let left = (): void => undefined;
+  // The page the click leads to may come before the answer, which then never does.
+  const another = new Promise<void>((resolve) => (left = resolve));
+  wc.once('did-navigate', left);
+  const clicked = run(
     win,
     `new Promise((done) => {
       const look = () => {
@@ -47,7 +56,14 @@ export const click = (win: Shown, selector: string): Promise<unknown> =>
       };
       look();
     })`,
+    `kliknięcie ${selector}`,
   );
+  try {
+    await Promise.race([clicked, another]);
+  } finally {
+    if (!wc.isDestroyed()) wc.off('did-navigate', left);
+  }
+}
 /** The user presses the mouse on an empty spot of the page. A real input event: no script in a page can make one. */
 export async function press(win: Shown): Promise<void> {
   for (const type of ['mouseDown', 'mouseUp'] as const) win.webContents.sendInputEvent({ type, x: 900, y: 600, button: 'left', clickCount: 1 });

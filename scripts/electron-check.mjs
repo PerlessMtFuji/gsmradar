@@ -32,6 +32,14 @@ export function checkFuses(electronFuses) {
   return config;
 }
 
+const STEP = 'krok: ';
+/** What a scenario wrote, without the steps it told about (src/main/securityCheck.ts), and the last of those. */
+export function whereItStood(output) {
+  const lines = output.split(/\r?\n/);
+  const steps = lines.filter((line) => line.startsWith(STEP)).map((line) => line.slice(STEP.length));
+  return { text: lines.filter((line) => !line.startsWith(STEP)).join('\n').trim(), at: steps.slice(-2).join(' → ') || 'przed startem' };
+}
+
 async function run(wanted) {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const began = Date.now();
@@ -136,7 +144,8 @@ async function run(wanted) {
         }
         failed += 1;
         const why = expired ? `przekroczono ${LIMIT_MS / 1000} s na grupę` : `kod ${result.code}`;
-        console.error(`BŁĄD  ${name}: ${why}\n${result.output.trim()}`);
+        const { text, at } = whereItStood(result.output);
+        console.error(`BŁĄD  ${name}: ${why}\nostatni krok (start ${start}): ${at}\n${text}`);
       }
     };
     const workers = Math.max(1, Math.min(MAX_PARALLEL, availableParallelism() - 1));

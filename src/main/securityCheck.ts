@@ -55,7 +55,7 @@ export interface CheckTools {
   shownFiles: string[];
   /** A hidden window about to be shown stays out of the user's way, but counts as visible. */
   offScreen(win: BrowserWindow): void;
-  /** Waits until `done` holds; fails naming `what` when it does not. */
+  /** Waits until `done` holds, also when one of its answers never comes; fails naming `what` when it does not. */
   until(what: string, done: () => unknown, timeoutMs?: number): Promise<void>;
   equal(what: string, actual: unknown, expected: unknown): void;
   /** Ends this start once the scenario returns and runs it again on the same profile. */
@@ -73,6 +73,42 @@ export function scenario(name: string, run: (t: CheckTools) => Promise<void>): v
 export const page = (body: string, title = 'Strona'): string => `<!doctype html><meta charset="utf-8"><title>${title}</title><body>${body}`;
 export const redirect = (location: string): Response => new Response(null, { status: 302, headers: { location } });
 export const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+let lastStep = '';
+/** Tells the script where the scenario stands, for one that is cut off by the limit. */
+function step(what: string): void {
+  if (what === lastStep) return;
+  lastStep = what;
+  process.stdout.write(`krok: ${what}\n`);
+}
+
+const ANSWER_LIMIT_MS = 10_000;
+/** `answer` of a page, or an error naming `what`: a page that goes away before it answers never does, and Electron does not say so. */
+export function answered<T>(what: string, answer: Promise<T>): Promise<T> {
+  step(what);
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`strona nie odpowiedziała: ${what}`)), ANSWER_LIMIT_MS);
+  });
+  return Promise.race([answer, late]).finally(() => clearTimeout(timer));
+}
+
+const POLL_LIMIT_MS = 1000;
+/** See CheckTools. `done` may be asked again before it has answered, so asking must change nothing. */
+export async function until(what: string, done: () => unknown, timeoutMs = 8000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  let holds = false;
+  while (true) {
+    step(what);
+    const asked = Promise.resolve(done()).then((yes) => {
+      if (yes) holds = true;
+    });
+    await Promise.race([asked, sleep(POLL_LIMIT_MS)]);
+    if (holds) return;
+    if (Date.now() > deadline) throw new Error(`nie doczekano się: ${what}`);
+    await sleep(25);
+  }
+}
 
 const log: string[] = [];
 const requests: FakeRequest[] = [];
@@ -175,13 +211,7 @@ function createTools(start: number, again: () => void): CheckTools {
       win.setPosition(OFF_SCREEN.x, OFF_SCREEN.y);
       win.setFocusable(OFF_SCREEN.focusable);
     },
-    async until(what, done, timeoutMs = 8000) {
-      const deadline = Date.now() + timeoutMs;
-      while (!(await done())) {
-        if (Date.now() > deadline) throw new Error(`nie doczekano się: ${what}`);
-        await sleep(25);
-      }
-    },
+    until,
     equal(what, actual, expected) {
       const [is, should] = [JSON.stringify(actual), JSON.stringify(expected)];
       if (is !== should) throw new Error(`${what}: jest ${is}, ma być ${should}`);
@@ -206,11 +236,13 @@ export async function runSecurityCheck([name = '', , start = '1']: string[]): Pr
     console.error(`nie ma scenariusza „${name}”`);
     return 1;
   }
+  step(`start ${start}`);
   await app.whenReady();
   let again = false;
   const tools = createTools(Number(start), () => (again = true));
   try {
     await run(tools);
+    step('koniec');
     return again ? EXIT_AGAIN : 0;
   } catch (e) {
     console.error(e instanceof Error ? e.message : e);

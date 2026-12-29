@@ -11,13 +11,14 @@ import { DEFAULT_SETTINGS } from '../shared/types';
 import { storePartition } from './electronDriver';
 import { type CheckTools, page, redirect, scenario, sleep } from './securityCheck';
 import {
-  ALLOW, CANCEL, checkPreview, click, diagnosticFiles, HOME, IN_BROWSER, keepLogin, LOGGED_IN, LOGGED_OUT, logIn, loginSeen, moved, opened, OTHER_TITLE,
+  ALLOW, CANCEL, checkPreview, click, diagnosticFiles, goTo, HOME, IN_BROWSER, keepLogin, LOGGED_IN, LOGGED_OUT, logIn, loginSeen, moved, opened, OTHER_TITLE,
   otherStore, pendingClears, press, question, run, SAVE, searched, searching, sessionFolder, SETTLE_MS, textOf,
 } from './securityScenarios';
 import { approvedOrigins } from './navGuard';
 import { createProgramCleaner } from './programCleaner';
 import { dataFile, isSelector, loadRecipes, saveRecipes } from './settings';
 import { MSG_SESSION_BUSY, type StoreCleaner } from './storeCleaner';
+import { openStoreWindow } from './storeWindows';
 import type { TeachMode } from './teachTarget';
 import { openTeachWindow } from './teachWindow';
 
@@ -36,6 +37,7 @@ interface Wizard {
 }
 
 let ownCleaner: StoreCleaner | undefined;
+let clicks = 0;
 
 /** The real wizard with an empty list of stores, except `known` and `taught`. What it saves goes to the profile. */
 async function wizard(t: CheckTools, o: { mode?: TeachMode; known?: string; taught?: StoreRecipe; cleaner?: StoreCleaner } = {}): Promise<Wizard> {
@@ -64,12 +66,23 @@ async function wizard(t: CheckTools, o: { mode?: TeachMode; known?: string; taug
     });
   const answer = async (label: string, typed?: string): Promise<void> => {
     if (typed !== undefined) await run(panel, `document.querySelector('input:not([name="name"])').value = ${JSON.stringify(typed)}`);
+    // Asked again, a page that has clicked already only says so.
+    const click = (clicks += 1);
     const clicked = `(() => {
+      if (window.klikniete === ${click}) return true;
       const b = [...document.querySelectorAll('button')].find((x) => x.textContent === ${JSON.stringify(label)} && !x.disabled);
-      b?.click();
-      return b !== undefined;
+      if (!b) return false;
+      window.klikniete = ${click};
+      b.click();
+      return true;
     })()`;
-    await t.until(`przycisk „${label}”`, () => run(panel, clicked));
+    let asked = false;
+    await t.until(`przycisk „${label}”`, () => {
+      // The click that ends the wizard closes the panel too, often before it has answered.
+      if (asked && win.isDestroyed()) return true;
+      asked = true;
+      return run(panel, clicked);
+    });
   };
   return {
     win,
@@ -210,7 +223,7 @@ scenario('kreator-przeniesienie', async (t) => {
   const sandboxed = { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': 'sandbox allow-scripts' };
   t.site('znany.test', () => new Response(page(`<script>location.href = 'https://obcy.test/'</script>`), { headers: sandboxed }));
   await press(again.store());
-  await run(again.store(), `location.href = '${taught.homeUrl}'`).catch(() => undefined);
+  goTo(again.store(), taught.homeUrl);
   await t.until('nowy adres po zgodzie', () => again.store().webContents.getURL() === 'https://znany.test/');
   await t.until('pytanie o dalszy adres', () => t.questions.at(-1)?.message.includes('obcy.test'));
   await sleep(SETTLE_MS);
@@ -303,7 +316,7 @@ scenario('kreator-sso', async (t) => {
   await w.answer('Nazwa');
   await pointing(t, store);
   // Slow to come: a script started meanwhile must not end up in the page that arrives.
-  await run(store, `location.href = 'https://${SSO}/login?wolno'`);
+  goTo(store, `https://${SSO}/login?wolno`);
   await at('strona logowania w trakcie wskazywania', `https://${SSO}/login`);
   await sleep(3 * SETTLE_MS);
   t.equal('skrypty poza sklepem przy wskazywaniu', outside(), []);
@@ -600,7 +613,7 @@ scenario('kreator-diagnostyka', async (t) => {
   t.onQuestion(async (q) => {
     if (!q.buttons.includes(SAVE)) return ALLOW;
     await press(store);
-    void run(store, `location.href = 'https://${SSO}/login'`).catch(() => undefined);
+    goTo(store, `https://${SSO}/login`);
     await t.until('strona logowania', () => store.webContents.getURL().startsWith(`https://${SSO}/`) && !store.webContents.isLoading());
     return SAVE;
   });
@@ -635,7 +648,7 @@ scenario('kreator-porzucony', async (t) => {
     const w = await opening;
     await w.says('Zaloguj się po lewej');
     t.equal('nowa sesja', await loginSeen(w.store()), LOGGED_OUT);
-    void run(w.store(), `location.href = '/konto'`).catch(() => undefined);
+    goTo(w.store(), `${HOME}konto`);
     await t.until('zalogowanie', async () => w.store().webContents.getURL() === `${HOME}konto` && (await loginSeen(w.store())) === LOGGED_IN);
     return w;
   };
@@ -686,6 +699,9 @@ scenario('kreator-porzucony', async (t) => {
     await refused.says(MSG_SESSION_BUSY);
     await sleep(SETTLE_MS);
     t.equal('żądania do zajętej sesji', t.requestsTo('sklep.test').length, requests);
+    // Its own window does not open either, and says why.
+    t.equal('okno zajętej hurtowni', openStoreWindow(t.store({ id: ID })), null);
+    t.equal('powód', t.questions.slice(1).map((q) => q.message), [MSG_SESSION_BUSY]);
     await refused.answer('Dalej', 'pada.test');
     await refused.says('Zaloguj się po lewej na stronie pada.test.');
     await refused.cancel();
