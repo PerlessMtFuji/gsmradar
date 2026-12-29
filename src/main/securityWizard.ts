@@ -1,5 +1,5 @@
 // What the store wizard does with the pages of a store, tried on a real Electron with faked stores.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { BaseWindow, type BrowserWindow, session, type WebContents, type WebContentsView } from 'electron';
 import { createStoreRegistry, recipeIdForHost } from '../core/recipeStore';
@@ -352,7 +352,7 @@ scenario('kreator-sso', async (t) => {
   await next.cancel();
 });
 
-/** Every file below `folder`; the ones the running program keeps to itself are left out, by name. */
+/** Every file below `folder`; the ones the running program keeps to itself are left out, by name, unless they are empty. */
 function filesOf(folder: string): { read: { path: string; bytes: Buffer }[]; locked: string[] } {
   const read: { path: string; bytes: Buffer }[] = [];
   const locked: string[] = [];
@@ -362,7 +362,7 @@ function filesOf(folder: string): { read: { path: string; bytes: Buffer }[]; loc
     try {
       read.push({ path, bytes: readFileSync(path) });
     } catch {
-      locked.push(relative(folder, path));
+      if (statSync(path).size > 0) locked.push(relative(folder, path));
     }
   }
   return { read, locked };

@@ -1,4 +1,4 @@
-import { protocol, session } from 'electron';
+import { session } from 'electron';
 import {
   createLru,
   createSingleFlight,
@@ -13,11 +13,6 @@ import { isStoreUrl } from '../core/diagnostics';
 import { prepareStoreSession } from './electronDriver';
 
 interface Thumb { bytes: ArrayBuffer; type: string }
-
-/** Must run before `app.whenReady()`. */
-export function registerThumbScheme(): void {
-  protocol.registerSchemesAsPrivileged([{ scheme: THUMB_SCHEME, privileges: { standard: true, secure: true } }]);
-}
 
 const notFound = (): Response => new Response(null, { status: 404 });
 

@@ -13,7 +13,7 @@ afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 type Handler = (event: unknown, ...args: unknown[]) => unknown;
 const handlers = new Map<string, Handler>();
-const windows: EventEmitter[] = [];
+const windows: BrowserWindow[] = [];
 const paths = new Map<string, string>();
 
 const app = Object.assign(new EventEmitter(), {
@@ -47,16 +47,20 @@ const fromPartition = (name: string): object => ({
 });
 
 class BrowserWindow extends EventEmitter {
-  static getAllWindows = (): EventEmitter[] => windows;
-  webContents = Object.assign(new EventEmitter(), { send: vi.fn(), session: null });
+  static getAllWindows = (): BrowserWindow[] => windows;
+  webContents = Object.assign(new EventEmitter(), {
+    send: vi.fn(),
+    session: null,
+    mainFrame: { url: '' },
+    setWindowOpenHandler: vi.fn(),
+    loadURL: async (url: string): Promise<void> => void (this.webContents.mainFrame.url = url),
+  });
   constructor() {
     super();
     windows.push(this);
   }
   setMenuBarVisibility(): void {}
   isDestroyed = (): boolean => false;
-  loadFile = async (): Promise<void> => undefined;
-  loadURL = async (): Promise<void> => undefined;
 }
 
 vi.mock('electron', () => ({
@@ -74,7 +78,11 @@ vi.mock('electron', () => ({
 vi.mock('../../src/main/storeWindows', async (original) => ({ ...(await original<object>()), openStoreWindow }));
 
 const store = adapters[0]!;
-const ask = (channel: string, ...args: unknown[]): unknown => handlers.get(channel)!({}, ...args);
+/** A request of the page in the main window. */
+const ask = (channel: string, ...args: unknown[]): unknown => {
+  const sender = windows[0]!.webContents;
+  return handlers.get(channel)!({ sender, senderFrame: sender.mainFrame }, ...args);
+};
 
 const diagnostics = join(folder, 'documents', 'GSMRadar', 'diagnostyka');
 
@@ -90,6 +98,19 @@ beforeAll(async () => {
   await import('../../src/main/main');
   await vi.waitFor(() => expect(handlers.has(CHANNELS.openRelease)).toBe(true), 10_000);
 }, 30_000);
+
+it('opens its own page and answers no other: not a frame in it, nor another window', () => {
+  const sender = windows[0]!.webContents;
+  expect(sender.mainFrame.url).toBe('app://gsmradar/index.html');
+  const { url } = sender.mainFrame;
+  const others = [{ sender, senderFrame: { url } }, { sender, senderFrame: null }, { sender: {}, senderFrame: { url } }];
+  // Every request the window may make; the rest go the other way, and the wizard has its own.
+  const { storeUpdate: _u, storesChanged: _c, updateState: _s, teachState: _t, teachSend: _w, ...requests } = CHANNELS;
+  expect([...handlers.keys()].sort()).toEqual(Object.values(requests).sort());
+  for (const [channel, handler] of handlers) {
+    for (const event of others) expect(() => handler(event, store.id), channel).toThrow(/^odmowa$/);
+  }
+});
 
 it('opens a clicked offer only when it is an address of its store, where the user wants it', () => {
   const offer = new URL('/p/1', store.homeUrl).href;

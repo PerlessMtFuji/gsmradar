@@ -11,6 +11,7 @@ import { hostName } from '../core/teachDraft';
 import { initialTeachState, type TeachState } from '../core/teachFlow';
 import { CHANNELS, panelEvent } from '../shared/api';
 import type { Settings } from '../shared/types';
+import { showOwnPage } from './appPages';
 import { notSaved, saveForDiagnostics } from './diagnostics';
 import { createElectronDriver, parseHtml, prepareStoreSession, storePartition } from './electronDriver';
 import { approvedOrigins, type GuardedStore, guardStorePage, showAddress, type WindowGuard } from './navGuard';
@@ -19,6 +20,7 @@ import { MSG_SESSION_BUSY, type StoreCleaner } from './storeCleaner';
 import { refusedAsBusy, storeWindowOptions, tellNotCleared } from './storeWindows';
 import { createTeachPage, onlyInStore, waitForCard } from './teachPage';
 import { teachTargetOf, type TeachMode, wizardIsFor } from './teachTarget';
+import { trustedHandle } from './trustedIpc';
 
 const WIDTH = 1500;
 const HEIGHT = 900;
@@ -102,12 +104,6 @@ function panelView(): WebContentsView {
       sandbox: true,
     },
   });
-  const wc = view.webContents;
-  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
-  wc.on('will-navigate', (e) => e.preventDefault());
-  const devUrl = process.env['ELECTRON_RENDERER_URL'];
-  if (devUrl) void wc.loadURL(`${devUrl}/teach.html`);
-  else void wc.loadFile(join(__dirname, '../renderer/teach.html'));
   return view;
 }
 
@@ -131,6 +127,7 @@ export function openTeachWindow(
   let abandoned = false;
   const panel = panelView();
   const panelWc = panel.webContents;
+  const panelAddress = showOwnPage(panelWc, 'teach');
   win.contentView.addChildView(panel);
 
   let store: StoreView | null = null;
@@ -275,9 +272,8 @@ export function openTeachWindow(
   );
 
   ipcMain.removeHandler(CHANNELS.teachSend);
-  ipcMain.handle(CHANNELS.teachSend, async (e, raw: unknown) => {
-    // Only our panel speaks to the wizard; the store page has no way to reach this at all.
-    if (e.sender !== panelWc) return;
+  // Only our panel speaks to the wizard; the store page has no way to reach this at all.
+  trustedHandle(panelWc, panelAddress, CHANNELS.teachSend, async (raw) => {
     const event = panelEvent(raw);
     if (!event) return;
     try {

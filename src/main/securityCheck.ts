@@ -7,6 +7,7 @@ import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import type { StoreAdapter } from '../core/adapter';
+import { RENDERER, serveAppPages } from './appPages';
 import { setStoreWindowOptions } from './storeWindows';
 
 /** Tells the script to start the scenario once more on the same profile. */
@@ -242,6 +243,7 @@ export async function runSecurityCheck([name = '', , start = '1']: string[]): Pr
   }
   step(`start ${start}`);
   await app.whenReady();
+  serveAppPages(RENDERER);
   let again = false;
   const tools = createTools(Number(start), () => (again = true));
   try {

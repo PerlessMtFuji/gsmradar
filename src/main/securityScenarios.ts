@@ -3,21 +3,25 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { app, BrowserWindow, Menu } from 'electron';
+import { app, BaseWindow, BrowserWindow, Menu, session, type WebContentsView, type WebFrameMain } from 'electron';
 import type { StoreAdapter } from '../core/adapter';
+import { createStoreRegistry } from '../core/recipeStore';
 import { runStoreSearch } from '../core/runner';
 import { DEFAULT_SETTINGS, type StoreStatus, type StoreUpdate } from '../shared/types';
 import { MSG_DIAGNOSTICS_WARNING } from '../core/teachFlow';
+import { ownAddress, showOwnPage } from './appPages';
 import { clearDiagnostics, countDiagnostics, dropOldLogLines, logTimeout } from './diagnostics';
 import { createElectronDriver, parseHtml } from './electronDriver';
 import { cookieState } from './encryptCookies';
+import { createMainWindow, registerIpc, startUpdates } from './mainWindow';
 import { createProgramCleaner } from './programCleaner';
 import { prepareSavedSessions } from './savedSessions';
 import { createSearchSession, type SearchSession } from './searchSession';
 import { answered, type CheckTools, page, type Question, redirect, scenario, sleep } from './securityCheck';
-import { dataFile, readJson } from './settings';
+import { dataFile, loadSettings, readJson, saveSettings } from './settings';
 import type { StoreCleaner } from './storeCleaner';
-import { createSearchDriver, openStoreWindow, revealSearchWindow } from './storeWindows';
+import { createSearchDriver, openStoreWindow, revealSearchWindow, storeWindowOptions } from './storeWindows';
+import { noUpdates } from './updater';
 
 export const HOME = 'https://sklep.test/';
 const TITLE = 'sklep.test — Sklep';
@@ -605,3 +609,148 @@ scenario(
   },
   { from101: true },
 );
+
+/** Connects the main window as main.ts does it, with this one store in the program, and waits until its page shows the store. */
+async function connected(t: CheckTools, win: BrowserWindow, store: StoreAdapter): Promise<void> {
+  saveSettings({ ...DEFAULT_SETTINGS, enabledStores: [store.id], startDone: true });
+  const registry = createStoreRegistry({ builtIn: [store], load: () => [], save: () => undefined });
+  registerIpc(win, registry, createProgramCleaner(() => undefined), { smoke: false });
+  startUpdates(win, noUpdates());
+  await t.until('okno programu', async () => String(await textOf(win)).includes(store.name));
+}
+
+/** Opens the wizard from the main window's page; its window and panel, once that asks for an address. */
+async function wizardFrom(t: CheckTools, win: BrowserWindow): Promise<{ wizard: BaseWindow; panel: WebContentsView }> {
+  const before = BaseWindow.getAllWindows();
+  await run(win, 'api.addStore()');
+  const wizard = BaseWindow.getAllWindows().find((w) => !before.includes(w))!;
+  const panel = wizard.contentView.children[0] as WebContentsView;
+  await t.until('panel kreatora', async () => String(await textOf(panel)).includes('Wklej adres hurtowni.'));
+  return { wizard, panel };
+}
+
+/** How the page's fonts load. */
+const fontsOf = (win: Shown): Promise<unknown> => run(win, 'Promise.all([...document.fonts].map((f) => f.load())).then((all) => all.map((f) => f.status))', 'czcionki');
+const FONTS = ['loaded', 'loaded', 'loaded'];
+
+/** The page of the program at `address` can take its window nowhere else. */
+async function staysOwn(t: CheckTools, win: Shown, address: string): Promise<void> {
+  const windows = BaseWindow.getAllWindows().length;
+  for (const url of [`https://${FOREIGN}/x`, ownAddress('index'), ownAddress('teach')].filter((u) => u !== address)) {
+    goTo(win, url);
+    await run(win, `void window.open(${JSON.stringify(url)})`);
+    await sleep(SETTLE_MS);
+    t.equal(`strona po próbie wejścia na ${url}`, win.webContents.getURL(), address);
+  }
+  t.equal('nowe okna', BaseWindow.getAllWindows().length - windows, 0);
+  t.equal('żądania obcego', t.requestsTo(FOREIGN), []);
+}
+
+const PICTURE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+scenario('interfejs-app', async (t) => {
+  const price = { amount: 1, currency: 'PLN', vatMode: 'brutto', text: '1 zł' } as const;
+  const store = t.store({
+    extract: () => [{ storeId: 'sklep', title: 'lcd', price, availabilityText: '', inStock: null, url: `${HOME}p/1`, imageUrl: `${HOME}1.png` }],
+  });
+  t.site('sklep.test', (url) =>
+    url.pathname === '/1.png' ? new Response(PICTURE, { headers: { 'content-type': 'image/png' } }) : page('<p class="produkt">lcd</p>'),
+  );
+  /** Errors and warnings of the program's own pages; the stores' pages have theirs. */
+  const said: string[] = [];
+  app.on('web-contents-created', (_e, wc) => {
+    wc.on('console-message', (e) => void (wc.getURL().startsWith('app:') && ['error', 'warning'].includes(e.level) && said.push(e.message)));
+  });
+  const win = createMainWindow();
+  // Off the screen a page counts as hidden, and a hidden page asks for no pictures.
+  win.webContents.setBackgroundThrottling(false);
+  await connected(t, win, store);
+  const address = 'app://gsmradar/index.html';
+  t.equal('adres okna', win.webContents.getURL(), address);
+  t.equal('czcionki okna', await fontsOf(win), FONTS);
+  await run(win, `document.querySelector('#query').value = 'lcd'; document.querySelector('#search-form button').click()`);
+  await t.until('miniatura', () => run(win, `(document.querySelector('#results img')?.naturalWidth ?? 0) > 0`));
+  await staysOwn(t, win, address);
+
+  // The page may load itself again, as the dev server asks it to, and is still answered.
+  await run(win, 'window.stara = true');
+  void run(win, 'location.reload()').catch(() => undefined);
+  await t.until('strona od nowa', async () => (await run(win, 'window.stara === undefined')) && String(await textOf(win)).includes(store.name));
+
+  // The second wizard has a panel and a channel of its own.
+  for (const _ of [1, 2]) {
+    const { wizard, panel } = await wizardFrom(t, win);
+    t.equal('adres panelu', panel.webContents.getURL(), 'app://gsmradar/teach.html');
+    t.equal('czcionki panelu', await fontsOf(panel), FONTS);
+    await staysOwn(t, panel, 'app://gsmradar/teach.html');
+    void run(panel, `teach.send({ type: 'cancel' })`).catch(() => undefined);
+    await t.until('zamknięcie kreatora', () => wizard.isDestroyed());
+  }
+  const status = async (path: string): Promise<number> => (await session.defaultSession.fetch(`app://gsmradar/${path}`)).status;
+  t.equal('pliki spoza stron', await Promise.all(['index.html', '..%2fmain%2fmain.js', '..%5cmain%5cmain.js', 'assets'].map(status)), [200, 404, 404, 404]);
+  t.equal('błędy stron', said, []);
+  // The pages' own policy holds at their new address.
+  const inline = `const s = document.createElement('script'); s.textContent = 'window.wstrzyknieto = true'; document.body.append(s); window.wstrzyknieto ?? null`;
+  t.equal('skrypt wpisany w stronę', [await run(win, inline), said.length], [null, 1]);
+});
+
+scenario('obca-ramka-ipc', async (t) => {
+  const pageWindow = (preload: string): BrowserWindow =>
+    new BrowserWindow({
+      // Frames inside get the program's API as well, which the real windows never give them: only the check of the sender is left.
+      webPreferences: { preload: join(__dirname, `../preload/${preload}.js`), sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true },
+      ...storeWindowOptions(),
+    });
+  const answerTo = (frame: WebFrameMain, code: string): Promise<unknown> =>
+    answered(code, frame.executeJavaScript(`${code}.then(() => 'odpowiedź', (e) => e.message)`));
+  const refusal = (channel: string): string => `Error invoking remote method '${channel}': Error: odmowa`;
+  /** Nothing asked by this frame is answered, and nothing it wants happens. */
+  const refused = async (frame: WebFrameMain): Promise<void> => {
+    const windows = BaseWindow.getAllWindows().length;
+    t.equal('odczyt ustawień', await answerTo(frame, 'api.getSettings()'), refusal('get-settings'));
+    t.equal('zapis ustawień', await answerTo(frame, 'api.setSettings({})'), refusal('set-settings'));
+    t.equal('kreator', await answerTo(frame, 'api.addStore()'), refusal('add-store'));
+    t.equal('skutki', [loadSettings().enabledStores, BaseWindow.getAllWindows().length - windows], [['sklep'], 0]);
+  };
+
+  const win = pageWindow('preload');
+  const address = showOwnPage(win.webContents, 'index');
+  await connected(t, win, t.store());
+  const { mainFrame } = win.webContents;
+  t.equal('strona programu', await answerTo(mainFrame, 'api.getSettings()'), 'odpowiedź');
+
+  // The very same page, but in a frame.
+  const framed = `new Promise((done) => {
+    const frame = document.createElement('iframe');
+    frame.onload = () => done();
+    frame.src = ${JSON.stringify(address)};
+    document.body.append(frame);
+  })`;
+  await run(win, framed, 'ramka');
+  t.equal('adres ramki', mainFrame.frames.map((f) => f.url), [address]);
+  await refused(mainFrame.frames[0]!);
+
+  // The very same page, but in another window.
+  const other = pageWindow('preload');
+  showOwnPage(other.webContents, 'index');
+  await t.until('drugie okno', () => run(other, `document.readyState === 'complete' && 'api' in window`));
+  await refused(other.webContents.mainFrame);
+
+  // Only the wizard's own panel speaks to the wizard, also to the second one.
+  const stranger = pageWindow('teachPreload');
+  showOwnPage(stranger.webContents, 'teach');
+  await t.until('obcy panel', () => run(stranger, `document.readyState === 'complete' && 'teach' in window`));
+  for (const _ of [1, 2]) {
+    const { wizard, panel } = await wizardFrom(t, win);
+    t.equal('obcy panel', await answerTo(stranger.webContents.mainFrame, `teach.send({ type: 'cancel' })`), refusal('teach-send'));
+    await sleep(SETTLE_MS);
+    t.equal('kreator po obcym panelu', wizard.isDestroyed(), false);
+    void run(panel, `teach.send({ type: 'cancel' })`).catch(() => undefined);
+    await t.until('zamknięcie kreatora', () => wizard.isDestroyed());
+  }
+
+  // The right window with another page in it.
+  t.site(FOREIGN, () => page('obca'));
+  await win.webContents.loadURL(`https://${FOREIGN}/`);
+  await refused(win.webContents.mainFrame);
+});
