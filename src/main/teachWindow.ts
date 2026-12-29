@@ -205,8 +205,8 @@ export function openTeachWindow(
       return page().load(url);
     },
     snapshot: () => page().snapshot(),
-    watchSearch: () => page().watchSearch(),
-    stopWatch: () => page().stopWatch(),
+    pointed: (part) => page().pointed(part),
+    begin: (start) => page().begin(start),
     search: (start, card, timeoutMs, opts) => page().search(start, card, timeoutMs, opts),
     highlight: async (mark) => (store ? store.page.highlight(mark) : undefined),
     pick: () => page().pick(),

@@ -1,6 +1,7 @@
 // Drives the store-teaching wizard: feeds events to the pure reducer (teachFlow) and runs its effects against
 // an abstract store page, answering with events. Holds the recipe draft, the proposal lists and both trial pages.
-// The phrase typed in step 3 lives only in memory here: it is used to find it in the result address, never saved.
+// The phrase given in step 3 lives only in the panel and in memory here: it is typed into the store's search field
+// and looked for in the result address, never saved.
 import { CHALLENGE_SELECTORS, type SearchStart } from './adapter';
 import { type CardGuess, badgeFromPick, cardFromPicks, fieldFromPick, guessCards } from './guess';
 import { type CardRun, adapterFromRecipe } from './recipeAdapter';
@@ -8,10 +9,11 @@ import { type StoreRegistry, recipeIdForHost, sanitizeRecipes } from './recipeSt
 import {
   NONSENSE_QUERY,
   type RunProblem,
-  type SearchObservation,
   checkRun,
   findEmptySelector,
   findLoggedInSelector,
+  formSearch,
+  holdsPhrase,
   priceRate,
   searchFromObservation,
 } from './teachChecks';
@@ -33,7 +35,7 @@ import {
   sameElements,
   storePageOr,
 } from './teachDraft';
-import { type FixTarget, type TeachEffect, type TeachEvent, type TeachState, initialTeachState, normalizeAddress, teachReduce } from './teachFlow';
+import { type FixTarget, type SearchPart, type TeachEffect, type TeachEvent, type TeachState, initialTeachState, normalizeAddress, teachReduce } from './teachFlow';
 import { labelledVat, parsePrice } from '../shared/price';
 import type { RecipeFields, RecipeLogin, RecipeSearch, StoreRecipe } from '../shared/recipe';
 import type { Currency, VatMode } from '../shared/types';
@@ -45,9 +47,13 @@ export interface TeachPage {
    */
   load(url: string): Promise<{ ok: boolean; title: string; url?: string; movedTo?: string }>;
   snapshot(): Promise<{ html: string; url: string }>;
-  /** Zaczyna nasłuch szukania; `stop()` oddaje to, co zaobserwowano (albo null). */
-  watchSearch(): Promise<void>;
-  stopWatch(): Promise<Omit<SearchObservation, 'resultUrl'> | null>;
+  /** The search field or its button that the last `pick` clicked, and the page it is on; null when it is neither. */
+  pointed(part: SearchPart): Promise<{ selector: string; pageUrl: string } | null>;
+  /**
+   * Sends the first search as an ordinary one is sent, and waits for the page it leads to. Rejects with
+   * SearchFieldMissing when the page has no such field, and with another error when the store was left or did not open.
+   */
+  begin(start: SearchStart): Promise<void>;
   /**
    * Wykonuje wyszukanie jak przy zwykłym szukaniu i czeka na `card` (albo upływ czasu). With `settleMs` no card
    * is expected: it answers once the page has loaded and `settleMs` passed (a verification is still noticed).
@@ -63,6 +69,9 @@ export interface TeachPage {
   /** Ends a pick that is still waiting, so the page works as usual again; its `pick()` answers 'superseded'. */
   stopPick(): Promise<void>;
 }
+
+/** The page opened, but the field to search with is not on it. */
+export class SearchFieldMissing extends Error {}
 
 export interface TeachTiming {
   /** How long `page.search` may wait for the cards. */
@@ -127,12 +136,13 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
   let state = initialTeachState(reteach ? 'reteach' : 'new', reteach?.homeUrl);
   let homeUrl = reteach?.homeUrl ?? '';
   let storeId: string | null = reteach?.id ?? null;
-  let startUrl = reteach?.loginUrl ?? '';
-  let loginUrl = startUrl;
-  let watching = false;
+  let loginUrl = reteach?.loginUrl ?? '';
   let saved = false;
 
-  let firstPhrase: string | undefined;   // step 3's phrase: memory only
+  /** The search field the user pointed at, with its button once that was needed. */
+  let field: Parameters<typeof formSearch>[0] | null = null;
+  /** Password fields on the page before the first search was sent. */
+  let passwordsBefore = 0;
   let search: RecipeSearch | undefined;
   let draft: Draft | null = null;
   let guesses: CardGuess[] = [];
@@ -166,16 +176,6 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     }
   }
 
-  async function stopWatching(): Promise<Omit<SearchObservation, 'resultUrl'> | null> {
-    if (!watching) return null;
-    watching = false;
-    try {
-      return await page.stopWatch();
-    } catch {
-      return null;
-    }
-  }
-
   /** Takes the price currency from the page, unless the user already chose one. */
   function adoptCurrency(run: CardRun): void {
     const text = run.products[0]?.price.text ?? '';
@@ -188,7 +188,7 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     proposals = new Map();
   }
 
-  async function answerRead(d: Draft | null, run: CardRun | null, problem?: RunProblem | 'no-results'): Promise<void> {
+  async function answerRead(d: Draft | null, run: CardRun | null, problem?: RunProblem | 'no-results' | 'login'): Promise<void> {
     const reading = d && run ? readingOf(run, d) : null;
     if (d && run && reading) adoptCurrency(run);
     await send({
@@ -244,50 +244,76 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
       const { home, title } = loaded;
       homeUrl = home;
       storeId = recipeIdForHost(home);
-      startUrl = loginUrl = home;
+      loginUrl = home;
       return send({ type: 'loaded', ok: true, name: (title || hostName(home)).slice(0, MAX_NAME), host: new URL(home).host });
     }
     await send({ type: 'loaded', ok: false });
   }
 
-  async function onWatchSearch(): Promise<void> {
-    if (watching) await stopWatching();
+  /** One click for the field or the button; once it is known, the search is sent with it. */
+  async function onPointSearch(part: SearchPart): Promise<void> {
+    const gen = ++pickGen;
+    let at: Awaited<ReturnType<TeachPage['pointed']>>;
     try {
-      await page.watchSearch();
-    } catch {
-      watching = false;
+      at = (await clicked(gen, part)) ? await page.pointed(part).catch(() => null) : null;
+    } catch (e) {
+      if (e instanceof StalePick) return;
+      throw e;
+    }
+    const before = at && part === 'field' ? await snapshot() : null;
+    if (!stillPicking(gen, part)) return;
+    if (at && before) {
+      field = { pageUrl: at.pageUrl, inputSelector: at.selector };
+      passwordsBefore = passwordFields(before.doc);
+    } else if (at && field && part === 'button') {
+      field = { ...field, submitSelector: at.selector };
+    } else {
+      return send({ type: 'search-pointed', ok: false });
+    }
+    let missing: Trial | null = null;
+    try {
+      await page.begin({ ...formSearch(field), query: state.firstPhrase ?? '' });
+    } catch (e) {
+      // Only a page of the store without the field is looked at: the store may ask to log in there.
+      if (e instanceof SearchFieldMissing) missing = await snapshot();
+      if (stillPicking(gen, part)) await answerRead(null, null, missing && asksToLogIn(missing) ? 'login' : 'no-results');
       return;
     }
-    if (finished()) {
-      // Cancelled while the watch was starting: the discard found nothing to stop, so stop it here.
-      await quietly(() => page.stopWatch());
-      watching = false;
-      return;
-    }
-    watching = true;
+    if (stillPicking(gen, part)) await send({ type: 'search-pointed', ok: true });
   }
 
   async function onGuess(): Promise<void> {
-    const observed = await stopWatching();
+    const query = state.firstPhrase ?? '';
     const shot = await snapshot();
-    if (!observed || !shot) return answerRead(null, null, 'no-results');
-    firstPhrase = observed.query;
-    search = searchFromObservation({ ...observed, resultUrl: shot.url });
+    if (!field || !shot) return answerRead(null, null, 'no-results');
+    search = searchFromObservation({ ...field, query, resultUrl: shot.url });
     newTrial(1, shot);
-    guesses = guessCards(shot.doc, shot.url, observed.query, { preferVat: deps.preferVat });
+    guesses = guessCards(shot.doc, shot.url, query, { preferVat: deps.preferVat });
     const tried = guesses.map((g) => {
       const d = draftFromGuess(g);
       const run = read(d, shot);
       return { d, run, problem: checkRun(run, minCards(1)) };
     });
     const passing = tried.find((x) => x.problem === null);
-    if (!passing && tooFew(shot, observed.query)) {
+    if (!passing && asksToLogIn(shot)) {
+      draft = null;
+      return answerRead(null, null, 'login');
+    }
+    if (!passing && tooFew(shot, query)) {
       draft = null;
       return answerRead(null, null, 'too-few');
     }
     const best = passing ?? tried[0];
     draft = best?.d ?? null;
     await answerRead(best?.d ?? null, best?.run ?? null, best?.problem ?? undefined);
+  }
+
+  /** More password fields than before the search, and no product with a price: the store wants a login first. */
+  function asksToLogIn(t: Trial): boolean {
+    if (passwordFields(t.doc) <= passwordsBefore) return false;
+    // The menus of a login page may look like lists too, and its empty cart like a price.
+    const lists = guessCards(t.doc, t.url, state.firstPhrase ?? '', { preferVat: deps.preferVat, minCards: 1 });
+    return !lists.some((g) => read(draftFromGuess(g), t).products.some((p) => (p.price.amount ?? 0) > 0));
   }
 
   /** The best list on the page, looking at short ones too, has fewer products than learning needs. */
@@ -341,16 +367,16 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
   }
 
   /** The wizard is still waiting for the pick numbered `gen`, at `target`. */
-  function stillPicking(gen: number, target: FixTarget): boolean {
-    return gen === pickGen && state.step === 'pick' && state.pickTarget === target;
+  function stillPicking(gen: number, target: FixTarget | SearchPart): boolean {
+    return gen === pickGen && waitsFor(state) === target;
   }
 
   /**
-   * One click on the page, or null for a miss. Throws StalePick once the wizard no longer waits for this pick
+   * Waits for one click on the page; false for a miss. Throws StalePick once the wizard no longer waits for this pick
    * (the user moved on, a newer pick started, the wizard ended): its answer, even a late click, is dropped.
    * A pick the page dropped on its own (page replaced) is started again: no click happened, so no miss.
    */
-  async function pickOnce(gen: number, target: FixTarget): Promise<{ trial: Trial; picked: Element[] } | null> {
+  async function clicked(gen: number, target: FixTarget | SearchPart): Promise<boolean> {
     for (let restarts = 0; ; restarts++) {
       let answer: boolean | 'superseded';
       try {
@@ -360,12 +386,17 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
       }
       if (!stillPicking(gen, target)) throw new StalePick();
       if (answer === 'superseded' && restarts < MAX_PICK_RESTARTS) continue;
-      if (answer !== true) return null;
-      const shot = await snapshot();
-      if (!stillPicking(gen, target)) throw new StalePick();
-      if (!shot) return null;
-      return { trial: shot, picked: [...shot.doc.querySelectorAll('[data-wc-pick="1"]')] };
+      return answer === true;
     }
+  }
+
+  /** The page with what the user clicked on it, or null for a miss; throws StalePick as `clicked` does. */
+  async function pickOnce(gen: number, target: FixTarget): Promise<{ trial: Trial; picked: Element[] } | null> {
+    if (!(await clicked(gen, target))) return null;
+    const shot = await snapshot();
+    if (!stillPicking(gen, target)) throw new StalePick();
+    if (!shot) return null;
+    return { trial: shot, picked: [...shot.doc.querySelectorAll('[data-wc-pick="1"]')] };
   }
 
   /** A click that gives nothing usable is a missed click: the flow counts a round and asks to point again. */
@@ -438,7 +469,7 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     const urlField = link ? fieldFromPick(doc, card, link) : null;
     if (!title || !urlField) return null;
     // Price, availability and picture from a guess over the same cards; otherwise the price read so far.
-    const phrase = run === 1 ? firstPhrase : state.phrase;
+    const phrase = run === 1 ? state.firstPhrase : state.phrase;
     const same = guessCards(doc, url, phrase ?? '', { preferVat: deps.preferVat, minCards: 1 }).find((g) => sameElements(doc, g.card, card));
     const base: Draft = same ? draftFromGuess(same) : { card, fields: { title, url: urlField, price: draft?.fields.price ?? NO_PRICE }, priceVat: draft?.priceVat ?? null };
     if (same) guesses = [...guesses.filter((g) => g.card !== same.card), { ...same, card }];
@@ -449,7 +480,7 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
   }
 
   async function onSearch(run: 1 | 2, query: string | undefined): Promise<void> {
-    const start = startFor(query ?? firstPhrase ?? '');
+    const start = startFor(query ?? state.firstPhrase ?? '');
     if (!start || !draft) return answerRead(null, null, 'no-results');
     const outcome = await searchOutcome(start, draft.card);
     if (finished()) return;
@@ -542,7 +573,7 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
   /** Only when the user said they are logged in: the first search as a guest decides the marker and `requiresLogin`. */
   async function loginCheck(d: Draft, loggedDocs: Document[]): Promise<RecipeLogin> {
     if (state.loginAnswer !== 'logged-in') return { mode: 'none' };
-    const start = startFor(firstPhrase ?? '');
+    const start = startFor(state.firstPhrase ?? '');
     let guest: { html: string; url: string } | null = null;
     try {
       guest = start ? await deps.guestSearch(start, d.card) : null;
@@ -580,7 +611,6 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
   }
 
   async function onDiscard(): Promise<void> {
-    await stopWatching();
     await quietly(() => page.highlight(null));
     if (!saved) deps.onDiscard(storeId, reteach !== null);
   }
@@ -590,7 +620,7 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
   async function run(effect: TeachEffect): Promise<void> {
     switch (effect.do) {
       case 'load': return onLoad(effect.url);
-      case 'watch-search': return onWatchSearch();
+      case 'point-search': return onPointSearch(effect.part);
       case 'guess': return onGuess();
       case 'next-proposal': return onNextProposal(effect.target);
       case 'pick': return onPick(effect.target);
@@ -615,7 +645,7 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
   function fallback(effect: TeachEffect): TeachEvent | null {
     switch (effect.do) {
       case 'load': return { type: 'loaded', ok: false };
-      case 'guess': case 'search': return { type: 'read', reading: null, problem: 'no-results' };
+      case 'point-search': case 'guess': case 'search': return { type: 'read', reading: null, problem: 'no-results' };
       case 'next-proposal': return { type: 'read', reading: null };
       case 'pick': return { type: 'pick-missed' };
       case 'run-checks': return { type: 'checked', notes: [], failed: true };
@@ -626,7 +656,9 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
   /** The user's answer to the login step: remember where they were, if the page moved during login. */
   async function rememberLoginPage(): Promise<void> {
     const shot = await snapshot();
-    loginUrl = storePageOr(homeUrl, shot?.url, startUrl);
+    // Asked to log in again, the user may be on a page of the first search.
+    if (shot && state.firstPhrase !== undefined && holdsPhrase(shot.url, state.firstPhrase)) return;
+    loginUrl = storePageOr(homeUrl, shot?.url, loginUrl);
   }
 
   async function send(e: TeachEvent): Promise<void> {
@@ -634,7 +666,7 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     const { state: next, effects } = teachReduce(state, e);
     state = next;
     if (next !== before) deps.onState(next);
-    if (before.step === 'pick' && (next.step !== 'pick' || next.pickTarget !== before.pickTarget)) {
+    if (waitsFor(before) !== undefined && waitsFor(next) !== waitsFor(before)) {
       // The wizard left this pick (availability said to be missing, cancelled, another target): a click on the
       // page must no longer count, and the page should take clicks as usual again.
       pickGen++;
@@ -681,6 +713,13 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
 
 /** A pick the wizard no longer waits for. */
 class StalePick extends Error {}
+
+/** What the wizard waits for the user to click in the page. */
+function waitsFor(s: TeachState): FixTarget | SearchPart | undefined {
+  return s.step === 'pick' ? s.pickTarget : s.step === 'point-search' ? s.searchPart : undefined;
+}
+
+const passwordFields = (doc: Document): number => doc.querySelectorAll('input[type="password" i]').length;
 
 function hasCard(doc: Document, card: string): boolean {
   try {

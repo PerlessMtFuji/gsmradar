@@ -2,14 +2,18 @@ import { describe, expect, it } from 'vitest';
 import {
   initialTeachState,
   MSG_ALREADY_KNOWN,
+  MSG_EMPTY_PHRASE,
   MSG_FAILED,
   MSG_LOAD_FAILED,
+  MSG_LOGIN_AGAIN,
+  MSG_NO_RESULTS_SEARCH,
   MSG_NOT_ADDRESS,
   MSG_NOT_HTTPS,
   MSG_OTHER_PART,
   MSG_PICK_AGAIN,
   MSG_PICK_PRICE,
   MSG_PICK_PRICE_TOO,
+  MSG_POINT_AGAIN,
   MSG_POPULAR_PHRASE,
   normalizeAddress,
   teachReduce,
@@ -37,6 +41,13 @@ function drive(s: TeachState, ...events: TeachEvent[]): { state: TeachState; eff
 
 const ASK = { amountText: '189,00 zł', labelled: null, needCurrency: false } as const;
 
+/** The first search: the phrase from the panel, the field pointed at, and results on the left. */
+const SEARCHED: TeachEvent[] = [
+  { type: 'phrase1', text: 'lcd iphone 13' },
+  { type: 'search-pointed', ok: true },
+  { type: 'results-visible' },
+];
+
 /** A fresh wizard driven up to the first confirmation (run 1, step 4). */
 function atConfirm1(): TeachState {
   return drive(
@@ -44,7 +55,7 @@ function atConfirm1(): TeachState {
     { type: 'address', text: 'sklep.pl' },
     { type: 'loaded', ok: true, name: 'Sklep' },
     { type: 'logged-in' },
-    { type: 'results-visible' },
+    ...SEARCHED,
     { type: 'read', reading: R1, ask: ASK },
   ).state;
 }
@@ -118,8 +129,13 @@ describe('teachReduce — happy path', () => {
     expect(s.step).toBe('login');
     expect(s.name).toBe('Sklep GSM');
     expect(s.busy).toBe(false);
-    expect(go({ type: 'logged-in' })).toEqual([{ do: 'watch-search' }]);
+    expect(go({ type: 'logged-in' })).toEqual([]);
     expect(s.step).toBe('search');
+    expect(s.busy).toBe(false);
+    expect(go({ type: 'phrase1', text: ' lcd iphone 13 ' })).toEqual([{ do: 'point-search', part: 'field' }]);
+    expect(s).toMatchObject({ step: 'point-search', searchPart: 'field', firstPhrase: 'lcd iphone 13', busy: true });
+    expect(go({ type: 'search-pointed', ok: true })).toEqual([]);
+    expect(s).toMatchObject({ step: 'search-sent', busy: false });
     expect(go({ type: 'results-visible' })).toEqual([{ do: 'guess' }]);
     expect(s.busy).toBe(true);
     expect(go({ type: 'read', reading: R1, ask: { amountText: '189,00 zł netto', labelled: 'netto', needCurrency: false } })).toEqual([]);
@@ -148,7 +164,7 @@ describe('teachReduce — happy path', () => {
     expect(go({ type: 'save' })).toEqual([{ do: 'save' }]);
     expect(s.step).toBe('done');
 
-    expect(steps.map(([, n]) => n)).toEqual([1, 2, 3, 3, 4, 5, 6, 6, 6, 7, 7, 7]);
+    expect(steps.map(([, n]) => n)).toEqual([1, 2, 3, 3, 3, 3, 4, 5, 6, 6, 6, 7, 7, 7]);
     const nos = steps.map(([, n]) => n);
     for (let i = 1; i < nos.length; i++) expect(nos[i]!).toBeGreaterThanOrEqual(nos[i - 1]!);
     expect(all).not.toContainEqual({ do: 'discard' });
@@ -162,7 +178,7 @@ describe('teachReduce — happy path', () => {
       { type: 'address', text: 'sklep.pl' },
       { type: 'loaded', ok: true },
       { type: 'no-login' },
-      { type: 'results-visible' },
+      ...SEARCHED,
       { type: 'read', reading: R1, ask: { amountText: '189,00', labelled: null, needCurrency: true } },
       { type: 'yes' },
       { type: 'vat', mode: 'nieznane' },
@@ -246,9 +262,93 @@ describe('teachReduce — login answers', () => {
   });
 });
 
+describe('teachReduce — the first search', () => {
+  const atSearch = (): TeachState => drive(initialTeachState('reteach'), { type: 'logged-in' }).state;
+  const pointing = (): TeachState => drive(atSearch(), { type: 'phrase1', text: 'bateria' }).state;
+  const sent = (): TeachState => drive(pointing(), { type: 'search-pointed', ok: true }).state;
+
+  it.each(['', '   ', 'a', ' b '])('refuses the phrase %j', (text) => {
+    const r = teachReduce(atSearch(), { type: 'phrase1', text });
+    expect(r.state).toMatchObject({ step: 'search', busy: false, message: MSG_EMPTY_PHRASE });
+    expect(r.state.firstPhrase).toBeUndefined();
+    expect(r.effects).toEqual([]);
+  });
+
+  it('asks for the button when nothing happened, as often as needed', () => {
+    let s = sent();
+    for (let i = 0; i < 2; i++) {
+      const r = teachReduce(s, { type: 'nothing-happened' });
+      expect(r.state).toMatchObject({ step: 'point-search', stepNo: 3, searchPart: 'button', busy: true, firstPhrase: 'bateria' });
+      expect(r.effects).toEqual([{ do: 'point-search', part: 'button' }]);
+      s = teachReduce(r.state, { type: 'search-pointed', ok: true }).state;
+      expect(s).toMatchObject({ step: 'search-sent', busy: false });
+    }
+  });
+
+  it.each(['field', 'button'] as const)('points at the %s again after a miss, and goes back to the phrase after the third', (part) => {
+    let s = part === 'field' ? pointing() : drive(sent(), { type: 'nothing-happened' }).state;
+    for (let i = 0; i < 2; i++) {
+      const r = teachReduce(s, { type: 'search-pointed', ok: false });
+      expect(r.state).toMatchObject({ step: 'point-search', searchPart: part, busy: true, message: MSG_POINT_AGAIN, rounds: 0 });
+      expect(r.effects).toEqual([{ do: 'point-search', part }]);
+      s = r.state;
+    }
+    const r = teachReduce(s, { type: 'search-pointed', ok: false });
+    expect(r.state).toMatchObject({ step: 'search', busy: false, firstPhrase: 'bateria', rounds: 0 });
+    expect(r.effects).toEqual([]);
+    // The next try has three clicks again.
+    const again = drive(r.state, { type: 'phrase1', text: 'ekran' }, { type: 'search-pointed', ok: false }, { type: 'search-pointed', ok: false });
+    expect(again.state).toMatchObject({ step: 'point-search', firstPhrase: 'ekran' });
+  });
+
+  it('counts the misses of the button apart from those of the field', () => {
+    const miss: TeachEvent = { type: 'search-pointed', ok: false };
+    const s = drive(pointing(), miss, miss, { type: 'search-pointed', ok: true }, { type: 'nothing-happened' }, miss, miss).state;
+    expect(s).toMatchObject({ step: 'point-search', searchPart: 'button' });
+  });
+
+  it.each([
+    ['while pointing', pointing],
+    ['after sending', () => teachReduce(sent(), { type: 'results-visible' }).state],
+  ])('ends %s with a message when the search could not be sent or read', (_name, make) => {
+    const gone = teachReduce(make(), { type: 'read', reading: null, problem: 'no-results' });
+    expect(gone.state).toMatchObject({ step: 'search', busy: false, message: MSG_NO_RESULTS_SEARCH });
+    expect(gone.effects).toEqual([]);
+    const login = teachReduce(make(), { type: 'read', reading: null, problem: 'login' });
+    expect(login.state).toMatchObject({ step: 'login', stepNo: 2, busy: false, message: MSG_LOGIN_AGAIN });
+    expect(login.effects).toEqual([]);
+    expect(MSG_LOGIN_AGAIN).toBe('Hurtownia prosi o ponowne zalogowanie. Zaloguj się po lewej i spróbuj jeszcze raz.');
+    const back = teachReduce(login.state, { type: 'logged-in' });
+    expect(back.state).toMatchObject({ step: 'search', firstPhrase: 'bateria' });
+    expect(back.state.message).toBeUndefined();
+  });
+
+  it('takes answers only at their own step', () => {
+    for (const [s, e] of [
+      [atSearch(), { type: 'results-visible' }],
+      [atSearch(), { type: 'nothing-happened' }],
+      [atSearch(), { type: 'search-pointed', ok: true }],
+      [pointing(), { type: 'phrase1', text: 'inna' }],
+      [pointing(), { type: 'results-visible' }],
+      [sent(), { type: 'phrase1', text: 'inna' }],
+      [sent(), { type: 'search-pointed', ok: false }],
+      [atConfirm1(), { type: 'search-pointed', ok: true }],
+    ] as Array<[TeachState, TeachEvent]>) {
+      expect(teachReduce(s, e)).toEqual({ state: s, effects: [] });
+    }
+  });
+
+  it('asks for the part in the panel, not on the left', () => {
+    for (const m of [MSG_POPULAR_PHRASE, MSG_NO_RESULTS_SEARCH]) {
+      expect(m).toContain('Wpisz');
+      expect(m).not.toContain('po lewej');
+    }
+  });
+});
+
 describe('teachReduce — search step problems', () => {
   const searching = (): TeachState =>
-    drive(initialTeachState('reteach'), { type: 'logged-in' }, { type: 'results-visible' }).state;
+    drive(initialTeachState('reteach'), { type: 'logged-in' }, ...SEARCHED).state;
 
   it('asks for a more popular phrase when too few products were found', () => {
     const r = teachReduce(searching(), { type: 'read', reading: R1, problem: 'too-few' });
@@ -256,14 +356,16 @@ describe('teachReduce — search step problems', () => {
     expect(r.state.stepNo).toBe(3);
     expect(r.state.message).toBe(MSG_POPULAR_PHRASE);
     expect(r.state.busy).toBe(false);
-    expect(r.effects).toEqual([{ do: 'watch-search' }]);
+    expect(r.state.firstPhrase).toBe('lcd iphone 13');
+    expect(r.effects).toEqual([]);
   });
 
   it('asks for another search when there are no results', () => {
     const r = teachReduce(searching(), { type: 'read', reading: null, problem: 'no-results' });
     expect(r.state.step).toBe('search');
-    expect(r.state.message).toBeTruthy();
-    expect(r.effects).toEqual([{ do: 'watch-search' }]);
+    expect(r.state.message).toBe(MSG_NO_RESULTS_SEARCH);
+    expect(r.state.busy).toBe(false);
+    expect(r.effects).toEqual([]);
   });
 
   it('asks to point at the products when the list was not found', () => {
@@ -367,7 +469,7 @@ describe('teachReduce — second run', () => {
     expect(r.state.stepNo).toBe(3);
     expect(r.state.run).toBe(1);
     expect(r.state.rounds).toBe(1);
-    expect(r.effects).toEqual([{ do: 'watch-search' }]);
+    expect(r.effects).toEqual([]);
   });
 
   it('after re-learning the search, confirms run 1 then repeats run 2 without asking about VAT again', () => {
@@ -375,7 +477,7 @@ describe('teachReduce — second run', () => {
       atConfirm2(),
       { type: 'no' },
       { type: 'fix', target: 'wrong-results' },
-      { type: 'results-visible' },
+      ...SEARCHED,
       { type: 'read', reading: R1 },
     ).state;
     expect(s.step).toBe('confirm');
@@ -474,6 +576,8 @@ describe('teachReduce — cancel and close', () => {
     ['address busy', () => drive(initialTeachState('new'), { type: 'address', text: 'sklep.pl' }).state],
     ['login', () => initialTeachState('reteach')],
     ['search', () => drive(initialTeachState('reteach'), { type: 'logged-in' }).state],
+    ['point-search', () => drive(initialTeachState('reteach'), { type: 'logged-in' }, SEARCHED[0]!).state],
+    ['search-sent', () => drive(initialTeachState('reteach'), { type: 'logged-in' }, SEARCHED[0]!, SEARCHED[1]!).state],
     ['confirm', atConfirm1],
     ['whats-wrong', () => drive(atConfirm1(), { type: 'no' }).state],
     ['pick', () => drive(atConfirm1(), { type: 'no' }, { type: 'fix', target: 'price' }, { type: 'read', reading: null }).state],
@@ -533,11 +637,11 @@ describe('teachReduce — store verification', () => {
     s = teachReduce(s, { type: 'challenge', on: false }).state;
     const r = teachReduce(s, { type: 'logged-in' });
     expect(r.state.step).toBe('search');
-    expect(r.effects).toEqual([{ do: 'watch-search' }]);
+    expect(r.effects).toEqual([]);
   });
 
   it('applies a reading that arrives during the verification, then carries on', () => {
-    let s = drive(initialTeachState('reteach'), { type: 'logged-in' }, { type: 'results-visible' }, { type: 'challenge', on: true }).state;
+    let s = drive(initialTeachState('reteach'), { type: 'logged-in' }, ...SEARCHED, { type: 'challenge', on: true }).state;
     s = teachReduce(s, { type: 'read', reading: R1, ask: ASK }).state;
     expect(s.step).toBe('confirm');
     expect(s.reading).toEqual(R1);
@@ -592,7 +696,7 @@ describe('teachReduce — busy', () => {
   });
 
   it('ignores the user search hint while waiting for the guess', () => {
-    const s = drive(initialTeachState('reteach'), { type: 'logged-in' }, { type: 'results-visible' }).state;
+    const s = drive(initialTeachState('reteach'), { type: 'logged-in' }, ...SEARCHED).state;
     const r = teachReduce(s, { type: 'results-visible' });
     expect(r.effects).toEqual([]);
     expect(r.state).toBe(s);

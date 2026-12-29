@@ -5,6 +5,7 @@ import {
   MSG_DIAGNOSTICS_WARNING,
   MSG_FAILED,
   MSG_PICK_AGAIN,
+  MSG_POINT_AGAIN,
   type Reading,
   type TeachEvent,
   type TeachState,
@@ -71,13 +72,42 @@ describe('renderTeach: steps', () => {
     expect(odd.querySelector('h1')?.textContent).toBe('Zaloguj się po lewej na stronie <img src=x>.');
   });
 
-  it('step 3 asks to search on the left', () => {
+  it('step 3 asks for a part with a field', () => {
     const el = panel(state('search', { stepNo: 3 }));
     expect(text(el)).toContain('Krok 3 z 7');
-    expect(text(el)).toContain(
-      'Wyszukaj po lewej część, której ta hurtownia ma dużo, np. baterię. Gdy zobaczysz listę wyników, kliknij Widzę wyniki.',
+    expect(el.querySelector('h1')?.textContent).toBe(
+      'Wpisz część, której ta hurtownia ma dużo, np. baterię. Jeśli pole wyszukiwania po lewej jest schowane, najpierw je otwórz.',
     );
+    expect(el.querySelector<HTMLInputElement>('input[name="phrase1"]')?.value).toBe('');
+    expect(eventOf(el, 'Dalej')).toEqual({ type: 'phrase1' });
+    expect(button(el, 'Dalej')?.dataset['input']).toBe('phrase1');
+  });
+
+  it('step 3 keeps the part when the wizard comes back to it', () => {
+    const el = panel(state('search', { stepNo: 3, firstPhrase: '"><img src=x>', message: 'Powód' }));
+    expect(el.querySelector<HTMLInputElement>('input[name="phrase1"]')?.value).toBe('"><img src=x>');
+    expect(el.querySelector('img')).toBeNull();
+    expect(text(el)).toContain('Powód');
+  });
+
+  it('step 3 asks to point at the search field, then at its button if need be', () => {
+    const field = panel(state('point-search', { stepNo: 3, searchPart: 'field', busy: true }));
+    expect(field.querySelector('h1')?.textContent).toBe('Kliknij po lewej pole wyszukiwania.');
+    const send = panel(state('point-search', { stepNo: 3, searchPart: 'button', busy: true, message: MSG_POINT_AGAIN }));
+    expect(send.querySelector('h1')?.textContent).toBe('Kliknij po lewej przycisk, który uruchamia szukanie.');
+    expect(text(send)).toContain(MSG_POINT_AGAIN);
+    for (const el of [field, send]) {
+      expect(buttons(el).map((b) => b.textContent)).toEqual(['Przerwij dodawanie']);
+      expect(text(el)).not.toContain('Sprawdzam…');
+    }
+  });
+
+  it('step 3 asks whether the results are there, with the part as plain text', () => {
+    const el = panel(state('search-sent', { stepNo: 3, firstPhrase: 'bateria <img src=x>' }));
+    expect(el.querySelector('h1')?.textContent).toBe('Czy po lewej widać wyniki dla „bateria <img src=x>”?');
+    expect(el.querySelector('img')).toBeNull();
     expect(eventOf(el, 'Widzę wyniki')).toEqual({ type: 'results-visible' });
+    expect(eventOf(el, 'Nic się nie stało')).toEqual({ type: 'nothing-happened' });
   });
 
   it('step 4 shows the reading and asks whether it matches', () => {
@@ -217,7 +247,7 @@ describe('renderTeach: steps', () => {
 const el = (root: HTMLElement, sel: string): HTMLInputElement | null => root.querySelector<HTMLInputElement>(sel);
 
 describe('renderTeach: buttons and safety', () => {
-  const all: TeachStep[] = ['address', 'login', 'search', 'confirm', 'whats-wrong', 'pick', 'vat', 'currency', 'phrase2', 'checking', 'summary', 'failed', 'done'];
+  const all: TeachStep[] = ['address', 'login', 'search', 'point-search', 'search-sent', 'confirm', 'whats-wrong', 'pick', 'vat', 'currency', 'phrase2', 'checking', 'summary', 'failed', 'done'];
 
   it('offers "Przerwij dodawanie" in every step except done', () => {
     for (const step of all) {

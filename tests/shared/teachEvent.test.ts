@@ -8,7 +8,9 @@ describe('panelEvent', () => {
       { type: 'name', text: 'Sklep' },
       { type: 'logged-in' },
       { type: 'no-login' },
+      { type: 'phrase1', text: 'ekran' },
       { type: 'results-visible' },
+      { type: 'nothing-happened' },
       { type: 'yes' },
       { type: 'no' },
       { type: 'fix', target: 'price' },
@@ -33,6 +35,7 @@ describe('panelEvent', () => {
     for (const e of [
       null, 'yes', 42, {}, { type: 'loaded', ok: true }, { type: 'read', reading: null }, { type: 'checked', notes: [] },
       { type: 'pick-missed' }, { type: 'challenge', on: false }, { type: 'closed' }, { type: 'what' },
+      { type: 'search-pointed', ok: true }, { type: 'phrase1' }, { type: 'phrase1', text: 'x'.repeat(3000) },
       { type: 'address' }, { type: 'address', text: 5 }, { type: 'address', text: 'x'.repeat(3000) },
       { type: 'fix', target: 'everything' }, { type: 'vat', mode: 'half' }, { type: 'currency', currency: 'BTC' },
     ]) {

@@ -22,7 +22,7 @@ export function products(n: number): string {
 
 interface Answer {
   label: string;
-  event: TeachEvent | { type: 'address' | 'phrase2' };
+  event: TeachEvent | { type: 'address' | 'phrase1' | 'phrase2' };
   /** The field whose text goes with the event. */
   input?: string;
   primary?: boolean;
@@ -36,7 +36,7 @@ interface Body {
   details: HTMLElement[];
   answers: Answer[];
   /** A text field shown above the answers. */
-  field?: { name: string; label?: string; placeholder?: string };
+  field?: { name: string; value?: string; label?: string; placeholder?: string };
   /** Whether the editable store name is shown. */
   nameField?: boolean;
   /** The step itself says what is going on; no generic busy line. */
@@ -99,15 +99,30 @@ function body(s: TeachState): Body {
           { label: 'Ta hurtownia nie wymaga logowania', event: { type: 'no-login' } },
         ],
       };
-    case 'search': {
-      const question = node('p', 'question');
-      question.append(
-        'Wyszukaj po lewej część, której ta hurtownia ma dużo, np. baterię. Gdy zobaczysz listę wyników, kliknij ',
-        node('strong', '', 'Widzę wyniki'),
-        '.',
-      );
-      return { details: [question], answers: [{ label: 'Widzę wyniki', event: { type: 'results-visible' }, primary: true }] };
-    }
+    case 'search':
+      return {
+        question:
+          'Wpisz część, której ta hurtownia ma dużo, np. baterię. Jeśli pole wyszukiwania po lewej jest schowane, najpierw je otwórz.',
+        details: [],
+        field: { name: 'phrase1', value: s.firstPhrase, placeholder: 'np. bateria' },
+        answers: [{ label: 'Dalej', event: { type: 'phrase1' }, input: 'phrase1', primary: true }],
+      };
+    case 'point-search':
+      return {
+        question: s.searchPart === 'button' ? 'Kliknij po lewej przycisk, który uruchamia szukanie.' : 'Kliknij po lewej pole wyszukiwania.',
+        details: [],
+        answers: [],
+        quietBusy: true,
+      };
+    case 'search-sent':
+      return {
+        question: `Czy po lewej widać wyniki dla „${s.firstPhrase ?? ''}”?`,
+        details: [],
+        answers: [
+          { label: 'Widzę wyniki', event: { type: 'results-visible' }, primary: true },
+          { label: 'Nic się nie stało', event: { type: 'nothing-happened' } },
+        ],
+      };
     case 'confirm': {
       if (!s.reading) return { details: [], answers: [] };
       const answers: Answer[] = [
@@ -245,7 +260,7 @@ export function renderTeach(container: HTMLElement, s: TeachState): void {
   if (b.question) parts.push(node('h1', 'question', b.question));
   parts.push(...b.details);
   if (b.nameField && !blocked) parts.push(textField('name', s.name ?? '', 'Nazwa hurtowni'));
-  if (b.field) parts.push(textField(b.field.name, '', b.field.label, b.field.placeholder));
+  if (b.field) parts.push(textField(b.field.name, b.field.value ?? '', b.field.label, b.field.placeholder));
   // The failure page already says it in the question.
   if (s.message && s.message !== b.question) parts.push(node('p', 'message', s.message));
   if (s.busy && !s.challenge && !b.quietBusy && s.step !== 'done') parts.push(node('p', 'busy', 'Sprawdzam…'));

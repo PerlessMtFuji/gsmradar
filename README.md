@@ -74,7 +74,7 @@ Stany na pasku: `zaloguj` (sesja wygasła), `wymaga weryfikacji` (sklep pokazał
 1. Otwórz Ustawienia ⚙, w sekcji **Hurtownie do przeszukiwania** kliknij **Dodaj hurtownię**.
 2. Wklej adres hurtowni (musi zaczynać się od `https`). Po lewej pojawi się jej prawdziwa strona, po prawej wąski panel programu z pytaniami.
 3. Zaloguj się po lewej, tak jak zwykle. Jeśli hurtownia nie wymaga logowania, kliknij to w panelu.
-4. Wyszukaj po lewej popularną część, np. baterię. Gdy zobaczysz listę wyników, kliknij **Widzę wyniki**.
+4. Wpisz w panelu popularną część, np. baterię, i kliknij po lewej pole wyszukiwania. Program sam wyszuka tę część. Gdy zobaczysz listę wyników, kliknij **Widzę wyniki**.
 5. Program zaznaczy pierwszy produkt, jego nazwę i cenę. Jeśli się zgadza, kliknij **Tak**. Jeśli nie, kliknij **Nie**, wybierz, co jest złe, i wskaż właściwe miejsce kliknięciem po lewej.
 6. Odpowiedz, czy cena na stronie jest już z VAT (brutto), czy bez (netto). Możesz też odpowiedzieć **Nie wiem** — ceny tej hurtowni będą wtedy pokazywane osobno, bez przeliczania. Jeśli sklep sam podpisuje cenę, program tylko to potwierdzi.
 7. Wyszukaj drugą część. Program sprawdzi, czy odczytuje ją tak samo dobrze.

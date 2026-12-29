@@ -102,6 +102,12 @@ function submitSearch(inputSelector: string, submitSelector: string | null, quer
   return true;
 }
 
+/** The script that sends the search `s` from the page shown now; it answers whether the field was there. */
+export function sendSearchScript(s: Extract<SearchStart, { kind: 'form' }>): string {
+  const args = [s.inputSelector, s.submitSelector ?? null, s.query].map((a) => JSON.stringify(a)).join(',');
+  return `(${submitSearch.toString()})(${args})`;
+}
+
 function firstPresent(selectors: string[]): string | null {
   return selectors.find((s) => document.querySelector(s) !== null) ?? null;
 }
@@ -163,8 +169,7 @@ export function createPageDriver(
           if (movedTo !== null) throw new RefusedError(movedTo);
           await new Promise((resolve) => setTimeout(resolve, 200));
         }
-        const args = [s.inputSelector, s.submitSelector ?? null, s.query].map((a) => JSON.stringify(a)).join(',');
-        const found = await execute(`(${submitSearch.toString()})(${args})`, true);
+        const found = await execute(sendSearchScript(s), true);
         if (!found) throw new Error('nie znaleziono pola wyszukiwania');
       }
     },

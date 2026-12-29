@@ -99,8 +99,8 @@ export interface TeachApi {
 }
 
 const MAX_PANEL_TEXT = 2000;
-const NO_FIELDS = ['logged-in', 'no-login', 'results-visible', 'yes', 'no', 'no-availability', 'save', 'cancel', 'save-diagnostics'] as const;
-const TEXT_EVENTS = ['address', 'name', 'phrase2'] as const;
+const NO_FIELDS = ['logged-in', 'no-login', 'results-visible', 'nothing-happened', 'yes', 'no', 'no-availability', 'save', 'cancel', 'save-diagnostics'] as const;
+const TEXT_EVENTS = ['address', 'name', 'phrase1', 'phrase2'] as const;
 const FIX_TARGETS: readonly FixTarget[] = ['title', 'price', 'availability', 'cards', 'wrong-results'];
 const VAT_MODES: readonly VatMode[] = ['netto', 'brutto', 'nieznane'];
 const CURRENCIES: readonly Currency[] = ['PLN', 'EUR', 'USD', 'GBP'];

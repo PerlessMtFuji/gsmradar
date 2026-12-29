@@ -25,6 +25,7 @@ import { removeStore } from './removeStore';
 import { createSearchSession } from './searchSession';
 import { prepareSecurityCheck, runSecurityCheck } from './securityCheck';
 import './securityScenarios';
+import './securityWizard';
 import { isSelector, loadLexicon, loadRecipes, loadSettings, resetLexicon, saveLexicon, saveRecipes, saveSettings } from './settings';
 import { runSmoke } from './smoke';
 import { clearStoreSession, closeStoreWindow, logTimeout, onStoreWindowLeft, openLoginPage, openStoreWindow, revealSearchWindow } from './storeWindows';

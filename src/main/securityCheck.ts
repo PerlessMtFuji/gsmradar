@@ -1,6 +1,7 @@
-// Developer mode `--security-check <scenario> <profile> [start]`: runs one scenario of securityScenarios.ts on the real
-// program code in a throw-away profile. The stores are faked inside the program, so nothing ever reaches the network,
-// and only the user's answers to questions are faked besides. scripts/electron-check.mjs runs them all.
+// Developer mode `--security-check <scenario> <profile> [start]`: runs one scenario of securityScenarios.ts or
+// securityWizard.ts on the real program code in a throw-away profile. The stores are faked inside the program, so nothing
+// ever reaches the network, and only the user's answers to questions are faked besides. scripts/electron-check.mjs runs
+// them all.
 import { app, BrowserWindow, dialog, shell } from 'electron';
 import { mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';

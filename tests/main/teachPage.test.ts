@@ -3,7 +3,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({}));
-const { cleanObservation, createTeachPage, pageScripts, waitForCard } = await import('../../src/main/teachPage');
+const { SearchFieldMissing } = await import('../../src/core/teachController');
+const { createTeachPage, pageScripts, waitForCard } = await import('../../src/main/teachPage');
 
 const run = (code: string): unknown => window.eval(code);
 // jsdom cannot navigate: test pages never really submit.
@@ -20,99 +21,103 @@ const enter = (el: Element): boolean =>
   el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
 
 afterEach(() => {
-  run(pageScripts.stopWatch);
   run(pageScripts.highlight(null));
+  run('delete window.__wcTeach');
   document.body.innerHTML = '';
 });
 
-describe('watch / stopWatch', () => {
-  it('gives the phrase and the field after typing and Enter', () => {
-    document.body.innerHTML = '<header><div class="search"><input name="q" class="search-input"></div></header>';
-    const input = document.querySelector('input')!;
-    run(pageScripts.watch);
-    type(input, 'bateria iphone');
-    enter(input);
-    const seen = run(pageScripts.stopWatch) as { query: string; pageUrl: string; inputSelector: string; submitSelector?: string };
-    expect(seen.query).toBe('bateria iphone');
-    expect(seen.pageUrl).toBe(location.href);
-    expect(document.querySelectorAll(seen.inputSelector)).toHaveLength(1);
-    expect(document.querySelector(seen.inputSelector)).toBe(input);
-    expect(seen.submitSelector).toBeUndefined();
+/** What the user pointing at `el` gives. */
+function pointAt(part: 'field' | 'button', el: Element): string | null {
+  for (const old of document.querySelectorAll('[data-wc-pick]')) old.removeAttribute('data-wc-pick');
+  el.setAttribute('data-wc-pick', '1');
+  return run(pageScripts.pointed(part)) as string | null;
+}
+const $ = (selector: string): HTMLElement => document.querySelector<HTMLElement>(selector)!;
+const found = (selector: string | null): Element[] => (selector === null ? [] : [...document.querySelectorAll(selector)]);
+
+describe('what the page scripts never do', () => {
+  it('has no script that watches the page', () => {
+    for (const gone of ['watch', 'stopWatch', 'peekWatch']) expect(pageScripts).not.toHaveProperty(gone);
   });
 
-  it('remembers the button that submitted the search', () => {
+  it.each([
+    ['a one-time code', '<form><input name="otp"><button>Dalej</button></form>'],
+    ['the first step of a login', '<form action="/login"><input name="login" type="text"><button>Dalej</button></form>'],
+    ['a password shown on a click', '<form><input name="haslo" type="password"><button>Zaloguj</button></form>'],
+    ['a login without a form', '<div><input name="konto" type="text"><input type="password"><button>Zaloguj</button></div>'],
+  ])('%s typed in the page goes nowhere', (_name, html) => {
+    const logged = (['debug', 'log', 'info', 'warn', 'error'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => undefined));
+    document.body.innerHTML = html;
+    const answers: unknown[] = [];
+    for (const input of document.querySelectorAll('input')) {
+      if (input.name === 'haslo') input.type = 'text';
+      type(input, '123456');
+      enter(input);
+      answers.push(pointAt('field', input), pointAt('button', input), pointAt('button', $('button')));
+      run(pageScripts.pick);
+      type(input, '1234567');
+      enter(input);
+      run(pageScripts.stopPick);
+    }
+    $('button').click();
+    for (const answer of answers) expect(answer === null || typeof answer === 'string').toBe(true);
+    expect(JSON.stringify(answers)).not.toContain('123456');
+    expect(run('JSON.stringify(window.__wcTeach)')).not.toContain('123456');
+    for (const spy of logged) {
+      expect(spy).not.toHaveBeenCalled();
+      spy.mockRestore();
+    }
+  });
+});
+
+describe('pointed: the search field', () => {
+  it('gives a selector of exactly that field, and nothing else', () => {
+    document.body.innerHTML = '<header><div class="search"><input class="search-input"></div></header><input class="search-input">';
+    const answer = pointAt('field', $('header input'));
+    expect(found(answer)).toEqual([$('header input')]);
+  });
+
+  it('takes a frame or a label with one field in it for the field', () => {
     document.body.innerHTML =
-      '<form id="szukaj"><input type="search" id="fraza"><button type="submit" class="go">Szukaj</button></form>' +
-      '<form><input type="text"><button type="submit" class="go">Inne</button></form>';
-    const input = document.querySelector<HTMLInputElement>('#fraza')!;
-    const button = document.querySelector<HTMLButtonElement>('#szukaj button')!;
-    run(pageScripts.watch);
-    type(input, 'lcd');
-    button.click();
-    const seen = run(pageScripts.stopWatch) as { query: string; inputSelector: string; submitSelector?: string };
-    expect(seen.query).toBe('lcd');
-    expect(document.querySelector(seen.inputSelector)).toBe(input);
-    expect(seen.submitSelector).toBeDefined();
-    expect(document.querySelectorAll(seen.submitSelector!)).toHaveLength(1);
-    expect(document.querySelector(seen.submitSelector!)).toBe(button);
+      '<div id="ramka"><span id="ikona"><i></i></span><div><input id="q" type="search"><input type="hidden" name="token"><button>Szukaj</button></div></div>' +
+      '<label id="w"><span id="napis">Szukaj</span><input id="r"></label><label id="dla" for="s"><b id="tekst">Szukaj</b></label><p><input id="s"></p>';
+    for (const [clicked, field] of [['#ramka', '#q'], ['#w', '#r'], ['#napis', '#r'], ['#dla', '#s'], ['#tekst', '#s']] as const) {
+      expect(found(pointAt('field', $(clicked))), clicked).toEqual([$(field)]);
+    }
+    expect(pointAt('field', $('#ikona'))).toBeNull();
+    expect(pointAt('field', $('button'))).toBeNull();
   });
 
-  it('gives nothing for typing in a form with a password field', () => {
+  it('gives nothing for a frame with two fields, or when nothing was clicked', () => {
+    document.body.innerHTML = '<div id="ramka"><input id="a"><input id="b"></div>';
+    expect(pointAt('field', $('#ramka'))).toBeNull();
+    $('#ramka').removeAttribute('data-wc-pick');
+    expect(run(pageScripts.pointed('field'))).toBeNull();
+    expect(run(pageScripts.pointed('button'))).toBeNull();
+  });
+
+  it('refuses passwords, fields of a login and account fields', () => {
     document.body.innerHTML =
-      '<form><input name="login" type="text"><input name="pass" type="password"><button>Zaloguj</button></form>';
-    const [login, pass] = [...document.querySelectorAll('input')];
-    run(pageScripts.watch);
-    type(login!, 'jan@example.com');
-    enter(login!);
-    type(pass!, 'tajne-haslo');
-    enter(pass!);
-    document.querySelector('button')!.click();
-    expect(run(pageScripts.stopWatch)).toBeNull();
+      '<form><input id="login"><input id="haslo" type="password"></form>' +
+      '<form><input id="szukaj" type="search" name="q"><input type="password"></form>' +
+      '<div class="login"><div id="obok"><input id="u"></div><div><input type="password"></div></div>' +
+      '<input id="mail" type="email"><input id="konto" autocomplete="username"><input id="kod" autocomplete="one-time-code"><textarea id="t"></textarea>';
+    for (const id of ['login', 'haslo', 'szukaj', 'obok', 'u', 'mail', 'konto', 'kod', 't']) {
+      expect(pointAt('field', $(`#${id}`)), id).toBeNull();
+    }
+    expect(pointAt('field', $('form'))).toBeNull();
   });
 
-  it('never reads a password field, even outside a form', () => {
-    document.body.innerHTML = '<input id="p" type="password"><input id="q" type="text">';
-    const pass = document.querySelector<HTMLInputElement>('#p')!;
-    run(pageScripts.watch);
-    type(pass, 'tajne-haslo');
-    enter(pass);
-    expect(run(pageScripts.stopWatch)).toBeNull();
-
-    run(pageScripts.watch);
-    type(document.querySelector<HTMLInputElement>('#q')!, 'bateria');
-    type(pass, 'tajne-haslo');
-    enter(pass);
-    const seen = run(pageScripts.stopWatch);
-    expect(JSON.stringify(seen ?? null)).not.toContain('tajne-haslo');
-  });
-
-  it('ignores a field next to a password field when there is no form', () => {
-    document.body.innerHTML = '<div class="login"><div><input id="u" type="text"></div><div><input type="password"></div><button>Zaloguj</button></div>';
-    const user = document.querySelector<HTMLInputElement>('#u')!;
-    run(pageScripts.watch);
-    type(user, 'jan.kowalski');
-    enter(user);
-    document.querySelector('button')!.click();
-    expect(run(pageScripts.stopWatch)).toBeNull();
-  });
-
-  it('records a search box that sits next to a login widget in the header', () => {
+  it('takes a search box that sits next to a login widget in the header', () => {
     document.body.innerHTML =
       '<header><div class="top">' +
       '<form class="szukaj"><input name="q" placeholder="Szukaj produktu"><button type="submit">Szukaj</button></form>' +
       '<div class="login"><input id="u" type="text"><input type="password"><button>Zaloguj</button></div>' +
       '</div></header>';
-    const search = document.querySelector<HTMLInputElement>('input[name="q"]')!;
-    run(pageScripts.watch);
-    type(search, 'bateria');
-    enter(search);
-    const seen = run(pageScripts.stopWatch) as { query: string; inputSelector: string } | null;
-    expect(seen?.query).toBe('bateria');
-    expect(document.querySelector(seen!.inputSelector)).toBe(search);
+    for (const clicked of ['input[name="q"]', 'form', 'header']) expect(found(pointAt('field', $(clicked))), clicked).toEqual([$('input[name="q"]')]);
   });
 
   it('every way a field looks like a search box exempts it from the nearby-password rule', () => {
-    const near = (field: string) => `<div><div>${field}<input type="password"></div></div>`;
     for (const field of [
       '<input type="search">',
       '<input role="searchbox">',
@@ -123,49 +128,32 @@ describe('watch / stopWatch', () => {
       '<input name="q">',
       '<input id="s">',
     ]) {
-      document.body.innerHTML = near(field);
-      const input = document.querySelector<HTMLInputElement>('input:not([type=password])')!;
-      run(pageScripts.watch);
-      type(input, 'lcd');
-      enter(input);
-      expect((run(pageScripts.stopWatch) as { query: string } | null)?.query, field).toBe('lcd');
+      document.body.innerHTML = `<div><div>${field}<input type="password"></div></div>`;
+      const input = $('input:not([type=password])');
+      expect(found(pointAt('field', input)), field).toEqual([input]);
+    }
+  });
+});
+
+describe('pointed: the button', () => {
+  it('gives the nearest element that takes clicks', () => {
+    document.body.innerHTML =
+      '<form id="a"><button><svg><path/></svg></button></form><form id="b"><button><i></i></button><input type="submit"><input type="image"></form>' +
+      '<a id="odnosnik"><span></span></a><div role="button" id="rola"><b></b></div>';
+    for (const [clicked, button] of [
+      ['path', '#a button'], ['#b i', '#b button'], ['[type=submit]', '[type=submit]'], ['[type=image]', '[type=image]'], ['span', '#odnosnik'], ['b', '#rola'],
+    ] as const) {
+      expect(found(pointAt('button', $(clicked))), clicked).toEqual([$(button)]);
     }
   });
 
-  it('still skips a search box inside a form that has a password field', () => {
-    document.body.innerHTML = '<form><input type="search" name="q"><input type="password"></form>';
-    const input = document.querySelector<HTMLInputElement>('input[name="q"]')!;
-    run(pageScripts.watch);
-    type(input, 'lcd');
-    enter(input);
-    expect(run(pageScripts.stopWatch)).toBeNull();
-  });
-
-  it('ignores account fields such as e-mail', () => {
-    document.body.innerHTML = '<input type="email" id="m"><input type="text" autocomplete="username" id="u">';
-    run(pageScripts.watch);
-    for (const id of ['m', 'u']) {
-      const f = document.getElementById(id) as HTMLInputElement;
-      type(f, 'jan@example.com');
-      enter(f);
-    }
-    expect(run(pageScripts.stopWatch)).toBeNull();
-  });
-
-  it('stops listening after stopWatch and can watch again', () => {
-    document.body.innerHTML = '<input id="q">';
-    const input = document.querySelector('input')!;
-    run(pageScripts.watch);
-    run(pageScripts.stopWatch);
-    type(input, 'lcd');
-    enter(input);
-    expect(run(pageScripts.stopWatch)).toBeNull();
-    run(pageScripts.watch);
-    run(pageScripts.watch); // a second watch does not add a second set of listeners
-    type(input, 'ekran');
-    enter(input);
-    expect((run(pageScripts.peekWatch) as { query: string }).query).toBe('ekran');
-    expect((run(pageScripts.stopWatch) as { query: string }).query).toBe('ekran');
+  it('takes an element with nothing to tell it is a button as it is, but never a field or the whole page', () => {
+    document.body.innerHTML = '<div class="lupa"><svg><path/></svg></div><input id="q">';
+    // Only an HTML element can be clicked by the program.
+    expect(found(pointAt('button', $('path')))).toEqual([$('.lupa')]);
+    expect(pointAt('button', $('#q'))).toBeNull();
+    expect(pointAt('button', document.body)).toBeNull();
+    document.body.removeAttribute('data-wc-pick');
   });
 });
 
@@ -275,24 +263,6 @@ describe('highlight and snapshot', () => {
 });
 
 describe('main process side', () => {
-  it('keeps an observation only with the expected shape', () => {
-    const ok = { query: 'lcd', pageUrl: 'https://sklep.pl/', inputSelector: 'input[name="q"]' };
-    expect(cleanObservation(ok)).toEqual(ok);
-    expect(cleanObservation({ ...ok, submitSelector: 'button', extra: 1 })).toEqual({ ...ok, submitSelector: 'button' });
-    for (const bad of [null, 'x', { ...ok, query: '' }, { ...ok, query: 'x'.repeat(201) }, { ...ok, inputSelector: 5 }, { ...ok, submitSelector: {} }]) {
-      expect(cleanObservation(bad)).toBeNull();
-    }
-  });
-
-  it('shortens a long start page to what a saved store may hold', () => {
-    const ok = { query: 'lcd', pageUrl: `https://sklep.pl/start?utm=${'x'.repeat(900)}`, inputSelector: 'input[name="q"]' };
-    expect(cleanObservation(ok)).toEqual({ ...ok, pageUrl: 'https://sklep.pl/start' });
-    expect(cleanObservation({ ...ok, pageUrl: 'https://jan:DEMO@sklep.pl/start?sid=DEMO&page=2#DEMO' })).toEqual({ ...ok, pageUrl: 'https://sklep.pl/start?page=2' });
-    expect(cleanObservation({ ...ok, pageUrl: 'nie adres' })).toBeNull();
-    expect(cleanObservation({ ...ok, pageUrl: `not an address ${'x'.repeat(600)}` })).toBeNull();
-    expect(cleanObservation({ ...ok, pageUrl: 'x'.repeat(5000) })).toBeNull();
-  });
-
   it('waits for cards, says a verification first, and gives up at the deadline', async () => {
     const seen: string[][] = [];
     const probe = (hits: Array<string | null>) => ({
@@ -315,7 +285,7 @@ describe('only in the store', () => {
   /** A page whose scripts are only written down; `answer` says what they return. */
   function fakePage(url: string, answer: (code: string) => unknown = () => null) {
     const ran: string[] = [];
-    const listeners = new Map<string, () => void>();
+    const ready = new Set<() => void>();
     const run = async (code: string): Promise<unknown> => {
       ran.push(`${wc.url} ${code}`);
       return answer(code);
@@ -329,15 +299,14 @@ describe('only in the store', () => {
       isLoading: () => wc.loading,
       isLoadingMainFrame: () => wc.loading,
       isDestroyed: () => wc.destroyed,
-      on: (event: string, cb: () => void) => void listeners.set(event, cb),
-      once: () => undefined,
-      off: (event: string) => void listeners.delete(event),
+      once: (_event: string, cb: () => void) => void ready.add(cb),
+      off: (_event: string, cb: () => void) => void ready.delete(cb),
       executeJavaScript: (code: string) => run(code),
       executeJavaScriptInIsolatedWorld: (_world: number, [{ code }]: [{ code: string }]) => run(code),
     };
     const guard = { load: vi.fn(async (_url: string): Promise<void> => undefined), refusedHost: (): string | null => null };
     const page = createTeachPage(wc as unknown as Electron.WebContents, HOME, guard);
-    return { wc, ran, guard, page, emit: (event: string) => listeners.get(event)?.() };
+    return { wc, ran, guard, page, domReady: () => ready.forEach((cb) => cb()) };
   }
 
   it.each([SSO, 'https://sklep.pl.example/', 'http://sklep.pl/', '', 'about:blank'])('runs nothing on %j', async (url) => {
@@ -346,11 +315,9 @@ describe('only in the store', () => {
     await t.page.highlight({ card: '.card', fields: [] });
     await t.page.highlight(null);
     const picking = t.page.pick();
-    await t.page.watchSearch();
-    t.emit('dom-ready');
+    await expect(t.page.pointed('field')).rejects.toThrow();
     expect(await t.page.search({ kind: 'url', url: `${HOME}szukaj` }, '.card', 250)).toBe('nothing');
     expect(await t.page.search({ kind: 'url', url: `${HOME}szukaj` }, '.card', 250, { settleMs: 50 })).toBe('nothing');
-    expect(await t.page.stopWatch()).toBeNull();
     await t.page.stopPick();
     expect(await picking).toBe('superseded');
     expect(t.ran).toEqual([]);
@@ -439,5 +406,108 @@ describe('only in the store', () => {
     expect(await t.page.load(HOME)).toMatchObject({ movedTo: 'https://sklep.com.pl/' });
     t.guard.refusedHost = () => null;
     expect(await t.page.load(HOME)).toEqual({ ok: true, title: 'Sklep', url: HOME });
+  });
+
+  describe('what was pointed at', () => {
+    it.each([null, 5, '', {}, { selector: 'input' }, 'x'.repeat(501)])('refuses the answer %j', async (answer) => {
+      expect(await fakePage(HOME, () => answer).page.pointed('field')).toBeNull();
+    });
+
+    it('takes the address from the program and cleans it', async () => {
+      const t = fakePage('https://sklep.pl/start?page=2&sid=DEMO&utm=x#DEMO', () => 'input[name="q"]');
+      expect(await t.page.pointed('button')).toEqual({ selector: 'input[name="q"]', pageUrl: 'https://sklep.pl/start?page=2' });
+      expect(t.ran).toEqual([`${t.wc.url} ${pageScripts.pointed('button')}`]);
+    });
+  });
+
+  describe('begin', () => {
+    const START = { kind: 'form', url: HOME, inputSelector: '#q', query: 'lcd' } as const;
+    /** A page where the field is there while `field()` holds. */
+    const searchable = (field: () => boolean, sent: () => void = () => undefined) => {
+      const t = fakePage(HOME, (code) => {
+        if (!code.includes('dispatchEvent')) return field() ? '#q' : null;
+        if (field()) sent();
+        return field();
+      });
+      const typed = (): string[] => t.ran.filter((r) => r.includes('dispatchEvent'));
+      return { ...t, typed };
+    };
+
+    it('opens the page and sends the phrase as an ordinary search does', async () => {
+      const t = searchable(() => true);
+      await t.page.begin(START);
+      expect(t.guard.load).toHaveBeenCalledWith(HOME);
+      expect(t.typed()).toHaveLength(1);
+      expect(t.typed()[0]).toMatch(/\("#q",null,"lcd"\)$/);
+    });
+
+    it('waits for the page the search leads to', async () => {
+      const t = searchable(() => true, () => {
+        t.wc.loading = true;
+        setTimeout(() => (t.wc.loading = false), 900);
+      });
+      const from = Date.now();
+      await t.page.begin(START);
+      expect(Date.now() - from).toBeGreaterThan(850);
+    });
+
+    it('does not wait for every picture of that page', async () => {
+      const t: ReturnType<typeof searchable> = searchable(() => true, () => {
+        t.wc.loading = true;
+        setTimeout(() => t.domReady(), 100);
+      });
+      await t.page.begin(START);
+      expect(t.wc.loading).toBe(true);
+    });
+
+    it.each<[string, (t: ReturnType<typeof fakePage>) => void]>([
+      ['a refused address', (t) => (t.guard.refusedHost = () => 'obcy.pl')],
+      ['a page outside the store', (t) => (t.wc.url = SSO)],
+      ['a page that is gone', (t) => (t.wc.destroyed = true)],
+    ])('fails on %s, now or later', async (_name, leave) => {
+      const t: ReturnType<typeof searchable> = searchable(() => true, () => setTimeout(() => leave(t), 100));
+      await expect(t.page.begin(START)).rejects.not.toBeInstanceOf(SearchFieldMissing);
+      const ran = t.ran.length;
+      await expect(t.page.snapshot()).rejects.toThrow();
+      expect(t.ran).toHaveLength(ran);
+    });
+
+    it('reads nothing when the page wanted to leave the store later on, until the wizard does something else', async () => {
+      const t = fakePage(HOME, (code) => (code === pageScripts.snapshot ? '<html></html>' : code.includes('dispatchEvent') ? true : '#q'));
+      await t.page.begin(START);
+      t.guard.refusedHost = () => 'obcy.pl';
+      await expect(t.page.snapshot()).rejects.toThrow();
+      expect(t.ran.some((r) => r.endsWith(pageScripts.snapshot))).toBe(false);
+      await t.page.stopPick();
+      const picking = t.page.pick();
+      await t.page.stopPick();
+      await picking;
+      expect(await t.page.snapshot()).toMatchObject({ url: HOME });
+    });
+
+    it('types into the page as it is when the field only comes up once the user opens it', async () => {
+      vi.useFakeTimers();
+      try {
+        let open = false;
+        const t = searchable(() => open);
+        const first = expect(t.page.begin(START)).rejects.toBeInstanceOf(SearchFieldMissing);
+        await vi.advanceTimersByTimeAsync(11_000);
+        await first;
+        expect(t.guard.load).toHaveBeenCalledTimes(1);
+        open = true;
+        const second = t.page.begin(START);
+        await vi.advanceTimersByTimeAsync(2000);
+        await second;
+        expect(t.guard.load).toHaveBeenCalledTimes(1);
+        expect(t.typed()).toHaveLength(2);
+        // Another field is tried the ordinary way first.
+        const other = t.page.begin({ ...START, inputSelector: '#inne' });
+        await vi.advanceTimersByTimeAsync(2000);
+        await other;
+        expect(t.guard.load).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });

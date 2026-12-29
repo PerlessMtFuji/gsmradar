@@ -60,7 +60,8 @@ function decodeUnits(raw: string): Unit[] {
 const BEFORE_VALUE = new Set(['/', '=', '?', '&']);
 const AFTER_VALUE = new Set(['/', '&', '#', '?', ';', '.']);
 
-function formSearch(o: SearchObservation): RecipeSearch {
+/** "Type into the field": how the wizard tries the first search, and how a store without a safe address is saved. */
+export function formSearch(o: Omit<SearchObservation, 'query' | 'resultUrl'>): Extract<RecipeSearch, { kind: 'form' }> {
   return {
     kind: 'form',
     url: cleanPageUrl(siteRoot(o.pageUrl) ?? '', o.pageUrl),
@@ -102,6 +103,17 @@ export function searchFromObservation(o: SearchObservation): RecipeSearch {
   if (!BEFORE_VALUE.has(before) || (after !== '' && !AFTER_VALUE.has(after))) return formSearch(o);
   const template = cleanTemplate(`https://${page.host}/`, `${raw.slice(0, hit.start)}{query}${raw.slice(hit.end)}`);
   return template ? { kind: 'url', template } : formSearch(o);
+}
+
+/** Whether an address holds the phrase searched for, also inside an address it carries (`back=%2Fszukaj%3Fq%3D...`). */
+export function holdsPhrase(url: string, phrase: string): boolean {
+  const words = normalize(phrase);
+  let text = url;
+  for (let depth = 0; depth < 3; depth++) {
+    text = decodeUnits(text).map((u) => u.ch).join('');
+    if (normalize(text).includes(words)) return true;
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

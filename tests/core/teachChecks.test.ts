@@ -10,6 +10,7 @@ import {
   findLoggedInSelector,
   NONSENSE_QUERY,
   priceRate,
+  holdsPhrase,
   searchFromObservation,
   type SearchObservation,
 } from '../../src/core/teachChecks';
@@ -20,6 +21,19 @@ import { loadFixture } from '../adapters/contract';
 /** Saved store pages are large: parsing and comparing them can take seconds under the full parallel run. */
 const SLOW = 20_000;
 const html = (body: string): Document => new JSDOM(`<!DOCTYPE html><html><body>${body}</body></html>`).window.document;
+
+describe('holdsPhrase', () => {
+  it.each([
+    'https://x.pl/szukaj?q=lcd+iPhone',
+    'https://x.pl/szukaj/LCD%20iphone/2',
+    'https://x.pl/login?back=%2Fszukaj%3Fq%3Dlcd%2Biphone',
+    'https://x.pl/login?back=%2Fszukaj%3Fq%3Dlcd%2520iphone',
+  ])('finds it in %s', (url) => expect(holdsPhrase(url, 'lcd iphone')).toBe(true));
+  it.each(['https://x.pl/logowanie', 'https://x.pl/login?back=moje-konto', 'https://x.pl/%zz?q=lcd'])('does not find it in %s', (url) =>
+    expect(holdsPhrase(url, 'lcd iphone')).toBe(false),
+  );
+  it('reads Polish letters', () => expect(holdsPhrase('https://x.pl/szukaj?q=ta%C5%9Bma', 'Taśma')).toBe(true));
+});
 
 describe('searchFromObservation', () => {
   const obs = (query: string, resultUrl: string): SearchObservation => ({

@@ -1,0 +1,420 @@
+// What the store wizard does with the pages of a store, tried on a real Electron with faked stores.
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { BaseWindow, session, type WebContents, type WebContentsView } from 'electron';
+import { createStoreRegistry } from '../core/recipeStore';
+import { NONSENSE_QUERY } from '../core/teachChecks';
+import { NOTE_NO_LOGIN_MARKER } from '../core/teachController';
+import { MSG_ALREADY_KNOWN, MSG_LOAD_FAILED, MSG_NO_RESULTS_SEARCH, MSG_POINT_AGAIN } from '../core/teachFlow';
+import type { StoreRecipe } from '../shared/recipe';
+import { DEFAULT_SETTINGS } from '../shared/types';
+import { storePartition } from './electronDriver';
+import { type CheckTools, page, redirect, scenario, sleep } from './securityCheck';
+import { ALLOW, CANCEL, click, HOME, IN_BROWSER, moved, press, question, run, SETTLE_MS, textOf } from './securityScenarios';
+import { loadRecipes, saveRecipes } from './settings';
+import type { TeachMode } from './teachTarget';
+import { openTeachWindow } from './teachWindow';
+
+interface Wizard {
+  win: BaseWindow;
+  /** The store page on the left, as it is now. */
+  store(): WebContentsView;
+  /** Waits until the panel says `text`. */
+  says(text: string): Promise<void>;
+  /** Types into the panel's field, when given, and clicks its button. */
+  answer(label: string, typed?: string): Promise<void>;
+  /** Cancels and waits until the window is gone. */
+  cancel(): Promise<void>;
+}
+
+/** The real wizard with an empty list of stores, except `known` and `taught`. What it saves goes to the profile. */
+async function wizard(t: CheckTools, o: { mode?: TeachMode; known?: string; taught?: StoreRecipe } = {}): Promise<Wizard> {
+  const registry = createStoreRegistry({
+    builtIn: o.known ? [t.store({ homeUrl: o.known })] : [],
+    load: () => (o.taught ? [o.taught] : []),
+    save: saveRecipes,
+  });
+  const before = BaseWindow.getAllWindows();
+  openTeachWindow({ registry, getSettings: () => DEFAULT_SETTINGS }, o.mode ?? { kind: 'new' });
+  const win = BaseWindow.getAllWindows().find((w) => !before.includes(w));
+  if (!win) throw new Error('kreator się nie otworzył');
+  const views = (): WebContentsView[] => win.contentView.children as WebContentsView[];
+  const panel = views()[0]!;
+  const says = async (text: string): Promise<void> => {
+    let said: unknown;
+    await t.until(`panel: „${text}”`, async () => String((said = await textOf(panel))).includes(text), 20_000).catch((e: Error) => {
+      throw new Error(`${e.message}; jest „${String(said)}”`);
+    });
+  };
+  const answer = async (label: string, typed?: string): Promise<void> => {
+    if (typed !== undefined) await run(panel, `document.querySelector('input:not([name="name"])').value = ${JSON.stringify(typed)}`);
+    const clicked = `(() => {
+      const b = [...document.querySelectorAll('button')].find((x) => x.textContent === ${JSON.stringify(label)} && !x.disabled);
+      b?.click();
+      return b !== undefined;
+    })()`;
+    await t.until(`przycisk „${label}”`, () => run(panel, clicked));
+  };
+  return {
+    win,
+    store: () => views().find((v) => v !== panel)!,
+    says,
+    answer,
+    async cancel() {
+      await answer('Przerwij dodawanie');
+      await t.until('zamknięcie kreatora', () => win.isDestroyed());
+    },
+  };
+}
+
+/** Waits until a click on the store page points at something for the wizard. */
+const pointing = (t: CheckTools, store: WebContentsView): Promise<void> =>
+  t.until('wskazywanie', () => run(store, `document.querySelector('[data-wc-overlay="pick"]') !== null`));
+async function pointAt(t: CheckTools, store: WebContentsView, selector: string): Promise<void> {
+  await pointing(t, store);
+  await click(store, selector);
+}
+
+const searchForm = '<form action="/szukaj"><input type="search" name="q"><button>Szukaj</button></form>';
+const product = (name: string, i: number): string =>
+  `<li class="produkt"><a class="nazwa" href="/p/${i}">${name} numer ${i}</a> <span class="cena">1${i},00 zł brutto</span></li>`;
+/** What the faked store finds for `q`: four products, and none for the wizard's nonsense phrase. */
+const results = (q: string): string =>
+  `<main>${q === NONSENSE_QUERY ? '<p class="pusto">Brak wyników</p>' : `<ul>${[1, 2, 3, 4].map((i) => product(q, i)).join('')}</ul>`}</main>`;
+
+/** From the first reading to the summary; the store shows its VAT. */
+async function confirmAll(w: Wizard): Promise<void> {
+  await w.says('Znalazłem 4 produkty.');
+  await w.answer('Tak');
+  await w.answer('Zgadza się');
+  await w.answer('Sprawdź', 'ekran');
+  await w.says('Znalazłem 4 produkty.');
+  await w.answer('Tak');
+  await w.says('Wszystko sprawdzone.');
+}
+
+/** Writes down every script the program runs in the page, with where the page was then and once the script had run. */
+function recordScripts(wc: WebContents): { url: string; code: string }[] {
+  const ran: { url: string; code: string }[] = [];
+  const record =
+    <A extends unknown[]>(original: (...args: A) => Promise<unknown>) =>
+    async (...args: A): Promise<unknown> => {
+      const code = JSON.stringify(args).slice(0, 60);
+      ran.push({ url: wc.getURL(), code });
+      try {
+        return await original.apply(wc, args);
+      } finally {
+        if (!wc.isDestroyed()) ran.push({ url: wc.getURL(), code });
+      }
+    };
+  wc.executeJavaScript = record(wc.executeJavaScript) as typeof wc.executeJavaScript;
+  wc.executeJavaScriptInIsolatedWorld = record(wc.executeJavaScriptInIsolatedWorld) as typeof wc.executeJavaScriptInIsolatedWorld;
+  return ran;
+}
+
+const folderOf = (storeId: string): string => storePartition(storeId).replace('persist:', '');
+
+scenario('kreator-przeniesienie', async (t) => {
+  const NEW = 'sklep.com.test';
+  const cookiesOf = async (id: string): Promise<number> => (await session.fromPartition(storePartition(id)).cookies.get({})).length;
+  const cookie = `<script>document.cookie = 'wizyta=PROBA; max-age=9999'</script>`;
+  t.site('sklep.test', () => redirect(`http://${NEW}/start`));
+  t.site('skrypt.test', () => page(`${cookie}<script>location.href = 'https://${NEW}/'</script>`));
+  t.site(NEW, () => page(`${cookie}nowy sklep`, 'Nowy sklep'));
+
+  for (const [address, id] of [['sklep.test', 'u-sklep-test'], ['skrypt.test', 'u-skrypt-test']] as const) {
+    const w = await wizard(t);
+    t.equal('tytuł bez strony', w.win.getTitle(), 'Dodaj hurtownię');
+    await w.says('Wklej adres hurtowni.');
+    await w.answer('Dalej', address);
+    await w.says(`Zaloguj się po lewej na stronie ${NEW}.`);
+    t.equal('strona po lewej', w.store().webContents.getURL(), `https://${NEW}/`);
+    t.equal('tytuł okna', w.win.getTitle(), `${NEW} — Dodaj hurtownię`);
+    t.equal('sesje żądań do nowego adresu', [...new Set(t.requestsTo(NEW).map((r) => r.session))], [folderOf('u-sklep-com-test')]);
+    t.equal('sesje żądań do starego adresu', [...new Set(t.requestsTo(address).map((r) => r.session))], [folderOf(id)]);
+    await t.until('ciasteczko nowego sklepu', () => cookiesOf('u-sklep-com-test'));
+    await w.cancel();
+    await t.until('czyste sesje', async () => (await cookiesOf('u-sklep-com-test')) + (await cookiesOf(id)) === 0);
+  }
+
+  // Two addresses that point at each other end with a message; so does a move to a store already on the list.
+  t.site('raz.test', () => redirect('https://dwa.test/'));
+  t.site('dwa.test', () => redirect('http://raz.test/'));
+  t.site('stary.test', () => redirect('https://znany.test/'));
+  const w = await wizard(t, { known: 'https://znany.test/' });
+  await w.says('Wklej adres hurtowni.');
+  await w.answer('Dalej', 'raz.test');
+  await w.says(MSG_LOAD_FAILED);
+  t.equal('żądania w pętli', [t.requestsTo('raz.test').length, t.requestsTo('dwa.test').length], [2, 2]);
+  await w.answer('Dalej', 'stary.test');
+  await w.says(MSG_ALREADY_KNOWN);
+  t.equal('żądania do znanej hurtowni', t.requestsTo('znany.test'), []);
+  t.equal('tytuł bez strony', w.win.getTitle(), 'Dodaj hurtownię');
+  await w.cancel();
+  t.equal('pytania w kroku adresu', t.questions, []);
+
+  // A store being taught again keeps its address: the user is asked, and the empty page says why.
+  const taught: StoreRecipe = {
+    version: 1, id: 'u-stary-test', name: 'Stary', homeUrl: 'https://stary.test/', loginUrl: 'https://stary.test/', taughtAt: '2026-12-29',
+    currency: 'PLN', vatMode: 'brutto', search: { kind: 'url', template: 'https://stary.test/szukaj?q={query}' }, card: '.produkt',
+    fields: { title: { selector: '.nazwa' }, url: { selector: 'a', attr: 'href' }, price: { selector: '.cena' } },
+    empty: { unsure: true }, login: { mode: 'none' }, priceRate: 1,
+  };
+  const again = await wizard(t, { mode: { kind: 'reteach', id: taught.id }, taught });
+  await again.says('Zaloguj się po lewej na stronie stary.test.');
+  await t.until('powód w pustej stronie', async () => (await textOf(again.store())) === `Stary: ${moved('znany.test')}`);
+  t.equal('pytanie', t.questions.map((q) => q.message), [question('znany.test').replace('Sklep', 'Stary')]);
+  t.equal('tytuł uczenia od nowa', again.win.getTitle(), 'Naucz od nowa — Stary');
+  t.equal('żądania bez zgody', t.requestsTo('znany.test'), []);
+  t.equal('żądania http', t.requests.filter((r) => !r.url.startsWith('https:')), []);
+  // The wizard stays open on purpose: the program must be able to end like this without crashing.
+});
+
+scenario('kreator-sso', async (t) => {
+  const SSO = 'konto.test';
+  let closedDown = false;
+  let expired = false;
+  t.site('sklep.test', (url, request) => {
+    if (closedDown) return redirect(`https://${SSO}/`);
+    const q = url.searchParams.get('q') ?? '';
+    // Only somebody logged in sees results; a guest is sent to log in.
+    if (url.pathname === '/logowanie' || (url.pathname === '/szukaj' && (expired || request.session === ''))) return redirect(`https://${SSO}/login`);
+    if (url.pathname !== '/szukaj') return page(`<a id="zaloguj" href="/logowanie">Zaloguj</a>${searchForm}`, 'Sklep');
+    return page(searchForm + results(q));
+  });
+  t.site(SSO, async (url) => {
+    if (url.search === '?wolno') await sleep(2 * SETTLE_MS);
+    return url.pathname !== '/sprawdz'
+      ? page(`<form id="wejdz" method="post" action="/sprawdz"><input name="login"><button>OK</button></form>${searchForm}<ul>${product('x', 1)}</ul>`, 'Sklep')
+      : redirect(`${HOME}konto?code=PROBA`);
+  });
+  const w = await wizard(t);
+  await w.says('Wklej adres hurtowni.');
+  await w.answer('Dalej', 'sklep.test');
+  await w.says('Zaloguj się po lewej na stronie sklep.test.');
+  const store = w.store();
+  const wc = store.webContents;
+  const ran = recordScripts(wc);
+  const outside = (): { url: string; code: string }[] => ran.filter((r) => !r.url.startsWith(HOME));
+  const at = (what: string, url: string): Promise<void> => t.until(what, () => wc.getURL().startsWith(url) && !wc.isLoading());
+
+  await click(store, '#zaloguj');
+  await t.until('pytanie', () => t.questions.length === 1);
+  await sleep(SETTLE_MS);
+  t.equal('pytanie', t.questions[0], { message: question(SSO).replace('Sklep', 'sklep.test'), buttons: [CANCEL, IN_BROWSER, ALLOW], byDefault: CANCEL, onEsc: CANCEL });
+  t.equal('żądania bez zgody', t.requestsTo(SSO), []);
+  t.equal('tytuł sklepu', w.win.getTitle(), 'sklep.test — Dodaj hurtownię');
+
+  let atQuestion = -1;
+  t.onQuestion(() => {
+    atQuestion = t.requestsTo(SSO).length;
+    return ALLOW;
+  });
+  await press(store);
+  await click(store, '#zaloguj');
+  await at('strona logowania', `https://${SSO}/login`);
+  t.equal('żądania w chwili pytania', atQuestion, 0);
+  t.equal('tytuł logowania', w.win.getTitle(), `${SSO} — Dodaj hurtownię`);
+
+  // The wizard goes on while the login page is shown: it reads, points at and marks nothing there.
+  await w.answer('Jestem zalogowany');
+  await w.says('Wpisz część');
+  await w.answer('Dalej', 'bateria');
+  await w.says('Kliknij po lewej pole wyszukiwania.');
+  await sleep(SETTLE_MS);
+  t.equal('skrypty poza sklepem', outside(), []);
+
+  await click(store, '#wejdz button');
+  await at('powrót do sklepu', `${HOME}konto`);
+  t.equal('tytuł po powrocie', w.win.getTitle(), 'sklep.test — Dodaj hurtownię');
+
+  // The login ran out: the search ends up on the login page, which is not read either.
+  expired = true;
+  await pointAt(t, store, '[name=q]');
+  await w.says(MSG_NO_RESULTS_SEARCH);
+  await at('strona logowania zamiast wyników', `https://${SSO}/login`);
+  t.equal('skrypty poza sklepem po wysłaniu szukania', outside(), []);
+  expired = false;
+  await click(store, '#wejdz button');
+  await at('powrót do sklepu', `${HOME}konto`);
+  // The part typed before is still in the panel.
+  await w.answer('Dalej');
+  await pointAt(t, store, '[name=q]');
+  await w.says('Czy po lewej widać wyniki dla „bateria”?');
+  t.equal('adres wyników', wc.getURL(), `${HOME}szukaj?q=bateria`);
+  await w.answer('Widzę wyniki');
+  await w.says('Znalazłem 4 produkty.');
+
+  // Pointing at a name: the page leaves the store in the middle and comes back.
+  await w.answer('Nie');
+  await w.answer('Nazwa');
+  await pointing(t, store);
+  // Slow to come: a script started meanwhile must not end up in the page that arrives.
+  await run(store, `location.href = 'https://${SSO}/login?wolno'`);
+  await at('strona logowania w trakcie wskazywania', `https://${SSO}/login`);
+  await sleep(3 * SETTLE_MS);
+  t.equal('skrypty poza sklepem przy wskazywaniu', outside(), []);
+  await w.says('Kliknij po lewej nazwę pierwszego produktu.');
+  wc.navigationHistory.goBack();
+  await at('powrót do wyników', `${HOME}szukaj`);
+  await pointAt(t, store, '.nazwa');
+  await w.says('Znalazłem 4 produkty.');
+
+  // The guest who checks the login has no consent of the user's: refused there, the login counts as not checked.
+  const before = t.requestsTo(SSO).length;
+  await w.answer('Tak');
+  await w.answer('Zgadza się');
+  await w.answer('Sprawdź', 'ekran');
+  await w.says('Znalazłem 4 produkty.');
+  await w.answer('Tak');
+  await w.says(NOTE_NO_LOGIN_MARKER);
+  t.equal('żądania gościa do sklepu', t.requestsTo('sklep.test').filter((r) => r.session === '').length, 1);
+  t.equal('żądania gościa poza sklep', t.requestsTo(SSO).length, before);
+  t.equal('skrypty poza sklepem', outside(), []);
+  t.equal('skrypty w sklepie', ran.length > 0, true);
+  t.equal('pytania', t.questions.length, 2);
+  await w.cancel();
+
+  // The consent given to a wizard that saved nothing is gone: the old session does not take the user there.
+  closedDown = true;
+  const later = t.requestsTo(SSO).length;
+  const next = await wizard(t);
+  await next.says('Wklej adres hurtowni.');
+  await next.answer('Dalej', 'sklep.test');
+  await next.says(`Zaloguj się po lewej na stronie ${SSO}.`);
+  t.equal('sesje żądań po nowej próbie', t.requestsTo(SSO).slice(later).map((r) => r.session), [folderOf('u-konto-test')]);
+  await next.cancel();
+});
+
+/** Every file below `folder`; the ones the running program keeps to itself are left out, by name. */
+function filesOf(folder: string): { read: { path: string; bytes: Buffer }[]; locked: string[] } {
+  const read: { path: string; bytes: Buffer }[] = [];
+  const locked: string[] = [];
+  for (const entry of readdirSync(folder, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const path = join(entry.parentPath, entry.name);
+    try {
+      read.push({ path, bytes: readFileSync(path) });
+    } catch {
+      locked.push(relative(folder, path));
+    }
+  }
+  return { read, locked };
+}
+
+scenario('kreator-otp', async (t) => {
+  /** Stands for a one-time code; nothing else in the program or the page looks like it. */
+  const MARKER = 'KOD918273PROBA';
+  const holding = (): string[] => {
+    const holds = (b: Buffer): boolean => b.includes(MARKER) || b.includes(Buffer.from(MARKER, 'utf16le'));
+    return filesOf(t.profile).read.filter((f) => holds(f.bytes)).map((f) => f.path);
+  };
+  if (t.start === 2) {
+    // The first start has ended, so whatever it had in memory is on the disk.
+    t.equal('zapisana hurtownia', loadRecipes().map((r) => [r.id, r.search]), [['u-sklep-test', { kind: 'url', template: `${HOME}szukaj?q={query}` }]]);
+    t.equal('pliki z kodem', holding(), []);
+    // Only the graphics cache of this start is out of reach.
+    t.equal('pliki nie do odczytania', filesOf(t.profile).locked.filter((name) => name !== 'lockfile' && !name.startsWith('GPUPersistentCache')), []);
+    return;
+  }
+
+  // The code form never sends anything by itself, and has no `autocomplete` to tell what it is.
+  const codeForm = '<form id="kod" onsubmit="event.preventDefault(); window.wyslane = (window.wyslane ?? 0) + 1"><input name="otp"><button>OK</button></form>';
+  t.site('sklep.test', (url) => page(searchForm + (url.pathname === '/szukaj' ? results(url.searchParams.get('q') ?? '') : codeForm), 'Sklep'));
+  const w = await wizard(t);
+  await w.says('Wklej adres hurtowni.');
+  await w.answer('Dalej', 'sklep.test');
+  await w.says('Zaloguj się po lewej');
+  await w.answer('Jestem zalogowany');
+  await w.says('Wpisz część');
+  const store = w.store();
+  const wc = store.webContents;
+  // Keys go only to a page with the focus, and this window must not take it from the user.
+  wc.debugger.attach();
+  await wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+  /** The user types the code and presses Enter: real input events, as from a keyboard. */
+  const typeCode = async (): Promise<void> => {
+    await run(store, `document.querySelector('[name=otp]').select()`);
+    for (const keyCode of MARKER) wc.sendInputEvent({ type: 'char', keyCode });
+    await t.until('kod w polu strony', () => run(store, `document.querySelector('[name=otp]').value === ${JSON.stringify(MARKER)}`));
+    for (const type of ['rawKeyDown', 'char', 'keyUp'] as const) wc.sendInputEvent({ type, keyCode: 'Enter' });
+  };
+  await typeCode();
+  await t.until('Enter w polu strony', () => run(store, 'window.wyslane === 1'));
+  await w.answer('Dalej', 'bateria');
+  await w.says('Kliknij po lewej pole wyszukiwania.');
+  // While the wizard waits for a click, Enter counts as one on the button of that form, and it is no search field.
+  await pointing(t, store);
+  await typeCode();
+  await w.says(MSG_POINT_AGAIN);
+  // Even pointed at by mistake, the field with the code only gets the phrase, and nothing happens.
+  await pointAt(t, store, '[name=otp]');
+  await w.says('Czy po lewej widać wyniki dla „bateria”?');
+  t.equal('fraza w polu', await run(store, `document.querySelector('[name=otp]').value`), 'bateria');
+  await typeCode();
+  await w.answer('Nic się nie stało');
+  await w.says('Kliknij po lewej przycisk, który uruchamia szukanie.');
+  await pointing(t, store);
+  await typeCode();
+  await w.says('Czy po lewej widać wyniki dla „bateria”?');
+  await w.answer('Nic się nie stało');
+  for (let miss = 0; miss < 3; miss += 1) {
+    await pointAt(t, store, '[name=otp]');
+    await sleep(SETTLE_MS);
+  }
+  await w.says('Wpisz część');
+  await typeCode();
+  await w.answer('Dalej');
+  await pointAt(t, store, '[name=q]');
+  await w.says('Czy po lewej widać wyniki dla „bateria”?');
+  await w.answer('Widzę wyniki');
+  await confirmAll(w);
+  await w.answer('Dodaj hurtownię');
+  await t.until('zapis hurtowni', () => loadRecipes().length > 0 && w.win.isDestroyed());
+
+  const guest = t.requests.filter((r) => r.session === '');
+  t.equal('próba gościa', guest.map((r) => r.url), [`${HOME}szukaj?q=bateria`]);
+  t.equal('żądania z kodem', t.requests.filter((r) => decodeURIComponent(r.url + r.body).includes(MARKER)), []);
+  t.equal('konsola z kodem', t.console.filter((line) => line.includes(MARKER)), []);
+  t.startAgain();
+});
+
+scenario('kreator-lupa', async (t) => {
+  // The search box is drawn only once the magnifier is clicked, and only a click on its arrow searches.
+  const body = `<div id="lupa">szukaj</div><div id="miejsce"></div><main></main><script>
+    document.querySelector('#lupa').addEventListener('click', () => {
+      document.querySelector('#miejsce').innerHTML = '<div class="ramka"><input name="fraza"><span class="strzalka">OK</span></div>';
+      document.querySelector('.strzalka').addEventListener('click', () => {
+        const q = document.querySelector('[name=fraza]').value;
+        if (q) location.href = '/szukaj?q=' + encodeURIComponent(q);
+      });
+    });
+  </script>`;
+  t.site('sklep.test', (url) => page(url.pathname === '/szukaj' ? results(url.searchParams.get('q') ?? '') : body, 'Sklep'));
+  const w = await wizard(t);
+  await w.says('Wklej adres hurtowni.');
+  await w.answer('Dalej', 'sklep.test');
+  await w.says('Zaloguj się po lewej');
+  await w.answer('Ta hurtownia nie wymaga logowania');
+  const store = w.store();
+  // The first try opens the page again and does not find the field; the second one uses it where the user opened it.
+  await click(store, '#lupa');
+  await w.answer('Dalej', 'bateria');
+  await pointAt(t, store, '.ramka');
+  await w.says(MSG_NO_RESULTS_SEARCH);
+  await click(store, '#lupa');
+  await w.answer('Dalej');
+  await pointAt(t, store, '.ramka');
+  await w.says('Czy po lewej widać wyniki dla „bateria”?');
+  t.equal('adres bez przycisku', store.webContents.getURL(), HOME);
+  await w.answer('Nic się nie stało');
+  await w.says('Kliknij po lewej przycisk, który uruchamia szukanie.');
+  await pointAt(t, store, '.strzalka');
+  await w.says('Czy po lewej widać wyniki dla „bateria”?');
+  await w.answer('Widzę wyniki');
+  await confirmAll(w);
+  await w.answer('Dodaj hurtownię');
+  await t.until('zamknięcie kreatora', () => w.win.isDestroyed());
+  await t.until('zapis hurtowni', () => loadRecipes().length > 0);
+  t.equal('zapisane szukanie', loadRecipes().map((r) => r.search), [{ kind: 'url', template: `${HOME}szukaj?q={query}` }]);
+});

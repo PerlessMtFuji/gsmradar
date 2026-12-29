@@ -5,12 +5,13 @@ import { marcell } from '../../src/adapters/marcell';
 import type { SearchStart } from '../../src/core/adapter';
 import { adapterFromRecipe } from '../../src/core/recipeAdapter';
 import { sanitizeRecipes } from '../../src/core/recipeStore';
-import { NONSENSE_QUERY, type SearchObservation } from '../../src/core/teachChecks';
+import { NONSENSE_QUERY } from '../../src/core/teachChecks';
 import {
   NOTE_NO_AVAILABILITY,
   NOTE_NO_EMPTY_MARKER,
   NOTE_NO_LOGIN_MARKER,
   NOTE_VAT_UNKNOWN,
+  SearchFieldMissing,
   type TeachDeps,
   type TeachPage,
   createTeachController,
@@ -18,6 +19,7 @@ import {
 import {
   MSG_ALREADY_KNOWN,
   MSG_LOAD_FAILED,
+  MSG_LOGIN_AGAIN,
   MSG_NO_RESULTS_SEARCH,
   MSG_PICK_AGAIN,
   MSG_PICK_PRICE,
@@ -48,7 +50,9 @@ type Mark = { card: string; fields: string[] } | null;
 
 interface FakeOptions {
   title?: string;
-  observation: Omit<SearchObservation, 'resultUrl'> | null;
+  /** What the user points at in the first search. */
+  field: Pointed;
+  button?: Pointed;
   /** What the store shows for a search the program starts. */
   route: (start: SearchStart) => { shown: Shown; outcome: Outcome };
   /** Stamps `data-wc-pick="1"` like a click would; called with the page and the pick's number (1, 2...). */
@@ -60,6 +64,7 @@ interface FakeOptions {
 }
 
 type PickResult = boolean | 'superseded';
+type Pointed = Awaited<ReturnType<TeachPage['pointed']>>;
 
 /** A store page that serves saved files. */
 class FakePage implements TeachPage {
@@ -68,12 +73,16 @@ class FakePage implements TeachPage {
   marks: Mark[] = [];
   starts: SearchStart[] = [];
   searchOpts: Array<{ settleMs: number } | undefined> = [];
-  watching = false;
+  /** Searches sent with `begin`; the test then sets what the page shows. */
+  begun: SearchStart[] = [];
+  onBegin: (start: SearchStart) => void = () => {};
+  /** Whether the wizard is pointing at the search now; those picks are not counted in `picks`. */
+  pointingAtSearch: () => boolean = () => false;
+  /** What the next picks of the search answer; a click once there is nothing here. */
+  searchPicks: Array<PickResult | Promise<PickResult>> = [];
   picks = 0;
   failLoad = false;
   failSnapshot = false;
-  /** Holds `watchSearch` until it resolves, like a page still setting up its listeners. */
-  watchGate: Promise<void> = Promise.resolve();
   /** When set, every pick waits until the test settles it through `held` (a click, an Esc, a later pick...). */
   holdPicks = false;
   held: Array<(r: PickResult) => void> = [];
@@ -91,18 +100,17 @@ class FakePage implements TeachPage {
   }
   async snapshot() {
     if (this.failSnapshot) throw new Error('gone');
+    this.log.push('snapshot');
     return { ...this.shown };
   }
-  async watchSearch() {
-    this.log.push('watch');
-    await this.watchGate;
-    this.watching = true;
+  async pointed(part: 'field' | 'button') {
+    this.log.push(`pointed ${part}`);
+    return (part === 'field' ? this.o.field : this.o.button) ?? null;
   }
-  async stopWatch() {
-    this.log.push('stop');
-    const was = this.watching;
-    this.watching = false;
-    return was ? this.o.observation : null;
+  async begin(start: SearchStart) {
+    this.log.push('begin');
+    this.begun.push(start);
+    this.onBegin(start);
   }
   async search(start: SearchStart, _card: string, _timeoutMs: number, opts?: { settleMs: number }) {
     this.log.push('search');
@@ -116,6 +124,7 @@ class FakePage implements TeachPage {
     this.marks.push(mark);
   }
   async pick(): Promise<PickResult> {
+    if (this.pointingAtSearch()) return this.searchPicks.shift() ?? true;
     const n = ++this.picks;
     const r = this.holdPicks ? await new Promise<PickResult>((resolve) => this.held.push(resolve)) : true;
     if (r !== true) return r;
@@ -157,6 +166,7 @@ function setup(o: FakeOptions, extra: Partial<TeachDeps> = {}) {
     ...extra,
   };
   const last = (): TeachState => states[states.length - 1]!;
+  page.pointingAtSearch = () => states.at(-1)?.step === 'point-search';
   return { page, states, upsert, onDiscard, guestSearch, deps, last };
 }
 
@@ -172,7 +182,7 @@ const MC_EMPTY = file('marcell/empty.html');
 
 const marcellOptions = (over: Partial<FakeOptions> = {}): FakeOptions => ({
   title: '  Mar-Cell – części GSM  ',
-  observation: { query: 'lcd iphone 13', pageUrl: MC_HOME, inputSelector: 'input[name="s"]' },
+  field: { pageUrl: MC_HOME, selector: 'input[name="s"]' },
   route: (start) => {
     const url = startUrl(start);
     return url.includes(NONSENSE_QUERY)
@@ -182,10 +192,11 @@ const marcellOptions = (over: Partial<FakeOptions> = {}): FakeOptions => ({
   ...over,
 });
 
-/** Address → logged in → the user's search shows Mar-Cell results → the guess. */
+/** Address → logged in → the first search shows Mar-Cell results → the guess. */
 async function toFirstConfirm(t: ReturnType<typeof setup>, send: (e: Parameters<ReturnType<typeof createTeachController>['send']>[0]) => Promise<void>) {
   await send({ type: 'address', text: 'mar-cell.pl' });
   await send({ type: 'logged-in' });
+  await send({ type: 'phrase1', text: 'lcd iphone 13' });
   t.page.shown = { ...MC_RESULTS };
   await send({ type: 'results-visible' });
 }
@@ -359,29 +370,28 @@ describe('createTeachController — Mar-Cell', { timeout: SLOW }, () => {
     expect(t.last()).toMatchObject({ step: 'address', busy: false, message: MSG_LOAD_FAILED });
   });
 
-  it('turns a failed snapshot into "no results" and watches the next search', async () => {
+  it('turns a failed snapshot into "no results"', async () => {
     const t = setup(marcellOptions());
     const c = createTeachController(t.deps, { kind: 'new' });
     await c.send({ type: 'address', text: 'mar-cell.pl' });
     await c.send({ type: 'logged-in' });
+    await c.send({ type: 'phrase1', text: 'lcd iphone 13' });
     t.page.failSnapshot = true;
     await c.send({ type: 'results-visible' });
     expect(t.last()).toMatchObject({ step: 'search', busy: false, message: MSG_NO_RESULTS_SEARCH });
-    expect(t.page.watching).toBe(true);
   });
 
-  it('asks for a more popular part when the list is short, restarting the watch', async () => {
+  it('asks for a more popular part when the list is short', async () => {
     const t = setup(marcellOptions());
     const c = createTeachController(t.deps, { kind: 'new' });
     await c.send({ type: 'address', text: 'mar-cell.pl' });
     await c.send({ type: 'logged-in' });
+    await c.send({ type: 'phrase1', text: 'lcd iphone 13' });
     const doc = parse(MC_RESULTS.html, MC_RESULTS.url);
     [...doc.querySelectorAll('article.product-miniature')].slice(2).forEach((a) => a.remove());
     t.page.shown = { html: doc.documentElement.outerHTML, url: MC_RESULTS.url };
     await c.send({ type: 'results-visible' });
     expect(t.last()).toMatchObject({ step: 'search', busy: false, message: MSG_POPULAR_PHRASE });
-    expect(t.page.log.filter((l) => l === 'watch' || l === 'stop')).toEqual(['watch', 'stop', 'watch']);
-    expect(t.page.watching).toBe(true);
   });
 
   it('waits out a verification and goes on once the results show', async () => {
@@ -442,6 +452,7 @@ describe('createTeachController — Mar-Cell', { timeout: SLOW }, () => {
     const c = createTeachController(t.deps, { kind: 'new' });
     await c.send({ type: 'address', text: 'mar-cell.pl' });
     await c.send({ type: 'no-login' });
+    await c.send({ type: 'phrase1', text: 'lcd iphone 13' });
     t.page.shown = { ...MC_RESULTS };
     await c.send({ type: 'results-visible' });
     await c.send({ type: 'yes' });
@@ -564,22 +575,6 @@ describe('createTeachController — Mar-Cell', { timeout: SLOW }, () => {
     expect(t.last()).toMatchObject({ step: 'phrase2', busy: false, challenge: false });
     expect(t.page.log.filter((l) => l === 'search').length).toBeLessThan(10);
   });
-
-  it('stops a watch that started after the wizard was cancelled', async () => {
-    const t = setup(marcellOptions());
-    let release!: () => void;
-    t.page.watchGate = new Promise<void>((r) => (release = r));
-    const c = createTeachController(t.deps, { kind: 'new' });
-    await c.send({ type: 'address', text: 'mar-cell.pl' });
-    const loggedIn = c.send({ type: 'logged-in' });
-    await vi.waitFor(() => expect(t.page.log).toContain('watch'));
-    await c.send({ type: 'cancel' });
-    release();
-    await loggedIn;
-    expect(t.page.watching).toBe(false);
-    expect(t.page.log[t.page.log.length - 1]).toBe('stop');
-    expect(t.onDiscard).toHaveBeenCalledTimes(1);
-  });
 });
 
 // ---------------------------------------------------------------------------------------------------------
@@ -601,12 +596,13 @@ describe('createTeachController — proposals', { timeout: SLOW }, () => {
   it('applies a proposed price to the reading as it is now, keeping earlier corrections', async () => {
     const t = setup({
       title: 'Sklep',
-      observation: { query: 'bateria', pageUrl: SHOP_HOME, inputSelector: 'input[name="q"]' },
+      field: { pageUrl: SHOP_HOME, selector: 'input[name="q"]' },
       route: (start) => ({ shown: { html: SHOP_RESULTS.html, url: startUrl(start) }, outcome: 'results' }),
     });
     const c = createTeachController(t.deps, { kind: 'new' });
     await c.send({ type: 'address', text: 'sklep-test.pl' });
     await c.send({ type: 'no-login' });
+    await c.send({ type: 'phrase1', text: 'bateria' });
     t.page.shown = { ...SHOP_RESULTS };
     await c.send({ type: 'results-visible' });
     expect(t.last().reading).toMatchObject({ priceText: '121,00 zł brutto', hasAvailability: true });
@@ -625,15 +621,16 @@ describe('createTeachController — proposals', { timeout: SLOW }, () => {
 
 const shopOptions = (over: Partial<FakeOptions> = {}): FakeOptions => ({
   title: 'Sklep',
-  observation: { query: 'bateria', pageUrl: SHOP_HOME, inputSelector: 'input[name="q"]' },
+  field: { pageUrl: SHOP_HOME, selector: 'input[name="q"]' },
   route: (start) => ({ shown: { html: SHOP_RESULTS.html, url: startUrl(start) }, outcome: 'results' }),
   ...over,
 });
 
-/** Address → no login → the user's search shows the shop's results → the guess. */
+/** Address → no login → the first search shows the shop's results → the guess. */
 async function toShopConfirm(t: ReturnType<typeof setup>, send: ReturnType<typeof createTeachController>['send'], shown: Shown = SHOP_RESULTS) {
   await send({ type: 'address', text: 'sklep-test.pl' });
   await send({ type: 'no-login' });
+  await send({ type: 'phrase1', text: 'bateria' });
   t.page.shown = { ...shown };
   await send({ type: 'results-visible' });
 }
@@ -645,6 +642,199 @@ async function toSummary(send: ReturnType<typeof createTeachController>['send'])
   await send({ type: 'phrase2', text: 'bateria' });
   await send({ type: 'yes' });
 }
+
+/** A page of the shop without products: `body` between the header (with an empty cart) and the footer. */
+const shopPage = (body: string, url = SHOP_HOME): Shown => ({
+  url,
+  html: `<!doctype html><html><body><header><form><input name="q"><button class="go">Szukaj</button></form>
+    <a class="cart" href="/koszyk">Koszyk 0,00 zł</a></header><main>${body}</main>
+    <footer><ul><li><a href="/dostawa">Dostawa</a></li><li><a href="/o-nas">O nas</a></li><li><a href="/kontakt">Kontakt</a></li></ul></footer></body></html>`,
+});
+const LOGIN_FORM = '<form action="/login"><input name="login"><input type="password" name="haslo"><button>Zaloguj</button></form>';
+
+describe('createTeachController — the first search', { timeout: SLOW }, () => {
+  async function atSearch(over: Partial<FakeOptions> = {}) {
+    const t = setup(shopOptions(over));
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await c.send({ type: 'address', text: 'sklep-test.pl' });
+    await c.send({ type: 'logged-in' });
+    t.page.shown = shopPage('');
+    return { t, c };
+  }
+
+  it('sends the phrase from the panel, and nothing else, from the page the field was on', async () => {
+    const { t, c } = await atSearch({
+      // What a page could try to slip in is left out.
+      field: { selector: 'input[name="q"]', pageUrl: `${SHOP_HOME}?page=2&sid=DEMO#x`, query: '123456' } as Pointed,
+    });
+    await c.send({ type: 'phrase1', text: ' bateria ' });
+    expect(t.page.begun).toEqual([{ kind: 'form', url: `${SHOP_HOME}?page=2`, inputSelector: 'input[name="q"]', query: 'bateria' }]);
+    expect(t.last()).toMatchObject({ step: 'search-sent', busy: false, firstPhrase: 'bateria' });
+    expect(JSON.stringify(t.states)).not.toContain('123456');
+  });
+
+  it('sends nothing before the user gives a phrase and points', async () => {
+    const { t, c } = await atSearch();
+    await c.send({ type: 'phrase1', text: 'b' });
+    expect(t.page.log.filter((l) => l !== 'snapshot')).toEqual([`load ${SHOP_HOME}`]);
+    expect(t.page.begun).toEqual([]);
+  });
+
+  it('sends the search again with the button the user points at, and saves both', async () => {
+    const { t, c } = await atSearch({
+      button: { selector: 'button.go', pageUrl: `${SHOP_HOME}inna-strona` },
+      route: (start) => ({ shown: { html: SHOP_RESULTS.html, url: 'https://sklep-test.pl/wyniki' }, outcome: start.kind === 'form' ? 'results' : 'nothing' }),
+    });
+    await c.send({ type: 'phrase1', text: 'bateria' });
+    await c.send({ type: 'nothing-happened' });
+    const withButton = { kind: 'form', url: SHOP_HOME, inputSelector: 'input[name="q"]', submitSelector: 'button.go' };
+    expect(t.page.begun.at(-1)).toEqual({ ...withButton, query: 'bateria' });
+    expect(t.page.log.filter((l) => l.startsWith('pointed'))).toEqual(['pointed field', 'pointed button']);
+    t.page.shown = { html: SHOP_RESULTS.html, url: 'https://sklep-test.pl/wyniki' };
+    await c.send({ type: 'results-visible' });
+    await toSummary(c.send);
+    await c.send({ type: 'save' });
+    expect(t.upsert.mock.calls[0]![0].search).toEqual(withButton);
+  });
+
+  it('forgets the button once the user points at a field again', async () => {
+    const { t, c } = await atSearch({ button: { selector: 'button.go', pageUrl: SHOP_HOME } });
+    await c.send({ type: 'phrase1', text: 'bateria' });
+    await c.send({ type: 'nothing-happened' });
+    t.page.failSnapshot = true; // the page has left the store
+    await c.send({ type: 'results-visible' });
+    expect(t.last()).toMatchObject({ step: 'search', message: MSG_NO_RESULTS_SEARCH });
+    t.page.failSnapshot = false;
+    await c.send({ type: 'phrase1', text: 'ekran' });
+    expect(t.page.begun.at(-1)).toEqual({ kind: 'form', url: SHOP_HOME, inputSelector: 'input[name="q"]', query: 'ekran' });
+  });
+
+  it.each([
+    ['a store that searches by address', 'https://sklep-test.pl/?s=bateria', { kind: 'url', template: 'https://sklep-test.pl/?s={query}' }],
+    ['an address with an unknown parameter', 'https://sklep-test.pl/szukaj?q=bateria&xyz=1', { kind: 'form', url: SHOP_HOME, inputSelector: 'input[name="q"]' }],
+  ])('saves %s', async (_name, url, search) => {
+    const { t, c } = await atSearch();
+    await c.send({ type: 'phrase1', text: 'bateria' });
+    t.page.shown = { html: SHOP_RESULTS.html, url };
+    await c.send({ type: 'results-visible' });
+    await toSummary(c.send);
+    await c.send({ type: 'save' });
+    expect(t.upsert.mock.calls[0]![0].search).toEqual(search);
+  });
+
+  it('asks three times for a click that gives no field', async () => {
+    const { t, c } = await atSearch({ field: null });
+    await c.send({ type: 'phrase1', text: 'bateria' });
+    expect(t.page.log.filter((l) => l === 'pointed field')).toHaveLength(3);
+    expect(t.last()).toMatchObject({ step: 'search', busy: false, rounds: 0 });
+    // Esc counts the same, and nothing is read then.
+    t.page.log.length = 0;
+    t.page.searchPicks = [false, false, false];
+    await c.send({ type: 'phrase1', text: 'bateria' });
+    expect(t.page.log.filter((l) => l !== 'stop-pick')).toEqual([]);
+    expect(t.last()).toMatchObject({ step: 'search', busy: false });
+    expect(t.page.begun).toEqual([]);
+  });
+
+  it('points again, at no cost, when the page drops the pick on its own', async () => {
+    const { t, c } = await atSearch();
+    t.page.searchPicks = ['superseded', 'superseded', 'superseded', 'superseded'];
+    await c.send({ type: 'phrase1', text: 'bateria' });
+    expect(t.last().step).toBe('search-sent');
+    expect(t.page.begun).toHaveLength(1);
+  });
+
+  it.each(['cancel', 'closed'] as const)('%s while pointing gives the page back, and a late click sends nothing', async (type) => {
+    const { t, c } = await atSearch();
+    let click!: (r: PickResult) => void;
+    t.page.searchPicks = [new Promise<PickResult>((resolve) => (click = resolve))];
+    const pointing = c.send({ type: 'phrase1', text: 'bateria' });
+    await vi.waitFor(() => expect(t.last().step).toBe('point-search'));
+    await c.send({ type });
+    expect(t.page.log).toContain('stop-pick');
+    click(true);
+    await pointing;
+    expect(t.last().step).toBe('done');
+    expect(t.page.log).not.toContain('pointed field');
+    expect(t.page.begun).toEqual([]);
+  });
+
+  it('ends the step without reading the page when the search leaves the store', async () => {
+    const { t, c } = await atSearch();
+    t.page.onBegin = () => {
+      t.page.log.length = 0;
+      throw new Error('left the store');
+    };
+    await c.send({ type: 'phrase1', text: 'bateria' });
+    expect(t.last()).toMatchObject({ step: 'search', busy: false, message: MSG_NO_RESULTS_SEARCH, firstPhrase: 'bateria' });
+    expect(t.page.log).not.toContain('snapshot');
+  });
+
+  it('asks to log in again when more password fields came up instead of products', async () => {
+    const { t, c } = await atSearch();
+    await c.send({ type: 'phrase1', text: 'bateria' });
+    t.page.shown = shopPage(LOGIN_FORM);
+    await c.send({ type: 'results-visible' });
+    expect(t.last()).toMatchObject({ step: 'login', stepNo: 2, busy: false, message: MSG_LOGIN_AGAIN });
+  });
+
+  it('does not take a login that is on every page of the store for a request to log in', async () => {
+    const { t, c } = await atSearch({ onPick: () => {} });
+    t.page.shown = shopPage(LOGIN_FORM);
+    await c.send({ type: 'phrase1', text: 'bateria' });
+    await c.send({ type: 'results-visible' });
+    expect(t.states.some((s) => s.message === MSG_LOGIN_AGAIN)).toBe(false);
+    // Nothing to read was found: the user is asked to point, as before.
+    expect(t.states.some((s) => s.step === 'pick')).toBe(true);
+  });
+
+  it('asks to log in again when a login page took the place of the one with the field', async () => {
+    const { t, c } = await atSearch();
+    t.page.onBegin = () => {
+      t.page.shown = shopPage(LOGIN_FORM, `${SHOP_HOME}logowanie`);
+      throw new SearchFieldMissing();
+    };
+    await c.send({ type: 'phrase1', text: 'bateria' });
+    expect(t.last()).toMatchObject({ step: 'login', busy: false, message: MSG_LOGIN_AGAIN });
+    t.page.onBegin = () => {
+      t.page.shown = shopPage('');
+      throw new SearchFieldMissing();
+    };
+    await c.send({ type: 'logged-in' });
+    await c.send({ type: 'phrase1', text: 'bateria' });
+    expect(t.last()).toMatchObject({ step: 'search', busy: false, message: MSG_NO_RESULTS_SEARCH });
+  });
+
+  it('reads the products even when a login window came up with them', async () => {
+    const { t, c } = await atSearch();
+    await c.send({ type: 'phrase1', text: 'bateria' });
+    t.page.shown = { ...SHOP_RESULTS, html: SHOP_RESULTS.html.replace('<main>', `${LOGIN_FORM}<main>`) };
+    await c.send({ type: 'results-visible' });
+    expect(t.last()).toMatchObject({ step: 'confirm', reading: { count: 5 } });
+  });
+
+  it('remembers the login page of the second login too, but no address with the phrase in it', async () => {
+    const { t, c } = await atSearch();
+    const again = async (url: string): Promise<void> => {
+      t.page.shown = shopPage('');
+      await c.send({ type: 'phrase1', text: 'lcd iphone' });
+      t.page.shown = shopPage(LOGIN_FORM, url);
+      await c.send({ type: 'results-visible' });
+      expect(t.last().step).toBe('login');
+      await c.send({ type: 'logged-in' });
+    };
+    await again(`${SHOP_HOME}moje-konto`);
+    await again(`${SHOP_HOME}szukaj/LCD%20iPhone`);
+    await again(`${SHOP_HOME}logowanie?back=%2Fszukaj%3Fq%3Dlcd%2Biphone`);
+    t.page.shown = shopPage('');
+    await c.send({ type: 'phrase1', text: 'bateria' });
+    t.page.shown = { ...SHOP_RESULTS };
+    await c.send({ type: 'results-visible' });
+    await toSummary(c.send);
+    await c.send({ type: 'save' });
+    expect(t.upsert.mock.calls[0]![0].loginUrl).toBe(`${SHOP_HOME}moje-konto`);
+  });
+});
 
 /** The first card's availability, then the first card's name: what the user clicks in pick 1 and pick 2. */
 const stockThenName = (doc: Document, n: number): void => {
@@ -790,7 +980,7 @@ describe('createTeachController — what a saved store may hold', { timeout: SLO
   const tracking = `utm_source=${'x'.repeat(300)}&returnUrl=${'%2F'.repeat(80)}`;
 
   it('saves a short search address when the store adds long tracking to it', async () => {
-    const t = setup(shopOptions({ observation: { query: 'bateria', pageUrl: `${SHOP_HOME}?${tracking}`, inputSelector: 'input[name="q"]' } }));
+    const t = setup(shopOptions({ field: { pageUrl: `${SHOP_HOME}?${tracking}`, selector: 'input[name="q"]' } }));
     const c = createTeachController(t.deps, { kind: 'new' });
     await toShopConfirm(t, c.send, { html: SHOP_RESULTS.html, url: `https://sklep-test.pl/szukaj?${tracking}&q=bateria` });
     await toSummary(c.send);
@@ -803,7 +993,7 @@ describe('createTeachController — what a saved store may hold', { timeout: SLO
   it('fails before the summary when the store cannot be saved in a form that loads again', async () => {
     const longField = `input${':not(.a)'.repeat(70)}`;
     expect(isSelector(longField)).toBe(true);
-    const t = setup(shopOptions({ observation: { query: 'bateria', pageUrl: SHOP_HOME, inputSelector: longField } }));
+    const t = setup(shopOptions({ field: { pageUrl: SHOP_HOME, selector: longField } }));
     const c = createTeachController(t.deps, { kind: 'new' });
     await toShopConfirm(t, c.send, { html: SHOP_RESULTS.html, url: 'https://sklep-test.pl/wyniki?id=1' });
     await toSummary(c.send);
@@ -821,7 +1011,7 @@ describe('createTeachController — what a saved store may hold', { timeout: SLO
     const html = SHOP_RESULTS.html.replaceAll('href="/', `href="${SHOP_HOME}`);
     const t = setup(
       shopOptions({
-        observation: { query: 'bateria', pageUrl: 'https://inny-sklep.pl/', inputSelector: 'input[name="q"]' },
+        field: { pageUrl: 'https://inny-sklep.pl/', selector: 'input[name="q"]' },
         route: (start) => ({ shown: { html, url: startUrl(start) }, outcome: 'results' }),
       }),
     );
@@ -854,7 +1044,7 @@ describe('createTeachController — a store that moves to another address', { ti
     const t = setup(
       shopOptions({
         redirect: moved,
-        observation: { query: 'bateria', pageUrl: NEW_HOME, inputSelector: 'input[name="q"]' },
+        field: { pageUrl: NEW_HOME, selector: 'input[name="q"]' },
       }),
     );
     const c = createTeachController(t.deps, { kind: 'new' });
@@ -994,7 +1184,7 @@ const CCS_EMPTY = '<html><body><main><section id="content"><p class="no-products
 
 const ccsOptions = (): FakeOptions => ({
   title: 'CCS Online',
-  observation: { query: 'lcd', pageUrl: CCS_HOME, inputSelector: 'input[name="s"]' },
+  field: { pageUrl: CCS_HOME, selector: 'input[name="s"]' },
   route: (start) => {
     const url = startUrl(start);
     return url.includes(NONSENSE_QUERY)
@@ -1009,6 +1199,7 @@ describe('createTeachController — CCS', { timeout: SLOW }, () => {
     const c = createTeachController(t.deps, { kind: 'new' });
     await c.send({ type: 'address', text: 'ccsonline.biz.pl' });
     await c.send({ type: 'no-login' });
+    await c.send({ type: 'phrase1', text: 'lcd' });
     t.page.shown = { ...CCS_RESULTS };
     await c.send({ type: 'results-visible' });
     expect(t.last().reading?.hasAvailability).toBe(true);
@@ -1026,6 +1217,7 @@ describe('createTeachController — CCS', { timeout: SLOW }, () => {
     const c = createTeachController(t.deps, { kind: 'new' });
     await c.send({ type: 'address', text: 'ccsonline.biz.pl' });
     await c.send({ type: 'logged-in' });
+    await c.send({ type: 'phrase1', text: 'lcd' });
     t.page.shown = { ...CCS_RESULTS };
     await c.send({ type: 'results-visible' });
     expect(t.last().step).toBe('confirm');
@@ -1068,6 +1260,7 @@ describe('createTeachController — reteach', { timeout: SLOW }, () => {
     const c = createTeachController(t.deps, { kind: 'reteach', recipe: old });
     expect(t.last()).toMatchObject({ step: 'login', reteach: true, name: 'Mój Mar-Cell', host: 'mar-cell.pl' });
     await c.send({ type: 'logged-in' });
+    await c.send({ type: 'phrase1', text: 'lcd iphone 13' });
     t.page.shown = { ...MC_RESULTS };
     await c.send({ type: 'results-visible' });
     await c.send({ type: 'yes' });
@@ -1092,6 +1285,7 @@ describe('createTeachController — reteach', { timeout: SLOW }, () => {
     await c.send({ type: 'name', text: old.name });
     t.page.shown = { html: '<html><body></body></html>', url: 'https://mar-cell.pl/logowanie?back=my-account' };
     await c.send({ type: 'no-login' });
+    await c.send({ type: 'phrase1', text: 'lcd iphone 13' });
     t.page.shown = { ...MC_RESULTS };
     await c.send({ type: 'results-visible' });
     await c.send({ type: 'yes' });

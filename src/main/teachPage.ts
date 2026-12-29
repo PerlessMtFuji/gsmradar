@@ -1,16 +1,16 @@
 // The store page in the wizard window as the teach controller sees it (TeachPage), on an Electron WebContents.
 // Everything that touches the page runs in a separate isolated world, so the store's own scripts cannot see or
-// change our state; what comes back (an observed search, a pick result) is treated as untrusted data.
+// change our state; what comes back (a selector, a pick result) is treated as untrusted data. No script looks at what
+// is typed into the page.
 // The page scripts are self-contained functions turned into strings: they must not use anything from this module.
-import { randomUUID } from 'node:crypto';
 import { CHALLENGE_SELECTORS, type SearchStart } from '../core/adapter';
 import type { PageDriver } from '../core/runner';
 import { decideNavigation } from '../core/navPolicy';
-import type { TeachPage } from '../core/teachController';
-import { cleanPageUrl, siteRoot } from '../core/storeUrl';
-import type { SearchObservation } from '../core/teachChecks';
+import { SearchFieldMissing, type TeachPage } from '../core/teachController';
+import { cleanPageUrl } from '../core/storeUrl';
+import type { SearchPart } from '../core/teachFlow';
 import { MAX_RECIPE_TEXT } from '../shared/recipe';
-import { createPageDriver } from './electronDriver';
+import { createPageDriver, sendSearchScript } from './electronDriver';
 import type { NavGuard } from './navGuard';
 
 /** Our isolated world in the store page; any fixed number other than 0 (the page) and Electron's own 999. */
@@ -20,18 +20,11 @@ const POLL_MS = 200;
 const LOADING_POLL_MS = 50;
 /** Pause between the first card appearing and reading the page, as in the runner. */
 const SETTLE_MS = 600;
-const MAX_QUERY = 200;
-/** Longer start pages are not even looked at; shorter ones are cut down to what a saved store may hold. */
-const MAX_RAW_PAGE_URL = 4000;
-const MAX_SELECTOR = MAX_RECIPE_TEXT;
-
-type Observation = Omit<SearchObservation, 'resultUrl'>;
+/** How long to wait for the page that the first search leads to. */
+const SENT_WAIT_MS = 20_000;
 
 /** State our scripts keep in the isolated world's `window`; gone when the page is replaced. */
 interface TeachWorld {
-  watchStop?: () => void;
-  observed?: Observation;
-  observedAt?: number;
   pick?: 'waiting' | 'picked' | 'cancelled' | 'stopped';
   pickStop?: () => void;
   markStop?: () => void;
@@ -40,17 +33,10 @@ interface TeachWorld {
 // --- page scripts -----------------------------------------------------------------------------------------------
 
 /**
- * Step 3: notices how the user searches. Reads a value only from the one text field the search was submitted
- * from, at that moment; never from password fields, fields of a form that has a password field, or account fields.
- * `nonce` set: every observation is also logged with it, so the main process gets it even if the page navigates
- * away at once.
+ * What the element stamped by the pick is in the store's search: a selector of the field or of the button, or null.
+ * The field is never a password, a field of a form that has one, or an account field.
  */
-function watchScript(nonce: string | null): void {
-  const w = window as unknown as { __wcTeach?: TeachWorld };
-  const t = (w.__wcTeach ??= {});
-  if (t.watchStop) return;
-  let last: HTMLInputElement | null = null;
-
+function pointedScript(part: string): string | null {
   const quote = (v: string): string => `"${v.replace(/["\\]/g, '\\$&').replace(/\n/g, '\\a ')}"`;
   const stable = (v: string | null): v is string => !!v && !/\d{4,}/.test(v) && !/^(data-)?wc-/.test(v);
   const unique = (s: string, el: Element): boolean => {
@@ -82,8 +68,8 @@ function watchScript(nonce: string | null): void {
     }
     return ['html', ...parts].join(' > ');
   };
-  /** The element as a search field we may read, or null. */
-  const searchField = (target: EventTarget | null): HTMLInputElement | null => {
+  /** The element as a field the program may type a phrase into, or null. */
+  const searchField = (target: Element | null): HTMLInputElement | null => {
     if (!(target instanceof HTMLInputElement)) return null;
     if (target.type !== 'text' && target.type !== 'search') return null;
     const form = target.form;
@@ -104,77 +90,25 @@ function watchScript(nonce: string | null): void {
     if (/user|mail|pass|tel|cc-|one-time/i.test(target.getAttribute('autocomplete') ?? '')) return null;
     return target;
   };
-  const record = (field: HTMLInputElement, submit: Element | null): void => {
-    const query = field.value.trim();
-    if (!query) return;
-    const observed: Observation = {
-      query: query.slice(0, 200),
-      pageUrl: location.href,
-      inputSelector: selectorOf(field),
-      ...(submit ? { submitSelector: selectorOf(submit) } : {}),
-    };
-    t.observed = observed;
-    t.observedAt = Date.now();
-    // Only the search phrase (and where it was typed) crosses this channel; the program keeps the phrase in
-    // memory to find it in the result address and never saves it. The nonce is random per watch and lives only
-    // in this isolated world, which the page's scripts cannot see, so the page cannot forge such a message.
-    if (nonce) console.debug(nonce + JSON.stringify(observed));
+  /** The field itself, the field of the clicked label, or the only field inside the clicked frame. */
+  const fieldAt = (el: Element): Element | null => {
+    if (el instanceof HTMLInputElement) return searchField(el);
+    const labelled = el.closest('label')?.control;
+    if (labelled) return searchField(labelled);
+    const inside = [...el.querySelectorAll('input')].filter((i) => searchField(i) !== null);
+    return inside.length === 1 ? inside[0]! : null;
   };
-  /** Whether the click on `b` plausibly submits the search typed into `field`. */
-  const near = (field: HTMLInputElement, b: Element): boolean => {
-    if (field.form) return field.form.contains(b) || (b as HTMLButtonElement).form === field.form;
-    let box: Element | null = field;
-    for (let i = 0; i < 4 && box; i++) box = box.parentElement;
-    return !!box && box.contains(b);
+  /** The nearest known button or link; otherwise the clicked element, which may well listen to clicks. */
+  const buttonAt = (el: Element): Element | null => {
+    const known = el.closest('button, input[type=submit], input[type=image], input[type=button], [role=button], a');
+    if (known) return known;
+    let plain: Element | null = el;
+    while (plain && !(plain instanceof HTMLElement)) plain = plain.parentElement;
+    return plain?.matches('html, body, input, textarea, select') ? null : plain;
   };
-
-  const onInput = (e: Event): void => {
-    const f = searchField(e.target);
-    if (f) last = f;
-  };
-  const onKey = (e: KeyboardEvent): void => {
-    if (e.key !== 'Enter') return;
-    const f = searchField(e.target);
-    if (f) record(f, null);
-  };
-  const onClick = (e: MouseEvent): void => {
-    if (!last || !last.isConnected || !(e.target instanceof Element) || e.target === last) return;
-    const b = e.target.closest('button, input[type=submit], input[type=image], [role=button], a');
-    if (b && near(last, b) && searchField(last)) record(last, b);
-  };
-  const onSubmit = (e: Event): void => {
-    const field = last;
-    if (!field || !searchField(field) || field.form !== e.target) return;
-    // The Enter or the click that caused this submit was recorded already.
-    if (t.observedAt && Date.now() - t.observedAt < 1000) return;
-    const submitter = (e as SubmitEvent).submitter ?? null;
-    record(field, submitter);
-  };
-  window.addEventListener('input', onInput, true);
-  window.addEventListener('keydown', onKey, true);
-  window.addEventListener('click', onClick, true);
-  window.addEventListener('submit', onSubmit, true);
-  t.watchStop = () => {
-    window.removeEventListener('input', onInput, true);
-    window.removeEventListener('keydown', onKey, true);
-    window.removeEventListener('click', onClick, true);
-    window.removeEventListener('submit', onSubmit, true);
-    t.watchStop = undefined;
-  };
-}
-
-function stopWatchScript(): Observation | null {
-  const t = (window as unknown as { __wcTeach?: TeachWorld }).__wcTeach;
-  if (!t) return null;
-  t.watchStop?.();
-  const observed = t.observed ?? null;
-  t.observed = undefined;
-  t.observedAt = undefined;
-  return observed;
-}
-
-function peekWatchScript(): Observation | null {
-  return (window as unknown as { __wcTeach?: TeachWorld }).__wcTeach?.observed ?? null;
+  const picked = document.querySelector('[data-wc-pick="1"]');
+  const el = picked && (part === 'field' ? fieldAt(picked) : buttonAt(picked));
+  return el ? selectorOf(el) : null;
 }
 
 /** Marks the first card and its fields with boxes in an overlay of our own; the page's elements are not touched. */
@@ -327,10 +261,7 @@ function snapshotScript(): string {
 const call = (f: (...args: never[]) => unknown, ...args: string[]): string => `(${f.toString()})(${args.join(',')})`;
 
 export const pageScripts = {
-  /** Reads the nonce from `window.__wcTeachNonce` in the same world, when set. */
-  watch: call(watchScript, `typeof __wcTeachNonce === 'string' ? __wcTeachNonce : null`),
-  stopWatch: call(stopWatchScript),
-  peekWatch: call(peekWatchScript),
+  pointed: (part: SearchPart): string => call(pointedScript, JSON.stringify(part)),
   highlight: (mark: unknown): string => call(highlightScript, JSON.stringify(mark ?? null)),
   pick: call(pickScript),
   stopPick: call(stopPickScript),
@@ -339,21 +270,6 @@ export const pageScripts = {
 };
 
 // --- main process side ------------------------------------------------------------------------------------------
-
-/** An observation from the page, kept only when it has the expected shape and sizes. */
-export function cleanObservation(raw: unknown): Observation | null {
-  if (typeof raw !== 'object' || raw === null) return null;
-  const { query, pageUrl: rawPageUrl, inputSelector, submitSelector } = raw as Record<string, unknown>;
-  if (typeof query !== 'string' || query.trim() === '' || query.length > MAX_QUERY) return null;
-  if (typeof rawPageUrl !== 'string' || rawPageUrl.length > MAX_RAW_PAGE_URL) return null;
-  // Tracking and return addresses make start pages long; a saved store holds the page itself.
-  const root = siteRoot(rawPageUrl);
-  if (root === null) return null;
-  const pageUrl = cleanPageUrl(root, rawPageUrl);
-  if (typeof inputSelector !== 'string' || inputSelector === '' || inputSelector.length > MAX_SELECTOR) return null;
-  if (submitSelector !== undefined && (typeof submitSelector !== 'string' || submitSelector.length > MAX_SELECTOR)) return null;
-  return { query, pageUrl, inputSelector, ...(submitSelector ? { submitSelector } : {}) };
-}
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -414,34 +330,24 @@ export function createTeachPage(wc: Electron.WebContents, homeUrl: string, guard
     return host === null ? {} : { movedTo: `https://${host}/` };
   };
 
-  // --- step 3: watching the search ---
-  let watching: { nonce: string; observed: Observation | null; timer: ReturnType<typeof setInterval> } | null = null;
-  const take = (raw: unknown): void => {
-    const o = cleanObservation(raw);
-    if (watching && o) watching.observed = o;
-  };
-  const onConsole = (details: Electron.Event<Electron.WebContentsConsoleMessageEventParams>): void => {
-    const message = details.message;
-    if (!watching || typeof message !== 'string' || !message.startsWith(watching.nonce)) return;
-    try {
-      take(JSON.parse(message.slice(watching.nonce.length)));
-    } catch {
-      // Not ours after all.
+  // --- the first search ---
+  /** The field that a freshly opened page did not have: it only comes up once the user opens it. */
+  let opened: string | null = null;
+  /** The first search was sent, and what it led to has not been looked at yet. */
+  let sent = false;
+  const awaySinceSent = (): boolean => sent && guard.refusedHost() !== null;
+  const send = async (start: SearchStart): Promise<void> => {
+    if (start.kind === 'form' && start.inputSelector === opened && guard.refusedHost() === null) {
+      if (!(await inStore(() => wc.executeJavaScript(sendSearchScript(start), true)))) throw new SearchFieldMissing();
+      return;
     }
-  };
-  const install = async (): Promise<void> => {
-    if (!watching || wc.isDestroyed()) return;
-    await inWorld(`window.__wcTeachNonce = ${JSON.stringify(watching.nonce)};\n${pageScripts.watch}`).catch(() => undefined);
-  };
-  // Each new document starts without our listeners: put them back while watching.
-  const onDomReady = (): void => void install();
-  const endWatch = (): void => {
-    if (!watching) return;
-    clearInterval(watching.timer);
-    watching = null;
-    if (wc.isDestroyed()) return;
-    wc.off('console-message', onConsole);
-    wc.off('dom-ready', onDomReady);
+    try {
+      await driver.start(start);
+    } catch (e) {
+      if (start.kind !== 'form' || wc.isDestroyed() || guard.refusedHost() !== null || !isStorePage(homeUrl, wc.getURL())) throw e;
+      opened = start.inputSelector;
+      throw new SearchFieldMissing();
+    }
   };
 
   // --- pointing ---
@@ -466,6 +372,7 @@ export function createTeachPage(wc: Electron.WebContents, homeUrl: string, guard
     async snapshot() {
       let url = '';
       const html = await inStore(() => {
+        if (awaySinceSent()) throw new Error('left the store');
         url = wc.getURL();
         return wc.executeJavaScriptInIsolatedWorld(TEACH_WORLD, [{ code: pageScripts.snapshot }]);
       });
@@ -473,34 +380,35 @@ export function createTeachPage(wc: Electron.WebContents, homeUrl: string, guard
       return { html, url };
     },
 
-    async watchSearch() {
-      endWatch();
-      let peeking = false; // a loading page answers late: do not pile up requests
-      const timer = setInterval(() => {
-        if (wc.isDestroyed()) return endWatch();
-        if (peeking) return;
-        peeking = true;
-        inWorld(pageScripts.peekWatch)
-          .then(take, () => undefined)
-          .finally(() => (peeking = false));
-      }, POLL_MS);
-      watching = { nonce: `wc-teach-${randomUUID()}:`, observed: null, timer };
-      wc.on('console-message', onConsole);
-      wc.on('dom-ready', onDomReady);
-      await install();
+    async pointed(part) {
+      let url = '';
+      const selector = await inStore(() => {
+        url = wc.getURL();
+        return wc.executeJavaScriptInIsolatedWorld(TEACH_WORLD, [{ code: pageScripts.pointed(part) }]);
+      });
+      if (typeof selector !== 'string' || selector === '' || selector.length > MAX_RECIPE_TEXT) return null;
+      return { selector, pageUrl: cleanPageUrl(homeUrl, url) };
     },
 
-    async stopWatch() {
-      const kept = watching?.observed ?? null;
-      endWatch();
-      if (wc.isDestroyed()) return kept;
-      // What the current page saw is the latest; otherwise the last one seen before the page changed.
-      const last = cleanObservation(await inWorld(pageScripts.stopWatch).catch(() => null));
-      return last ?? kept;
+    async begin(start) {
+      sent = true;
+      await send(start);
+      // The search may open another page, now or after a moment, and that one may want to leave the store.
+      const deadline = Date.now() + SENT_WAIT_MS;
+      let arrived = false;
+      const onReady = (): void => void (arrived = true);
+      if (!wc.isDestroyed()) wc.once('dom-ready', onReady);
+      for (let quiet = Date.now() + SETTLE_MS; Date.now() < Math.min(quiet, deadline); ) {
+        await sleep(LOADING_POLL_MS);
+        if (wc.isDestroyed() || guard.refusedHost() !== null || !isStorePage(homeUrl, wc.getURL())) throw new Error('left the store');
+        if (wc.isLoadingMainFrame() && !arrived) quiet = Date.now() + SETTLE_MS;
+      }
+      wc.off('dom-ready', onReady);
     },
 
     async search(start: SearchStart, card: string, timeoutMs: number, opts?: { settleMs: number }) {
       const deadline = Date.now() + timeoutMs;
+      sent = false;
       await driver.start(start);
       if (!opts) return waitForCard(driver, card, deadline);
       // No cards are expected (the empty-results check): once the page has loaded, a short look for a
@@ -517,6 +425,7 @@ export function createTeachPage(wc: Electron.WebContents, homeUrl: string, guard
 
     async pick() {
       const token = ++pickToken;
+      sent = false;
       // On another site there is nothing to point at: the pick starts once the user is back in the store.
       while (token === pickToken && !wc.isDestroyed() && !isStorePage(homeUrl, wc.getURL())) await sleep(POLL_MS);
       if (wc.isDestroyed()) return false;

@@ -1,5 +1,5 @@
 // Sprawdza zachowanie okien na prawdziwym Electronie: udawane sklepy, jednorazowe profile, przełączniki jak w wydaniu.
-// Użycie: npm run check:electron [-- scenariusz…]. Scenariusze są w src/main/securityScenarios.ts.
+// Użycie: npm run check:electron [-- scenariusz…]. Scenariusze są w src/main/securityScenarios.ts i securityWizard.ts.
 import { FuseV1Options, FuseVersion, flipFuses } from '@electron/fuses';
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';

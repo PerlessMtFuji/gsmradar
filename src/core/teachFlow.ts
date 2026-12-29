@@ -4,9 +4,11 @@ import type { Currency, VatMode } from '../shared/types';
 import type { RunProblem } from './teachChecks';
 
 export type TeachStep =
-  | 'address' | 'login' | 'search' | 'confirm' | 'whats-wrong' | 'pick'
+  | 'address' | 'login' | 'search' | 'point-search' | 'search-sent' | 'confirm' | 'whats-wrong' | 'pick'
   | 'vat' | 'currency' | 'phrase2' | 'checking' | 'summary' | 'failed' | 'done';
 export type FixTarget = 'title' | 'price' | 'availability' | 'cards' | 'wrong-results';
+/** What the user points at for the first search. */
+export type SearchPart = 'field' | 'button';
 export interface Reading {
   count: number;
   title: string;
@@ -26,6 +28,9 @@ export interface TeachState {
   rounds: number;                       // correction rounds, at most 3
   host?: string;                        // host of the store being taught, as shown to the user
   name?: string;                        // store name, proposed by the controller, editable by the user
+  firstPhrase?: string;                 // the first trial's phrase, once given; never saved
+  searchPart?: SearchPart;              // what 'point-search' waits for
+  searchMisses?: number;                // clicks in a row that gave no such part
   phrase?: string;                      // the second trial's phrase, once given
   recheck?: boolean;                    // a fix was made during run 2: both trials must be confirmed again
   reading?: Reading;
@@ -43,8 +48,11 @@ export type TeachEvent =
   | { type: 'address'; text: string } | { type: 'loaded'; ok: boolean; alreadyKnown?: boolean; name?: string; host?: string }
   | { type: 'name'; text: string }
   | { type: 'logged-in' } | { type: 'no-login' }
-  | { type: 'results-visible' }
-  | { type: 'read'; reading: Reading | null; problem?: RunProblem | 'no-results'; ask?: TeachState['ask'] }
+  | { type: 'phrase1'; text: string }
+  /** Whether the click gave the part asked for; `ok` comes once the search has been sent with it. */
+  | { type: 'search-pointed'; ok: boolean }
+  | { type: 'results-visible' } | { type: 'nothing-happened' }
+  | { type: 'read'; reading: Reading | null; problem?: RunProblem | 'no-results' | 'login'; ask?: TeachState['ask'] }
   | { type: 'save-diagnostics' }
   | { type: 'yes' } | { type: 'no' } | { type: 'fix'; target: FixTarget } | { type: 'no-availability' }
   | { type: 'vat'; mode: VatMode } | { type: 'currency'; currency: Currency }
@@ -54,20 +62,24 @@ export type TeachEvent =
   | { type: 'pick-missed'; target?: FixTarget }
   | { type: 'save' } | { type: 'cancel' } | { type: 'closed' } | { type: 'challenge'; on: boolean };
 export type TeachEffect =
-  | { do: 'load'; url: string } | { do: 'watch-search' } | { do: 'guess' }
+  | { do: 'load'; url: string } | { do: 'point-search'; part: SearchPart } | { do: 'guess' }
   | { do: 'next-proposal'; target: FixTarget } | { do: 'pick'; target: FixTarget }
   | { do: 'drop-availability' } | { do: 'set-vat'; mode: VatMode } | { do: 'set-currency'; currency: Currency }
   | { do: 'search'; run: 1 | 2; query?: string } | { do: 'run-checks' }
   | { do: 'save' } | { do: 'discard' } | { do: 'save-diagnostics' };
 
 export const MAX_ROUNDS = 3;
+/** After this many clicks in a row that miss, the wizard asks for the phrase again: the field may be hidden. */
+const MAX_SEARCH_MISSES = 3;
+const MIN_PHRASE = 2;
 
 export const MSG_NOT_HTTPS = 'Ta hurtownia nie ma bezpiecznego połączenia (https). Nie mogę jej dodać.';
 export const MSG_NOT_ADDRESS = 'To nie wygląda na adres hurtowni.';
 export const MSG_ALREADY_KNOWN = 'Ta hurtownia już jest na liście.';
 export const MSG_LOAD_FAILED = 'Nie udało się otworzyć tej strony. Sprawdź adres i spróbuj jeszcze raz.';
-export const MSG_POPULAR_PHRASE = 'Na liście jest mniej niż 3 produkty. Wyszukaj po lewej inną, popularniejszą część, np. baterię.';
-export const MSG_NO_RESULTS_SEARCH = 'Nie widzę listy wyników. Wyszukaj po lewej inną część, np. baterię.';
+export const MSG_POPULAR_PHRASE = 'Na liście jest mniej niż 3 produkty. Wpisz inną, popularniejszą część, np. baterię.';
+export const MSG_NO_RESULTS_SEARCH = 'Nie widzę listy wyników. Wpisz inną część, np. baterię.';
+export const MSG_LOGIN_AGAIN = 'Hurtownia prosi o ponowne zalogowanie. Zaloguj się po lewej i spróbuj jeszcze raz.';
 export const MSG_OTHER_PART = 'Nie znalazłem tej części. Wpisz inną część, którą ta hurtownia ma.';
 export const MSG_EMPTY_PHRASE = 'Wpisz nazwę części.';
 export const MSG_FAILED = 'Nie umiem odczytać tej hurtowni.';
@@ -75,6 +87,8 @@ export const MSG_DIAGNOSTICS_WARNING =
   'Zapisany plik zawiera ceny i dane konta widoczne na stronie. Sam zdecyduj, komu go wyślesz.';
 export const MSG_CHALLENGE = 'Hurtownia prosi o weryfikację — rozwiąż ją po lewej';
 export const MSG_PICK_AGAIN = 'To nie pasuje. Kliknij jeszcze raz w to samo miejsce w pierwszym produkcie.';
+/** After a click that was not the search field or its button. */
+export const MSG_POINT_AGAIN = 'To nie pasuje. Kliknij jeszcze raz.';
 /** After the product list was pointed right, but its prices are not read. */
 export const MSG_PICK_PRICE = 'Listę produktów mam. Teraz kliknij po lewej cenę pierwszego produktu.';
 /** After a name or availability was pointed right, but the prices are not read. */
@@ -126,7 +140,7 @@ function stepNumber(s: TeachState, previous: number): number {
   switch (s.step) {
     case 'address': return 1;
     case 'login': return 2;
-    case 'search': return 3;
+    case 'search': case 'point-search': case 'search-sent': return 3;
     case 'confirm': case 'whats-wrong': case 'pick': return s.run === 1 ? 4 : 6;
     case 'vat': case 'currency': return 5;
     case 'phrase2': return 6;
@@ -149,12 +163,12 @@ const ignore = (s: TeachState): Result => ({ state: s, effects: [] });
 
 /** Events the user makes on the panel; they wait while the controller is busy. */
 const USER_ANSWERS = new Set<TeachEvent['type']>([
-  'address', 'logged-in', 'no-login', 'results-visible',
+  'address', 'logged-in', 'no-login', 'phrase1', 'results-visible', 'nothing-happened',
   'yes', 'no', 'fix', 'no-availability', 'vat', 'currency', 'phrase2', 'save',
 ]);
 
 /** Events the controller sends in answer to an effect. */
-const CONTROLLER_ANSWERS = new Set<TeachEvent['type']>(['loaded', 'read', 'checked', 'pick-missed']);
+const CONTROLLER_ANSWERS = new Set<TeachEvent['type']>(['loaded', 'search-pointed', 'read', 'checked', 'pick-missed']);
 
 export function teachReduce(s: TeachState, e: TeachEvent): Result {
   if (s.step === 'done') return ignore(s);
@@ -189,10 +203,27 @@ export function teachReduce(s: TeachState, e: TeachEvent): Result {
     case 'logged-in':
     case 'no-login': {
       if (s.step !== 'login') return ignore(s);
-      return to(s, { step: 'search', loginAnswer: e.type === 'logged-in' ? 'logged-in' : 'none' }, [{ do: 'watch-search' }]);
+      return to(s, { step: 'search', loginAnswer: e.type === 'logged-in' ? 'logged-in' : 'none' });
+    }
+    case 'phrase1': {
+      if (s.step !== 'search') return ignore(s);
+      const firstPhrase = e.text.trim();
+      if (firstPhrase.length < MIN_PHRASE) return to(s, { message: MSG_EMPTY_PHRASE });
+      return pointSearch(s, 'field', { firstPhrase });
+    }
+    case 'search-pointed': {
+      if (s.step !== 'point-search') return ignore(s);
+      if (e.ok) return to(s, { step: 'search-sent', busy: false });
+      const searchMisses = (s.searchMisses ?? 0) + 1;
+      if (searchMisses >= MAX_SEARCH_MISSES) return to(s, { step: 'search', busy: false });
+      return pointSearch(s, s.searchPart ?? 'field', { searchMisses, message: MSG_POINT_AGAIN });
+    }
+    case 'nothing-happened': {
+      if (s.step !== 'search-sent') return ignore(s);
+      return pointSearch(s, 'button');
     }
     case 'results-visible': {
-      if (s.step !== 'search') return ignore(s);
+      if (s.step !== 'search-sent') return ignore(s);
       return to(s, { busy: true }, [{ do: 'guess' }]);
     }
     case 'read':
@@ -212,7 +243,7 @@ export function teachReduce(s: TeachState, e: TeachEvent): Result {
         if (s.run !== 2) return ignore(s);
         // The search was recorded wrong: learn it again from step 3.
         const { reading: _r, pickTarget: _p, ...rest } = s;
-        return to({ ...rest, recheck: false }, { step: 'search', run: 1 }, [{ do: 'watch-search' }]);
+        return to({ ...rest, recheck: false }, { step: 'search', run: 1 });
       }
       return to(s, { busy: true, pickTarget: e.target, recheck: s.recheck || s.run === 2 }, [
         { do: 'next-proposal', target: e.target },
@@ -275,6 +306,11 @@ export function teachReduce(s: TeachState, e: TeachEvent): Result {
   }
 }
 
+/** Waits for a click on a part of the store's search. */
+function pointSearch(s: TeachState, part: SearchPart, patch: Partial<TeachState> = {}): Result {
+  return to(s, { step: 'point-search', searchPart: part, searchMisses: 0, busy: true, ...patch }, [{ do: 'point-search', part }]);
+}
+
 function onYes(s: TeachState): Result {
   if (s.step !== 'confirm') return ignore(s);
   const base = { pickTarget: undefined };
@@ -298,15 +334,17 @@ function onRead(s: TeachState, e: Extract<TeachEvent, { type: 'read' }>): Result
   if (!s.busy) return ignore(s);
   const ask = e.ask ?? s.ask;
   switch (s.step) {
-    case 'search':
+    case 'point-search':
+    case 'search-sent':
     case 'confirm': {
       if (s.step === 'confirm' && s.run !== 1) return ignore(s);
-      // Run 1: the guess after the user's search, or the repeated first search after a fix.
+      // Run 1: the guess after the first search (or that search could not be sent), or the search repeated after a fix.
+      if (e.problem === 'login') return to(s, { step: 'login', run: 1, busy: false, message: MSG_LOGIN_AGAIN });
       if (e.problem === 'too-few') {
-        return to(s, { step: 'search', run: 1, busy: false, ask, message: MSG_POPULAR_PHRASE }, [{ do: 'watch-search' }]);
+        return to(s, { step: 'search', run: 1, busy: false, ask, message: MSG_POPULAR_PHRASE });
       }
       if (e.problem === 'no-results') {
-        return to(s, { step: 'search', run: 1, busy: false, ask, message: MSG_NO_RESULTS_SEARCH }, [{ do: 'watch-search' }]);
+        return to(s, { step: 'search', run: 1, busy: false, ask, message: MSG_NO_RESULTS_SEARCH });
       }
       if (!e.reading || e.problem) {
         // Most prices missing: ask to point at the price. Otherwise the product list was not found:
