@@ -28,8 +28,9 @@ const LIMIT_MS = 15_000;
 /**
  * Whether a session with this id may be removed by the name of its folder: the list, or the disk, may name anything. Lets
  * through what recipeIdForHost makes of a host, without the few characters ("`{}*) that such a folder name cannot have.
+ * A letter or digit comes first: `store-~1` is the short name Windows gives to the folder of some other store.
  */
-export const isStoreId = (id: string): boolean => /^[a-z0-9_$&'()+,;=!~-]+$/.test(id);
+export const isStoreId = (id: string): boolean => /^[a-z0-9][a-z0-9_$&'()+,;=!~-]*$/.test(id);
 
 export function createStoreCleaner(deps: StoreCleanerDeps): StoreCleaner {
   const running = new Map<string, Promise<boolean>>();

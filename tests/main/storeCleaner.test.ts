@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { adapters } from '../../src/adapters';
 import { recipeIdForHost } from '../../src/core/recipeStore';
 import { normalizeAddress } from '../../src/core/teachFlow';
-import { createStoreCleaner, type StoreCleanerDeps } from '../../src/main/storeCleaner';
+import { supportedRaw } from '../../src/stores/supported';
+import { createStoreCleaner, isStoreId, type StoreCleanerDeps } from '../../src/main/storeCleaner';
 
 /** The cleaner on made-up pages and sessions; `file` is what pending-clears.json holds, `calls` what was done. */
 function setup(over: Partial<StoreCleanerDeps> = {}, file: string[] = []) {
@@ -118,7 +120,7 @@ describe('finishPending', () => {
   });
 
   it('leaves out what is no id of a store', () => {
-    const { cleaner, calls } = setup({}, ['', '..', '../..', 'a/../../b', 'a\\b', 'C:', 'A', 'a\n', 'ok']);
+    const { cleaner, calls } = setup({}, ['', '..', '../..', 'a/../../b', 'a\\b', 'C:', 'A', 'a\n', '~1', '~2', '-~1', 'ok']);
     expect(cleaner.finishPending()).toEqual([]);
     expect(calls).toEqual(['folder ok', 'save ']);
   });
@@ -132,6 +134,12 @@ describe('finishPending', () => {
     const { cleaner, calls } = setup({}, ids);
     cleaner.finishPending();
     expect(calls).toEqual([...ids.map((id) => `folder ${id}`), 'save ']);
+  });
+
+  it('knows the ids of all stores that come with the program', () => {
+    const ids = [...adapters, ...(supportedRaw as { id: string }[])].map((store) => store.id);
+    expect(ids.length).toBeGreaterThan(20);
+    expect(ids.filter((id) => !isStoreId(id))).toEqual([]);
   });
 
   it('keeps a store whose folder did not go, busy for this whole run', async () => {
