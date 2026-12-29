@@ -136,6 +136,20 @@ describe('a very long address', () => {
   });
 });
 
+describe('parameters of common shop engines', () => {
+  const names =
+    'id_category id_lang submit submit_search per_page page_size items_per_page limitstart dgwt_wcas d szukajOpis szukaj_opis in_desc'.split(' ');
+
+  it.each(names)('keeps %s with an ordinary value', (name) => {
+    const template = `https://shop.invalid/?${name}=1&q={query}`;
+    expect(cleanTemplate(home, template)).toBe(template);
+  });
+
+  it.each(names)('refuses %s with a token-like value', (name) => {
+    expect(cleanTemplate(home, `https://shop.invalid/?${name}=9f8e7d6c5b4a39281706&q={query}`)).toBeNull();
+  });
+});
+
 describe('cleanTemplate', () => {
   it.each([
     ['https://shop.invalid/?q={query}&sid=DEMO', 'https://shop.invalid/?q={query}'],

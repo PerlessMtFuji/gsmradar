@@ -7,7 +7,8 @@ import { isStoreUrl } from './diagnostics';
 const FUNCTIONAL = new Set(
   (
     'controller orderby orderway order sort dir post_type min_price max_price f a k route dispatch option view task page limit cat category ' +
-    'category_id lang language indesc fraza opis match subcats type mode action mod module'
+    'category_id lang language indesc fraza opis match subcats type mode action mod module id_category id_lang submit submit_search ' +
+    'per_page page_size items_per_page limitstart dgwt_wcas d szukajopis szukaj_opis in_desc'
   ).split(' '),
 );
 /** Parameters of tracking, sessions, login and return addresses: the page works without them. */
