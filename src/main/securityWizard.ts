@@ -353,7 +353,7 @@ scenario('kreator-sso', async (t) => {
 });
 
 /** Every file below `folder`; the ones the running program keeps to itself are left out, by name, unless they are empty. */
-function filesOf(folder: string): { read: { path: string; bytes: Buffer }[]; locked: string[] } {
+function filesOf(folder: string, again = 5): { read: { path: string; bytes: Buffer }[]; locked: string[] } {
   const read: { path: string; bytes: Buffer }[] = [];
   const locked: string[] = [];
   for (const entry of readdirSync(folder, { recursive: true, withFileTypes: true })) {
@@ -362,7 +362,13 @@ function filesOf(folder: string): { read: { path: string; bytes: Buffer }[]; loc
     try {
       read.push({ path, bytes: readFileSync(path) });
     } catch {
-      if (statSync(path).size > 0) locked.push(relative(folder, path));
+      const left = statSync(path, { throwIfNoEntry: false });
+      if (!left) {
+        // Databases tidy up at the start: what this file held may be in a new one that is not on the list, so all is read anew.
+        if (again === 0) throw new Error(`pliki profilu wciąż znikają: ${relative(folder, path)}`);
+        return filesOf(folder, again - 1);
+      }
+      if (left.size > 0) locked.push(relative(folder, path));
     }
   }
   return { read, locked };

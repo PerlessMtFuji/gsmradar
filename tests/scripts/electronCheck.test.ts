@@ -5,7 +5,14 @@ import { checkFuses, listedScenarios, whereItStood } from '../../scripts/electro
 
 describe('checkFuses', () => {
   it("sets the release's own switches", () => {
-    expect(checkFuses(pkg.build.electronFuses)).toEqual({ version: FuseVersion.V1, [FuseV1Options.EnableCookieEncryption]: true });
+    expect(checkFuses(pkg.build.electronFuses)).toEqual({
+      version: FuseVersion.V1,
+      [FuseV1Options.EnableCookieEncryption]: true,
+      [FuseV1Options.RunAsNode]: false,
+      [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
+      [FuseV1Options.EnableNodeCliInspectArguments]: false,
+      [FuseV1Options.GrantFileProtocolExtraPrivileges]: false,
+    });
     expect(checkFuses({ runAsNode: false, grantFileProtocolExtraPrivileges: false })).toEqual({
       version: FuseVersion.V1,
       [FuseV1Options.RunAsNode]: false,

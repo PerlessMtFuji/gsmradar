@@ -14,6 +14,7 @@
     "capture": "electron-vite build && electron . --capture",
     "onboard": "electron-vite build && electron . --onboard",
     "check:electron": "electron-vite build && node scripts/electron-check.mjs",
+    "audit:gate": "node scripts/audit-gate.mjs",
     "licznik": "npx wrangler d1 execute gsmradar-licznik --remote --config licznik/wrangler.jsonc --command \"SELECT period, count FROM (SELECT period, count, ROW_NUMBER() OVER (PARTITION BY length(period) ORDER BY period DESC) AS n FROM counts) WHERE n BETWEEN 1 AND 31 ORDER BY length(period), period DESC\"",
     "dist": "electron-vite build && electron-builder --win nsis --x64 --publish never",
     "release": "node scripts/check-release.mjs && npm test && npm run dist && node scripts/publish-draft.mjs"
@@ -32,6 +33,17 @@
   "dependencies": {
     "electron-updater": "^6.8.11",
     "jsdom": "^31.0.1"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.2",
+    "minimatch": "^11.0.29",
+    "tar": "^8.2.3",
+    "electron-updater": {
+      "semver": "^7.8.6"
+    },
+    "app-builder-lib": {
+      "semver": "^7.8.6"
+    }
   },
   "build": {
     "appId": "pl.gsmradar.app",
@@ -71,7 +83,13 @@
       "include": "scripts/installer.nsh"
     },
     "electronFuses": {
-      "enableCookieEncryption": true
+      "enableCookieEncryption": true,
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false
     },
     "electronLanguages": [
       "pl",

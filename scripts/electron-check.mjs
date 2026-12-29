@@ -4,6 +4,7 @@ import { FuseV1Options, FuseVersion, flipFuses } from '@electron/fuses';
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { availableParallelism, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -112,7 +113,8 @@ async function run(wanted) {
     const { electronFuses } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).build;
     // Named electron.exe on purpose: any other name makes app.isPackaged true.
     const exe = join(temp, 'electron', process.platform === 'win32' ? 'electron.exe' : 'electron');
-    const dist = join(root, 'node_modules', 'electron', 'dist');
+    // After a clean `npm ci` there is no program yet: the package downloads it when first asked for its path.
+    const dist = dirname(createRequire(import.meta.url)('electron'));
     cpSync(dist, dirname(exe), { recursive: true });
     await flipFuses(exe, checkFuses(electronFuses));
     const exe101 = join(temp, 'electron-1.0.1', basename(exe));

@@ -14,6 +14,17 @@ describe('the installed program', () => {
   it('keeps cookies encrypted on disk', () => {
     expect(pkg.build).toHaveProperty('electronFuses.enableCookieEncryption', true);
   });
+  it('has only the Electron features it needs, and runs nothing but its own app.asar', () => {
+    expect(pkg.build.electronFuses).toEqual({
+      enableCookieEncryption: true,
+      runAsNode: false,
+      enableNodeOptionsEnvironmentVariable: false,
+      enableNodeCliInspectArguments: false,
+      enableEmbeddedAsarIntegrityValidation: true,
+      onlyLoadAppFromAsar: true,
+      grantFileProtocolExtraPrivileges: false,
+    });
+  });
 });
 
 // A step missing here deletes the logins of somebody who said no, so the whole macro is spelled out.
