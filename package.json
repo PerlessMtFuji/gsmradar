@@ -36,7 +36,7 @@
   },
   "overrides": {
     "cross-spawn": "^7.1.2",
-    "minimatch": "^11.0.29",
+    "minimatch@>=7": "^11.0.29",
     "tar": "^8.2.3",
     "electron-updater": {
       "semver": "^7.8.6"
