@@ -27,6 +27,7 @@ import { runSmoke } from './smoke';
 import { UPDATE_KEYS } from './updateKeys';
 import { configureUpdater, noUpdates } from './updater';
 import { loadReported, saveReported, sendUsage } from './usage';
+import { shortenWarnings } from './warnings';
 
 const USAGE_CHECK_MS = 10 * 60_000;
 
@@ -45,6 +46,7 @@ function startUsageReports(getSettings: () => Settings): void {
 }
 
 async function main(): Promise<void> {
+  shortenWarnings();
   // Before the app is ready, in every mode.
   registerSchemes();
 

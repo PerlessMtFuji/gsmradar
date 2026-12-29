@@ -413,6 +413,29 @@ scenario('strona-nie-odpowiada', async (t) => {
   t.equal('okna po szukaniu', BrowserWindow.getAllWindows().length, 0);
 });
 
+/**
+ * What Electron itself says about a page that did not open holds its whole address. The script reads the real output of
+ * this scenario: it may hold no address at all (scripts/electron-check.mjs).
+ */
+scenario('blad-wczytania', async (t) => {
+  const PHRASE = 'FrazaZeZnakiem';
+  const warnings: Error[] = [];
+  process.on('warning', (w) => warnings.push(w));
+  t.site('sklep.test', () => Response.error());
+  const store = t.store({ startSearch: (query) => ({ kind: 'url', url: `${HOME}szukaj?q=${query}` }) });
+  const about = (): Error[] => warnings.filter((w) => w.message.includes(PHRASE));
+  const outcome = await runStoreSearch(store, PHRASE, createSearchDriver(store), { timeoutMs: 1500, signal: new AbortController().signal, parse: parseHtml });
+  t.equal('wynik szukania', outcome?.status.kind, 'error');
+  await t.until('ostrzeżenie Electrona o szukaniu', () => about().length === 1);
+  openStoreWindow(store, `${HOME}szukaj?q=${PHRASE}`);
+  await t.until('ostrzeżenie Electrona o oknie', () => about().length === 2);
+  // Other warnings are still heard of.
+  process.emitWarning('próba', { type: 'ProbaWarning', code: 'PROBA' });
+  await t.until('inne ostrzeżenie', () => warnings.some((w) => w.name === 'ProbaWarning'));
+  t.equal('konsola', [`ostrzeżenie: ${about()[0]!.name}`, 'ostrzeżenie: ProbaWarning PROBA'].map((line) => t.console.includes(line)), [true, true]);
+  t.equal('fraza w konsoli', t.console.filter((line) => line.includes(PHRASE)), []);
+});
+
 scenario('pytanie-raz', async (t) => {
   t.site('sklep.test', () => page('<a id="zaloguj" href="https://konto.test/">Zaloguj</a>'));
   const win = await opened(t);

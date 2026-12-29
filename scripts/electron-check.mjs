@@ -48,6 +48,9 @@ function linkFolder(from, to, own) {
   }
 }
 
+/** The lines that hold an address: what the program writes may not say what was searched for, nor where. */
+export const linesWithAddress = (output) => output.split(/\r?\n/).filter((line) => line.includes('://'));
+
 const STEP = 'krok: ';
 /** What a scenario wrote, without the steps it told about (src/main/securityCheck.ts), and the last of those. */
 export function whereItStood(output) {
@@ -128,17 +131,21 @@ async function run(wanted) {
     for (const name of ['ELECTRON_RENDERER_URL', 'ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS']) delete env[name];
     const launch = (name, profile, start, program = exe) =>
       new Promise((done) => {
-        if (expired || stopped) return done({ code: null, output: '' });
+        if (expired || stopped) return done({ code: null, output: '', errors: '' });
         // windowsHide would also hide the first window of the program, and the check needs visible ones.
         const child = spawn(program, [root, '--security-check', name, profile, String(start)], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: false });
         running.add(child);
         let output = '';
+        let errors = '';
         child.stdout.setEncoding('utf8').on('data', (text) => (output += text));
-        child.stderr.setEncoding('utf8').on('data', (text) => (output += text));
+        child.stderr.setEncoding('utf8').on('data', (text) => {
+          output += text;
+          errors += text;
+        });
         child.on('error', (e) => (output += e.message));
         child.on('close', (code) => {
           running.delete(child);
-          done({ code, output });
+          done({ code, output, errors });
         });
       });
 
@@ -162,13 +169,18 @@ async function run(wanted) {
         };
         let start = 1;
         let result = await launch(name, profile, start, known.get(name) ? exe101 : exe);
-        while (wantsAgain(result.code) && start < MAX_STARTS) result = await launch(name, profile, ++start);
-        if (result.code === 0) {
+        const addresses = linesWithAddress(result.errors);
+        while (wantsAgain(result.code) && start < MAX_STARTS) {
+          result = await launch(name, profile, ++start);
+          addresses.push(...linesWithAddress(result.errors));
+        }
+        if (result.code === 0 && addresses.length === 0) {
           console.log(`ok    ${name} (${((Date.now() - from) / 1000).toFixed(1)} s)`);
           continue;
         }
         failed += 1;
-        const why = expired ? `przekroczono ${LIMIT_MS / 1000} s na grupę` : `kod ${result.code}`;
+        const code = result.code === 0 ? 'adres na konsoli programu' : `kod ${result.code}`;
+        const why = expired ? `przekroczono ${LIMIT_MS / 1000} s na grupę` : code;
         const { text, at } = whereItStood(result.output);
         console.error(`BŁĄD  ${name}: ${why}\nostatni krok (start ${start}): ${at}\n${text}`);
       }

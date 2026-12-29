@@ -1,7 +1,7 @@
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import { describe, expect, it } from 'vitest';
 import pkg from '../../package.json';
-import { checkFuses, listedScenarios, whereItStood } from '../../scripts/electron-check.mjs';
+import { checkFuses, linesWithAddress, listedScenarios, whereItStood } from '../../scripts/electron-check.mjs';
 
 describe('checkFuses', () => {
   it("sets the release's own switches", () => {
@@ -34,6 +34,12 @@ describe('listedScenarios', () => {
     const output = 'odnosnik\r\nmigracja-1.0.1 od-1.0.1\n[1234:ERROR] coś z Chromium\n\n';
     expect([...listedScenarios(output)]).toEqual([['odnosnik', false], ['migracja-1.0.1', true]]);
   });
+});
+
+it('finds the lines that give away an address', () => {
+  const line = '(node:1) electron: Failed to load URL: https://sklep.test/szukaj?q=lcd with error: ERR_FAILED';
+  expect(linesWithAddress(`[1:ERROR:gpu.cc(2)] coś z Chromium\r\n${line}\r\nostrzeżenie: electron\n`)).toEqual([line]);
+  expect(linesWithAddress('')).toEqual([]);
 });
 
 describe('whereItStood', () => {
