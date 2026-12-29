@@ -258,7 +258,7 @@ const api: Api = {
     loginsOpened.add(storeId);
     return Promise.resolve();
   },
-  clearSession: done,
+  clearSession: () => Promise.resolve(true),
   addStore: done,
   reteachStore: done,
   removeStore: done,

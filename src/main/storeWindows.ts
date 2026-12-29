@@ -1,8 +1,13 @@
 import { BrowserWindow, dialog, Menu } from 'electron';
 import type { StoreAdapter } from '../core/adapter';
 import { notSaved, saveForDiagnostics } from './diagnostics';
-import { prepareStoreSession, storePartition } from './electronDriver';
-import { guardOf, guardStoreWindow, showAddress } from './navGuard';
+import { createElectronDriver, prepareStoreSession, storePartition } from './electronDriver';
+import { approvedOrigins, guardOf, guardStoreWindow, showAddress } from './navGuard';
+import { MSG_SESSION_BUSY, type StoreCleaner } from './storeCleaner';
+
+const MSG_CLEARED =
+  'Wyczyszczono logowanie w programie. Na serwerze hurtowni sesja może trwać, dopóki nie wygaśnie. Żeby zakończyć ją od razu, użyj „Wyloguj” na stronie hurtowni.';
+const MSG_NOT_CLEARED = 'Nie udało się wyczyścić wszystkiego. Program dokończy to przy następnym uruchomieniu.';
 
 const windows = new Map<string, BrowserWindow>();
 
@@ -35,11 +40,51 @@ export function setStoreWindowOptions(options: Electron.BaseWindowConstructorOpt
   windowOptions = options;
 }
 
-export async function clearStoreSession(storeId: string): Promise<void> {
-  const ses = prepareStoreSession(storeId);
-  await ses.clearStorageData();
-  await ses.clearCache();
+let cleaner: Pick<StoreCleaner, 'busy' | 'clear'> = { busy: () => false, clear: async () => false };
+
+/** Sets what clears the sessions; nothing opens in one that is busy. */
+export function setStoreCleaner(next: typeof cleaner): void {
+  cleaner = next;
 }
+
+/** Everything the program and the store's pages keep in the session, and the user's consents to other sites. Its pages must be gone. */
+export async function wipeStoreSession(storeId: string): Promise<void> {
+  const ses = prepareStoreSession(storeId);
+  approvedOrigins(storeId).clear();
+  await ses.closeAllConnections();
+  await ses.clearStorageData();
+  await ses.clearAuthCache();
+  await ses.clearCache();
+  await ses.cookies.flushStore();
+}
+
+/** Closes every window with a page in the store's session, hidden ones too; resolves once those pages are gone. */
+export async function closeStoreWindows(storeId: string): Promise<void> {
+  const ses = prepareStoreSession(storeId);
+  const open = BrowserWindow.getAllWindows().filter((win) => win.webContents.session === ses);
+  await Promise.all(
+    open.map((win) => {
+      const wc = win.webContents;
+      const gone = new Promise<void>((resolve) => wc.once('destroyed', () => resolve()));
+      win.destroy();
+      return gone;
+    }),
+  );
+}
+
+/** A hidden page for a search; throws, with words for the user, while the store's session waits to be cleared. */
+export function createSearchDriver(store: StoreAdapter): ReturnType<typeof createElectronDriver> {
+  if (cleaner.busy(store.id)) throw new Error(MSG_SESSION_BUSY);
+  return createElectronDriver(store);
+}
+
+async function tell(type: 'info' | 'warning', message: string, win?: BrowserWindow | null): Promise<void> {
+  const options = { type, buttons: ['OK'], defaultId: 0, cancelId: 0, message };
+  await (win && !win.isDestroyed() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)).catch(() => undefined);
+}
+
+/** Tells the user that a session is not clean yet. */
+export const tellNotCleared = (win?: BrowserWindow): Promise<void> => tell('warning', MSG_NOT_CLEARED, win);
 
 /** Takes a store's window to an address, as far as its guard lets it. */
 function go(win: BrowserWindow, url: string): void {
@@ -60,11 +105,11 @@ async function confirmAndClear(a: StoreAdapter, win: BrowserWindow): Promise<voi
     message: `Wyczyścić sesję ${a.name}?`,
     detail: 'Zostaniesz wylogowany z tej hurtowni w programie. Konto w hurtowni pozostaje bez zmian.',
   });
-  if (response !== 0) return;
-  await clearStoreSession(a.id);
-  if (win.isDestroyed()) return;
-  atLogin.delete(win);
-  go(win, a.homeUrl);
+  // Gone meanwhile: the store may have been removed.
+  if (response !== 0 || win.isDestroyed()) return;
+  // This closes `win` too; a new window takes its place.
+  if (await cleaner.clear(a.id)) await tell('info', MSG_CLEARED, openStoreWindow(a));
+  else await tellNotCleared();
 }
 
 function storeMenu(a: StoreAdapter, win: BrowserWindow): Menu {
@@ -89,9 +134,10 @@ function storeMenu(a: StoreAdapter, win: BrowserWindow): Menu {
 
 /**
  * The store's own visible browser window, sharing the session the searches use.
- * The user logs in here; the program never reads what is typed into the page.
+ * The user logs in here; the program never reads what is typed into the page. Null while the session waits to be cleared.
  */
-export function openStoreWindow(a: StoreAdapter, url?: string): BrowserWindow {
+export function openStoreWindow(a: StoreAdapter, url?: string): BrowserWindow | null {
+  if (cleaner.busy(a.id)) return null;
   let win = windows.get(a.id);
   if (!win || win.isDestroyed()) {
     prepareStoreSession(a.id);
@@ -128,15 +174,12 @@ export function openStoreWindow(a: StoreAdapter, url?: string): BrowserWindow {
 /** The store's own window on its login page. Already taken there, it only comes forward: a reload would lose what was typed. */
 export function openLoginPage(a: StoreAdapter): void {
   const open = windows.get(a.id);
-  if (open && !open.isDestroyed() && atLogin.has(open)) openStoreWindow(a);
-  else atLogin.add(openStoreWindow(a, a.loginUrl));
-}
-
-/** Closes the store's own window, if open (the store is being removed). */
-export function closeStoreWindow(storeId: string): void {
-  const win = windows.get(storeId);
-  windows.delete(storeId);
-  if (win && !win.isDestroyed()) win.destroy();
+  if (open && !open.isDestroyed() && atLogin.has(open)) {
+    openStoreWindow(a);
+    return;
+  }
+  const win = openStoreWindow(a, a.loginUrl);
+  if (win) atLogin.add(win);
 }
 
 /** Turns a hidden search page into a window the user can act in (to pass a bot check). */

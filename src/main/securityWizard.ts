@@ -1,8 +1,8 @@
 // What the store wizard does with the pages of a store, tried on a real Electron with faked stores.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { BaseWindow, session, type WebContents, type WebContentsView } from 'electron';
-import { createStoreRegistry } from '../core/recipeStore';
+import { BaseWindow, type BrowserWindow, session, type WebContents, type WebContentsView } from 'electron';
+import { createStoreRegistry, recipeIdForHost } from '../core/recipeStore';
 import { NONSENSE_QUERY } from '../core/teachChecks';
 import { NOTE_NO_LOGIN_MARKER } from '../core/teachController';
 import { awayMessage, MSG_ALREADY_KNOWN, MSG_FAILED, MSG_LOAD_FAILED, MSG_NO_RESULTS_SEARCH, MSG_POINT_AGAIN, MSG_POINT_FAILED } from '../core/teachFlow';
@@ -10,8 +10,14 @@ import type { StoreRecipe } from '../shared/recipe';
 import { DEFAULT_SETTINGS } from '../shared/types';
 import { storePartition } from './electronDriver';
 import { type CheckTools, page, redirect, scenario, sleep } from './securityCheck';
-import { ALLOW, CANCEL, checkPreview, click, diagnosticFiles, HOME, IN_BROWSER, moved, press, question, run, SAVE, searched, SETTLE_MS, textOf } from './securityScenarios';
+import {
+  ALLOW, CANCEL, checkPreview, click, diagnosticFiles, HOME, IN_BROWSER, keepLogin, LOGGED_IN, LOGGED_OUT, logIn, loginSeen, moved, opened, OTHER_TITLE,
+  otherStore, pendingClears, press, question, run, SAVE, searched, searching, sessionFolder, SETTLE_MS, textOf,
+} from './securityScenarios';
+import { approvedOrigins } from './navGuard';
+import { createProgramCleaner } from './programCleaner';
 import { dataFile, isSelector, loadRecipes, saveRecipes } from './settings';
+import { MSG_SESSION_BUSY, type StoreCleaner } from './storeCleaner';
 import type { TeachMode } from './teachTarget';
 import { openTeachWindow } from './teachWindow';
 
@@ -29,15 +35,18 @@ interface Wizard {
   cancel(): Promise<void>;
 }
 
+let ownCleaner: StoreCleaner | undefined;
+
 /** The real wizard with an empty list of stores, except `known` and `taught`. What it saves goes to the profile. */
-async function wizard(t: CheckTools, o: { mode?: TeachMode; known?: string; taught?: StoreRecipe } = {}): Promise<Wizard> {
+async function wizard(t: CheckTools, o: { mode?: TeachMode; known?: string; taught?: StoreRecipe; cleaner?: StoreCleaner } = {}): Promise<Wizard> {
   const registry = createStoreRegistry({
     builtIn: o.known ? [t.store({ homeUrl: o.known })] : [],
     load: () => (o.taught ? [o.taught] : []),
     save: saveRecipes,
   });
   const before = BaseWindow.getAllWindows();
-  openTeachWindow({ registry, getSettings: () => DEFAULT_SETTINGS }, o.mode ?? { kind: 'new' });
+  const cleaner = o.cleaner ?? (ownCleaner ??= createProgramCleaner(() => undefined));
+  openTeachWindow({ registry, cleaner, getSettings: () => DEFAULT_SETTINGS }, o.mode ?? { kind: 'new' });
   const win = BaseWindow.getAllWindows().find((w) => !before.includes(w));
   if (!win) throw new Error('kreator się nie otworzył');
   const views = (): WebContentsView[] => win.contentView.children as WebContentsView[];
@@ -130,9 +139,18 @@ function recordScripts(wc: WebContents): Ran[] {
 
 const folderOf = (storeId: string): string => storePartition(storeId).replace('persist:', '');
 
+/** A store the user taught the program before. */
+const recipeOf = (host: string, name: string): StoreRecipe => ({
+  version: 1, id: recipeIdForHost(`https://${host}/`), name, homeUrl: `https://${host}/`, loginUrl: `https://${host}/`, taughtAt: '2026-12-29',
+  currency: 'PLN', vatMode: 'brutto', search: { kind: 'url', template: `https://${host}/szukaj?q={query}` }, card: '.produkt',
+  fields: { title: { selector: '.nazwa' }, url: { selector: 'a', attr: 'href' }, price: { selector: '.cena' } },
+  empty: { unsure: true }, login: { mode: 'none' }, priceRate: 1,
+});
+
+const cookiesOf = async (id: string): Promise<number> => (await session.fromPartition(storePartition(id)).cookies.get({})).length;
+
 scenario('kreator-przeniesienie', async (t) => {
   const NEW = 'sklep.com.test';
-  const cookiesOf = async (id: string): Promise<number> => (await session.fromPartition(storePartition(id)).cookies.get({})).length;
   const cookie = `<script>document.cookie = 'wizyta=PROBA; max-age=9999'</script>`;
   t.site('sklep.test', () => redirect(`http://${NEW}/start`));
   t.site('skrypt.test', () => page(`${cookie}<script>location.href = 'https://${NEW}/'</script>`));
@@ -176,12 +194,8 @@ scenario('kreator-przeniesienie', async (t) => {
   t.equal('pytania w kroku adresu', t.questions, []);
 
   // A store being taught again keeps its address: the user is asked, and the empty page says why.
-  const taught: StoreRecipe = {
-    version: 1, id: 'u-stary-test', name: 'Stary', homeUrl: 'https://stary.test/', loginUrl: 'https://stary.test/', taughtAt: '2026-12-29',
-    currency: 'PLN', vatMode: 'brutto', search: { kind: 'url', template: 'https://stary.test/szukaj?q={query}' }, card: '.produkt',
-    fields: { title: { selector: '.nazwa' }, url: { selector: 'a', attr: 'href' }, price: { selector: '.cena' } },
-    empty: { unsure: true }, login: { mode: 'none' }, priceRate: 1,
-  };
+  const taught = recipeOf('stary.test', 'Stary');
+  await t.until('koniec czyszczenia', () => !ownCleaner!.busy(taught.id));
   const again = await wizard(t, { mode: { kind: 'reteach', id: taught.id }, taught });
   await again.says('Zaloguj się po lewej na stronie stary.test.');
   await t.until('powód w pustej stronie', async () => (await textOf(again.store())) === `Stary: ${moved('znany.test')}`);
@@ -603,4 +617,145 @@ scenario('kreator-diagnostyka', async (t) => {
   t.equal('pytania na obcej stronie', t.questions.length, asked);
   t.equal('zapisy na obcej stronie', diagnosticFiles(t).size, 1);
   await w.cancel();
+});
+
+scenario('kreator-porzucony', async (t) => {
+  const NOT_CLEARED = 'Nie udało się wyczyścić wszystkiego. Program dokończy to przy następnym uruchomieniu.';
+  const ID = 'u-sklep-test';
+  const cleaner = createProgramCleaner(() => undefined);
+  const address = async (host: string): Promise<Wizard> => {
+    const w = await wizard(t, { cleaner });
+    await w.says('Wklej adres hurtowni.');
+    await w.answer('Dalej', host);
+    return w;
+  };
+  t.site('sklep.test', (url) => page(url.pathname === '/konto' ? keepLogin : ''));
+  /** The wizard on the store's page, with the login in its session. */
+  const loggedIn = async (opening = address('sklep.test')): Promise<Wizard> => {
+    const w = await opening;
+    await w.says('Zaloguj się po lewej');
+    t.equal('nowa sesja', await loginSeen(w.store()), LOGGED_OUT);
+    void run(w.store(), `location.href = '/konto'`).catch(() => undefined);
+    await t.until('zalogowanie', async () => w.store().webContents.getURL() === `${HOME}konto` && (await loginSeen(w.store())) === LOGGED_IN);
+    return w;
+  };
+  t.onQuestion(() => 'OK');
+
+  if (t.start === 1) {
+    // Closed with the cross: the session goes, once, and the list of what is left is empty again.
+    const ses = session.fromPartition(storePartition(ID));
+    const { clearStorageData } = ses;
+    let wiped = 0;
+    ses.clearStorageData = (o) => ((wiped += 1), clearStorageData.call(ses, o));
+    const closed = await loggedIn();
+    closed.win.close();
+    t.equal('zapisane przed czyszczeniem', [cleaner.busy(ID), pendingClears()], [true, [ID]]);
+    await t.until('koniec czyszczenia', () => !cleaner.busy(ID));
+    await sleep(SETTLE_MS);
+    t.equal('po porzuceniu', [await cookiesOf(ID), wiped, pendingClears(), t.questions], [0, 1, [], []]);
+
+    // An address typed again while its session is still being cleared waits for that, and for nothing else.
+    for (const host of ['pada.test', 'tez-pada.test']) t.site(host, () => redirect('https://192.168.0.1/'));
+    let release = (): void => undefined;
+    const slow = session.fromPartition(storePartition('u-pada-test'));
+    slow.clearAuthCache = () => new Promise((resolve) => (release = resolve));
+    const waiting = await address('pada.test');
+    await waiting.says(MSG_LOAD_FAILED);
+    await waiting.answer('Dalej', 'tez-pada.test');
+    await t.until('druga próba', () => t.requestsTo('tez-pada.test').length > 0);
+    await waiting.says(MSG_LOAD_FAILED);
+    t.site('pada.test', () => page('już działa'));
+    const before = t.requestsTo('pada.test').length;
+    await waiting.answer('Dalej', 'pada.test');
+    await sleep(2 * SETTLE_MS);
+    t.equal('przed końcem czyszczenia', [cleaner.busy('u-pada-test'), t.requestsTo('pada.test').length, waiting.win.getTitle()], [true, before, 'Dodaj hurtownię']);
+    release();
+    await waiting.says('Zaloguj się po lewej na stronie pada.test.');
+    slow.clearAuthCache = async () => undefined;
+    await waiting.cancel();
+    await t.until('koniec czyszczenia', () => !cleaner.busy('u-pada-test'));
+
+    // A session that could not be cleared: the user hears of it, and nothing opens there until the restart.
+    const failing = await loggedIn();
+    ses.clearStorageData = () => Promise.reject(new Error('zajęte'));
+    await failing.cancel();
+    await t.until('komunikat o błędzie', () => t.questions.length === 1);
+    t.equal('komunikat', t.questions[0]?.message, NOT_CLEARED);
+    const requests = t.requestsTo('sklep.test').length;
+    const refused = await address('sklep.test');
+    await refused.says(MSG_SESSION_BUSY);
+    await sleep(SETTLE_MS);
+    t.equal('żądania do zajętej sesji', t.requestsTo('sklep.test').length, requests);
+    await refused.answer('Dalej', 'pada.test');
+    await refused.says('Zaloguj się po lewej na stronie pada.test.');
+    await refused.cancel();
+    await t.until('koniec czyszczenia', () => !cleaner.busy('u-pada-test'));
+    t.equal('do dokończenia', pendingClears(), [ID]);
+    t.startAgain();
+    return;
+  }
+
+  t.equal('po restarcie', [pendingClears(), sessionFolder(ID)], [[ID], true]);
+  t.equal('niedokończone', [cleaner.finishPending(), pendingClears(), sessionFolder(ID)], [[], [], false]);
+  const again = await loggedIn();
+  if (t.start === 2) {
+    // The program dies the moment the wizard is closed: what is to be cleared is on the disk already.
+    again.win.on('closed', () => t.crash());
+    again.win.close();
+    await sleep(SETTLE_MS);
+  }
+  await again.cancel();
+  await t.until('koniec czyszczenia', () => !cleaner.busy(ID));
+
+  // The same store taught again: its wizard is a page like any other, and goes before the session is cleared.
+  const taught = { cleaner, mode: { kind: 'reteach', id: ID }, taught: recipeOf('sklep.test', 'Sklep') } as const;
+  const reteaching = await loggedIn(wizard(t, taught));
+  const { webContents } = reteaching.store();
+  const clearing = cleaner.clear(ID);
+  await t.until('zamknięcie kreatora', () => reteaching.win.isDestroyed());
+  t.equal('wyczyszczone', await clearing, true);
+  await sleep(SETTLE_MS);
+  t.equal('po czyszczeniu', [webContents.isDestroyed(), await cookiesOf(ID)], [true, 0]);
+});
+
+scenario('druga-hurtownia-nietknieta', async (t) => {
+  let release = (): void => undefined;
+  const results = new Promise<void>((resolve) => (release = resolve));
+  t.site('sklep.test', (url) => page(url.pathname === '/konto' ? keepLogin : ''));
+  t.site('inna.test', async (url) => {
+    if (url.pathname === '/szukaj') await results;
+    return page(url.pathname === '/konto' ? keepLogin : url.pathname === '/szukaj' ? '<p class="produkt">x</p>' : '');
+  });
+  t.site('trzecia.test', () => page('trzecia'));
+  const price = { amount: 1, currency: 'PLN', vatMode: 'brutto', text: '1 zł' } as const;
+  const other = {
+    ...otherStore(t),
+    extract: () => [{ storeId: 'inna', title: 'x', price, availabilityText: '', inStock: null, url: 'https://inna.test/p/1' }],
+  };
+  const store = t.store();
+  const { cleaner, search, updates } = searching([store, other]);
+  if (t.start === 2) {
+    t.equal('niedokończone', cleaner.finishPending(), []);
+    t.equal('logowanie', await loginSeen(await opened(t)), LOGGED_OUT);
+    t.equal('logowanie w innej hurtowni', await loginSeen(await opened(t, other, OTHER_TITLE)), LOGGED_IN);
+    return;
+  }
+
+  await logIn(t, store);
+  const win: BrowserWindow = await logIn(t, other, OTHER_TITLE);
+  const w = await wizard(t, { cleaner });
+  await w.says('Wklej adres hurtowni.');
+  await w.answer('Dalej', 'trzecia.test');
+  await w.says('Zaloguj się po lewej');
+  const consents = [store, other].map((s) => approvedOrigins(s.id).add('https://konto.test'));
+  search.search('lcd');
+  await t.until('szukanie w innej hurtowni', () => t.requests.some((r) => r.url === 'https://inna.test/szukaj'));
+
+  t.equal('wyczyszczone', await cleaner.clear(store.id), true);
+  release();
+  await t.until('wynik innej hurtowni', () => updates.some((u) => u.storeId === 'inna' && u.status.kind === 'ok'));
+  t.equal('okno innej hurtowni', [win.isDestroyed(), win.webContents.getURL(), await loginSeen(win)], [false, 'https://inna.test/konto', LOGGED_IN]);
+  t.equal('kreator innej hurtowni', [w.win.isDestroyed(), w.store().webContents.getURL()], [false, 'https://trzecia.test/']);
+  t.equal('zgody', consents.map((c) => c.size), [0, 1]);
+  t.startAgain();
 });

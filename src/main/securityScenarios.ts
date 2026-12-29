@@ -1,15 +1,19 @@
 // What the pages of a store may do in the program's windows, tried on a real Electron with faked stores.
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, BrowserWindow, Menu } from 'electron';
 import type { StoreAdapter } from '../core/adapter';
 import { runStoreSearch } from '../core/runner';
-import type { StoreStatus } from '../shared/types';
+import { DEFAULT_SETTINGS, type StoreStatus, type StoreUpdate } from '../shared/types';
 import { MSG_DIAGNOSTICS_WARNING } from '../core/teachFlow';
 import { clearDiagnostics, countDiagnostics, dropOldLogLines, logTimeout } from './diagnostics';
 import { createElectronDriver, parseHtml } from './electronDriver';
+import { createProgramCleaner } from './programCleaner';
+import { createSearchSession, type SearchSession } from './searchSession';
 import { type CheckTools, page, type Question, redirect, scenario, sleep } from './securityCheck';
-import { openStoreWindow, revealSearchWindow } from './storeWindows';
+import { dataFile, readJson } from './settings';
+import type { StoreCleaner } from './storeCleaner';
+import { createSearchDriver, openStoreWindow, revealSearchWindow } from './storeWindows';
 
 export const HOME = 'https://sklep.test/';
 const TITLE = 'sklep.test — Sklep';
@@ -66,9 +70,19 @@ export function checkPreview(t: CheckTools, q: Question | undefined, host: strin
   t.equal('pytanie o zapis', q && [q.message.startsWith(`${MSG_DIAGNOSTICS_WARNING} Strona: ${host}\nElementy: `), q.buttons, q.onEsc], [true, [SAVE, CANCEL], CANCEL]);
 }
 
+/** What `make` makes, and a way to choose from the menu it got: Electron does not give a window's menu back. */
+function withMenu<T>(make: () => T): { made: T; choose(label: string): void } {
+  let menu: Menu | undefined;
+  const build = Menu.buildFromTemplate;
+  Menu.buildFromTemplate = (template) => (menu = build.call(Menu, template));
+  const made = make();
+  Menu.buildFromTemplate = build;
+  return { made, choose: (label) => menu!.items.find((item) => item.label === label)!.click() };
+}
+
 /** The store's own window, once its page is there. */
-async function opened(t: CheckTools, store = t.store(), title = TITLE): Promise<BrowserWindow> {
-  const win = openStoreWindow(store);
+export async function opened(t: CheckTools, store = t.store(), title = TITLE): Promise<BrowserWindow> {
+  const win = openStoreWindow(store)!;
   await t.until(`okno „${title}”`, () => win.getTitle() === title && !win.webContents.isLoading());
   t.equal('okno jest widoczne', win.isVisible(), true);
   return win;
@@ -88,6 +102,45 @@ async function staysAfterNo(t: CheckTools, win: BrowserWindow, host: string, act
   ]);
   t.equal('adres okna', win.webContents.getURL(), address);
   t.equal('tytuł okna', win.getTitle(), title);
+}
+
+/** What a login leaves in a session, and how a page that has it writes it down again and again while it is open. */
+export const LOGGED_IN = 'sesja=PROBA|PROBA';
+export const LOGGED_OUT = '|';
+export const keepLogin = `<script>setInterval(() => {
+  document.cookie = 'sesja=PROBA; max-age=99999';
+  localStorage.setItem('sesja', 'PROBA');
+}, 5)</script>`;
+/** The login a page of the store sees. */
+export const loginSeen = (win: Shown): Promise<unknown> => run(win, `document.cookie + '|' + (localStorage.getItem('sesja') ?? '')`);
+/** Whether the disk has a session of the store, and the stores still to be cleared. */
+export const sessionFolder = (id: string): boolean => existsSync(join(app.getPath('sessionData'), 'Partitions', `store-${id}`));
+export const pendingClears = (): unknown => readJson(dataFile('pending-clears.json'));
+
+/** Another store, which nothing done to the first one may touch. */
+export const otherStore = (t: CheckTools): StoreAdapter =>
+  t.store({ id: 'inna', name: 'Inna', homeUrl: 'https://inna.test/', startSearch: () => ({ kind: 'url', url: 'https://inna.test/szukaj' }) });
+export const OTHER_TITLE = 'inna.test — Inna';
+
+/** The program's cleaner and its searches in these stores, connected as main.ts does it; `updates` is what the window gets. */
+export function searching(stores: StoreAdapter[]): { cleaner: StoreCleaner; search: SearchSession; updates: StoreUpdate[] } {
+  const updates: StoreUpdate[] = [];
+  const search = createSearchSession({
+    getAdapters: () => stores,
+    makeDriver: (id) => createSearchDriver(stores.find((s) => s.id === id)!),
+    parse: parseHtml,
+    getSettings: () => ({ ...DEFAULT_SETTINGS, enabledStores: stores.map((s) => s.id) }),
+    emit: (update) => void updates.push(update),
+  });
+  return { cleaner: createProgramCleaner((id, reason) => search.cancel(id, reason)), search, updates };
+}
+
+/** The store's own window on a page that keeps the login, once it is in the session. */
+export async function logIn(t: CheckTools, store: StoreAdapter, title?: string): Promise<BrowserWindow> {
+  const win = await opened(t, store, title);
+  openStoreWindow(store, `${store.homeUrl}konto`);
+  await t.until('zalogowanie', async () => win.webContents.getURL().endsWith('/konto') && (await loginSeen(win)) === LOGGED_IN);
+  return win;
 }
 
 /** A search in a hidden window, as the program runs it; nobody is asked anything. */
@@ -157,7 +210,7 @@ scenario('przekierowanie', async (t) => {
     return url.pathname === '/nowy' ? page('nowy') : redirect(`https://${FOREIGN}${url.pathname}`);
   });
   // The first page of the window: there is nothing behind the question, so the window itself gives the reason.
-  const win = openStoreWindow(t.store());
+  const win = openStoreWindow(t.store())!;
   await staysAfterNo(t, win, FOREIGN, async () => undefined);
   t.equal('tytuł bez strony', win.getTitle(), 'Sklep');
   await t.until('powód w oknie', async () => (await textOf(win)) === `Sklep: ${moved(FOREIGN)}`);
@@ -182,7 +235,7 @@ scenario('spadek-na-http', async (t) => {
     if (url.pathname === '/awaria') return Response.error();
     return page('<a id="jawny" href="http://sklep.test/dalej">x</a> <a id="awaria" href="http://sklep.test/awaria">y</a>');
   });
-  const win = openStoreWindow(t.store());
+  const win = openStoreWindow(t.store())!;
   await t.until('strona po https', () => win.webContents.getURL() === `${HOME}start` && win.getTitle() === TITLE);
   await click(win, '#jawny');
   await t.until('odnośnik po https', () => win.webContents.getURL() === `${HOME}dalej`);
@@ -202,7 +255,7 @@ scenario('spadek-na-http', async (t) => {
   const home = 'https://petla.test/';
   for (const path of ['', '?n=0', 'skrypt', 'skrypt?n=0']) {
     const looping = t.store({ id: `petla ${path}`, homeUrl: home, startSearch: () => ({ kind: 'url', url: home + path }) });
-    const blank = openStoreWindow(looping, home + path);
+    const blank = openStoreWindow(looping, home + path)!;
     await t.until(`powód w oknie (/${path})`, async () => (await textOf(blank)) === `Sklep: ${moved('petla.test')}`);
     t.equal('tytuł okna', blank.getTitle(), path.startsWith('skrypt') ? 'petla.test — Sklep' : 'Sklep');
     t.equal(`wynik szukania (/${path})`, (await searched(t, looping)).status, movedStatus('petla.test'));
@@ -317,13 +370,9 @@ scenario('diagnostyka', async (t) => {
   const nothingOf = (what: string, texts: Iterable<string>): void =>
     t.equal(what, [...texts].filter((text) => text.includes(MARKER) || /kowalski|https?:/i.test(text)), []);
 
-  let menu: Menu | undefined;
-  const build = Menu.buildFromTemplate;
-  Menu.buildFromTemplate = (template) => (menu = build.call(Menu, template));
-  const win = openStoreWindow(t.store(), `${HOME}konto?sid=${MARKER}`);
-  Menu.buildFromTemplate = build;
+  const { made: win, choose } = withMenu(() => openStoreWindow(t.store(), `${HOME}konto?sid=${MARKER}`)!);
   await t.until('strona sklepu', () => win.webContents.getURL().startsWith(`${HOME}konto`) && !win.webContents.isLoading());
-  const save = (): void => menu!.items.find((item) => item.label === 'Zapisz stronę do diagnostyki')!.click();
+  const save = (): void => choose('Zapisz stronę do diagnostyki');
 
   save();
   await t.until('pytanie o zapis', () => t.questions.length === 1);
@@ -357,4 +406,84 @@ scenario('diagnostyka', async (t) => {
   t.equal('liczba zapisów', countDiagnostics(), 3);
   t.equal('usunięte zapisy', clearDiagnostics(), 3);
   t.equal('pliki po usunięciu', [...diagnosticFiles(t).keys()], ['faktura.html']);
+});
+
+scenario('czyszczenie-dwa-okna', async (t) => {
+  const SSO = 'konto.test';
+  const CLEAR = 'Wyczyść sesję';
+  const sso = `<a id="sso" href="https://${SSO}/">Zaloguj</a>`;
+  t.site('sklep.test', (url) => {
+    if (url.pathname === '/szukaj') return page(`${keepLogin}<form id="challenge-form"></form>`);
+    return page(sso + (url.pathname === '/' ? '' : keepLogin));
+  });
+  t.site(SSO, () => page('logowanie'));
+  const store = t.store();
+  // A search whose page has nothing to read goes on until its time is up.
+  const { cleaner, search, updates } = searching([t.store({ startSearch: () => ({ kind: 'url', url: `${HOME}wolno` }) })]);
+  if (t.start === 2) {
+    t.equal('sesje do wyczyszczenia', [pendingClears(), cleaner.finishPending()], [[], []]);
+    t.equal('logowanie po restarcie', await loginSeen(await opened(t)), LOGGED_OUT);
+    return;
+  }
+
+  // Three pages that hold the login: the store's window, a verification and a search still running.
+  const { made, choose } = withMenu(() => logIn(t, store));
+  const win = await made;
+  t.onQuestion(() => ALLOW);
+  await click(win, '#sso');
+  await t.until('strona logowania', () => win.webContents.getURL() === `https://${SSO}/`);
+  openStoreWindow(store, `${HOME}konto`);
+  await t.until('powrót do sklepu', () => win.webContents.getURL() === `${HOME}konto`);
+  const { window: check } = await searched(t, store);
+  t.offScreen(check);
+  revealSearchWindow(store, check);
+  search.search('lcd');
+  await t.until('trwające szukanie', () => t.requests.some((r) => r.url === `${HOME}wolno`));
+  t.equal('okna przed czyszczeniem', BrowserWindow.getAllWindows().length, 3);
+
+  const before = t.questions.length;
+  t.onQuestion((q) => (q.buttons.includes(CLEAR) ? CLEAR : 'OK'));
+  choose(CLEAR);
+  await t.until('komunikat o wyczyszczeniu', () => t.questions.length === before + 2);
+  t.equal('komunikat', t.questions.at(-1)?.message, 'Wyczyszczono logowanie w programie. Na serwerze hurtowni sesja może trwać, dopóki nie wygaśnie. Żeby zakończyć ją od razu, użyj „Wyloguj” na stronie hurtowni.');
+  t.equal('dawne okna', [win.isDestroyed(), check.isDestroyed()], [true, true]);
+  const open = BrowserWindow.getAllWindows();
+  t.equal('okna po czyszczeniu', open.length, 1);
+  await t.until('strona startowa', () => open[0]!.getTitle() === TITLE && !open[0]!.webContents.isLoading());
+  await sleep(SETTLE_MS);
+  t.equal('logowanie po czyszczeniu', await loginSeen(open[0]!), LOGGED_OUT);
+  t.equal('przerwane szukanie', updates.map((u) => u.status), [{ kind: 'searching' }, { kind: 'error', message: 'szukanie przerwane przez czyszczenie sesji' }]);
+  t.equal('sesje do wyczyszczenia', [pendingClears(), cleaner.busy(store.id)], [[], false]);
+
+  // The consent went with the login: the program asks again.
+  t.onQuestion(() => CANCEL);
+  const later = t.requestsTo(SSO).length;
+  await press(open[0]!);
+  await click(open[0]!, '#sso');
+  await t.until('ponowne pytanie', () => t.questions.at(-1)?.message === question(SSO));
+  await sleep(SETTLE_MS);
+  t.equal('żądania bez zgody', t.requestsTo(SSO).length, later);
+  t.startAgain();
+});
+
+scenario('czyszczenie-przerwane', async (t) => {
+  for (const host of ['sklep.test', 'inna.test']) t.site(host, (url) => page(url.pathname === '/konto' ? keepLogin : ''));
+  const [store, other] = [t.store(), otherStore(t)];
+  const { cleaner } = searching([store, other]);
+  if (t.start === 1) {
+    // Ends as usual, so that the logins are on the disk together with the key they are encrypted with.
+    await logIn(t, store);
+    await logIn(t, other, OTHER_TITLE);
+    return t.startAgain();
+  }
+  if (t.start === 2) {
+    t.equal('logowania sprzed czyszczenia', [await loginSeen(await opened(t)), await loginSeen(await opened(t, other, OTHER_TITLE))], [LOGGED_IN, LOGGED_IN]);
+    void cleaner.clear(store.id);
+    return t.crash();
+  }
+  t.equal('po przerwaniu', [pendingClears(), sessionFolder(store.id), sessionFolder(other.id)], [[store.id], true, true]);
+  t.equal('niedokończone', cleaner.finishPending(), []);
+  t.equal('po starcie', [pendingClears(), sessionFolder(store.id), sessionFolder(other.id)], [[], false, true]);
+  t.equal('logowanie', await loginSeen(await opened(t)), LOGGED_OUT);
+  t.equal('logowanie w innej hurtowni', await loginSeen(await opened(t, other, OTHER_TITLE)), LOGGED_IN);
 });

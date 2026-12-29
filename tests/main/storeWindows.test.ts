@@ -9,12 +9,34 @@ const fake = vi.hoisted(() => {
     on(event: string, cb: (...args: unknown[]) => void): void {
       this.listeners.set(event, [...(this.listeners.get(event) ?? []), cb]);
     }
+    once = this.on;
     emit(event: string, ...args: unknown[]): void {
       for (const cb of this.listeners.get(event) ?? []) cb(...args);
     }
   }
+  /** What was done to each session, by its partition. */
+  const wiped: string[] = [];
+  const sessions = new Map<string, object>();
+  const sessionOf = (partition: string): object => {
+    const step = (name: string) => async (): Promise<void> => void wiped.push(`${partition} ${name}`);
+    const ses = sessions.get(partition) ?? {
+      getUserAgent: () => '',
+      setUserAgent() {},
+      setPermissionRequestHandler() {},
+      setPermissionCheckHandler() {},
+      on() {},
+      closeAllConnections: step('closeAllConnections'),
+      clearStorageData: step('clearStorageData'),
+      clearAuthCache: step('clearAuthCache'),
+      clearCache: step('clearCache'),
+      cookies: { flushStore: step('flushStore') },
+    };
+    sessions.set(partition, ses);
+    return ses;
+  };
   class FakeWindow extends Emitter {
     static all: FakeWindow[] = [];
+    static getAllWindows = (): FakeWindow[] => FakeWindow.all.filter((w) => !w.destroyed);
     loaded: string[] = [];
     focused = 0;
     destroyed = false;
@@ -22,7 +44,9 @@ const fake = vi.hoisted(() => {
     /** Set: how the next load ends. */
     failure: Error | null = null;
     webContents = Object.assign(new Emitter(), {
+      session: null as unknown,
       setWindowOpenHandler: (): void => undefined,
+      setAudioMuted: (): void => undefined,
       loadURL: (url: string): Promise<void> => {
         this.loaded.push(url);
         const { failure } = this;
@@ -33,8 +57,11 @@ const fake = vi.hoisted(() => {
       isDestroyed: (): boolean => this.destroyed,
       mainFrame: { executeJavaScript: (): Promise<void> => Promise.resolve() },
     });
-    constructor() {
+    /** Set: its page takes a while to go once the window is closed. */
+    slow = false;
+    constructor(options?: { webPreferences?: { partition?: string } }) {
       super();
+      this.webContents.session = sessionOf(options?.webPreferences?.partition ?? '');
       FakeWindow.all.push(this);
     }
     focus(): void {
@@ -43,6 +70,7 @@ const fake = vi.hoisted(() => {
     close(): void {
       this.destroyed = true;
       this.emit('closed');
+      if (!this.slow) this.webContents.emit('destroyed');
     }
     destroy(): void {
       this.close();
@@ -56,29 +84,31 @@ const fake = vi.hoisted(() => {
     }
     show(): void {}
   }
-  return { FakeWindow };
+  return { FakeWindow, sessionOf, wiped };
 });
 
 const ask = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({ response: 0 })));
+interface Item {
+  label: string;
+  click(): void;
+}
+/** The menu given to the newest window. */
+const menu = vi.hoisted(() => ({ items: [] as unknown[] }));
+const choose = (label: string): void => (menu.items as Item[]).find((i) => i.label === label)!.click();
 
 vi.mock('electron', () => ({
   app: {},
   dialog: { showMessageBox: ask },
   shell: {},
-  Menu: { buildFromTemplate: () => ({}) },
+  Menu: { buildFromTemplate: (items: unknown[]) => ((menu.items = items), {}) },
   BrowserWindow: fake.FakeWindow,
-  session: {
-    fromPartition: () => ({
-      getUserAgent: () => '',
-      setUserAgent() {},
-      setPermissionRequestHandler() {},
-      setPermissionCheckHandler() {},
-      on() {},
-    }),
-  },
+  session: { fromPartition: fake.sessionOf },
 }));
 
-const { onStoreWindowLeft, openLoginPage, openStoreWindow, revealSearchWindow } = await import('../../src/main/storeWindows');
+const { closeStoreWindows, createSearchDriver, onStoreWindowLeft, openLoginPage, openStoreWindow, revealSearchWindow, setStoreCleaner, wipeStoreSession } = await import(
+  '../../src/main/storeWindows'
+);
+const { approvedOrigins } = await import('../../src/main/navGuard');
 
 let count = 0;
 let store: StoreAdapter;
@@ -91,6 +121,7 @@ beforeEach(() => {
   store = { id: `s${++count}`, name: 'A', homeUrl, loginUrl } as StoreAdapter;
   left.mockClear();
   onStoreWindowLeft(left);
+  setStoreCleaner({ busy: () => false, clear: async () => true });
 });
 
 describe("leaving a store's own window", () => {
@@ -207,5 +238,86 @@ describe('openLoginPage', () => {
     newest().webContents.emit('did-fail-load', {}, -105, '', loginUrl, true);
     openLoginPage(store);
     expect(newest().loaded).toEqual([loginUrl, loginUrl]);
+  });
+});
+
+describe('clearing a session', () => {
+  const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+  it('closes every window of the store, and is done once their pages are gone', async () => {
+    const other = { ...store, id: `${store.id}-inny` };
+    openStoreWindow(other);
+    openStoreWindow(store);
+    const own = newest();
+    // A verification page of an earlier search stays with the user when the next search makes a new one.
+    const searches = [createSearchDriver(store), createSearchDriver(store)].map((d) => (d as unknown as { window: InstanceType<typeof fake.FakeWindow> }).window);
+    own.slow = true;
+    const done = vi.fn();
+    void closeStoreWindows(store.id).then(done);
+    await settled();
+    expect([own, ...searches].map((w) => w.destroyed)).toEqual([true, true, true]);
+    expect(fake.FakeWindow.getAllWindows().some((w) => w.webContents.session === fake.sessionOf(`persist:store-${other.id}`))).toBe(true);
+    expect(done).not.toHaveBeenCalled();
+    own.webContents.emit('destroyed');
+    await settled();
+    expect(done).toHaveBeenCalled();
+  });
+
+  it('takes the logins, the consents and everything kept, in this session only', async () => {
+    approvedOrigins(store.id).add('https://konto.test');
+    approvedOrigins('inna').add('https://konto.test');
+    fake.wiped.length = 0;
+    await wipeStoreSession(store.id);
+    expect(fake.wiped).toEqual(
+      ['closeAllConnections', 'clearStorageData', 'clearAuthCache', 'clearCache', 'flushStore'].map((step) => `persist:store-${store.id} ${step}`),
+    );
+    expect([approvedOrigins(store.id).size, approvedOrigins('inna').size]).toEqual([0, 1]);
+  });
+
+  it('opens nothing of a store whose session waits to be cleared', () => {
+    openStoreWindow(store);
+    const { loaded, focused } = newest();
+    setStoreCleaner({ busy: (id) => id === store.id, clear: async () => false });
+    const count = fake.FakeWindow.all.length;
+    expect(openStoreWindow(store, product)).toBeNull();
+    openLoginPage(store);
+    expect(() => createSearchDriver(store)).toThrow('sesja czeka na wyczyszczenie — uruchom program ponownie');
+    expect([fake.FakeWindow.all.length, newest().loaded, newest().focused]).toEqual([count, loaded, focused]);
+    expect(openStoreWindow({ ...store, id: `${store.id}-inny` })).not.toBeNull();
+  });
+
+  /** The user picks "Wyczyść sesję" in the store's window and confirms; what the program then says. */
+  async function cleared(clear: (id: string) => Promise<boolean>): Promise<unknown[]> {
+    openStoreWindow(store);
+    setStoreCleaner({ busy: () => false, clear });
+    ask.mockClear();
+    choose('Wyczyść sesję');
+    await settled();
+    return ask.mock.calls.slice(1).map((args) => (args.at(-1) as { message: string }).message);
+  }
+
+  it('from the menu ends with a new window at the start page and what it does not do on the server', async () => {
+    const clear = vi.fn(async (id: string) => (await closeStoreWindows(id), true));
+    const said = await cleared(clear);
+    expect(clear.mock.calls).toEqual([[store.id]]);
+    expect(fake.FakeWindow.getAllWindows().filter((w) => w.webContents.session === fake.sessionOf(`persist:store-${store.id}`))).toEqual([newest()]);
+    expect(newest().loaded).toEqual([homeUrl]);
+    expect(said).toEqual([
+      'Wyczyszczono logowanie w programie. Na serwerze hurtowni sesja może trwać, dopóki nie wygaśnie. Żeby zakończyć ją od razu, użyj „Wyloguj” na stronie hurtowni.',
+    ]);
+    expect(ask.mock.calls.at(-1)![0]).toBe(newest());
+  });
+
+  it('from the menu says when it did not end, and opens nothing', async () => {
+    const said = await cleared(async (id) => (await closeStoreWindows(id), false));
+    expect(newest().destroyed).toBe(true);
+    expect(said).toEqual(['Nie udało się wyczyścić wszystkiego. Program dokończy to przy następnym uruchomieniu.']);
+  });
+
+  it('is not started for a window that went while the question was open', async () => {
+    ask.mockImplementationOnce(async () => (newest().close(), { response: 0 }));
+    const clear = vi.fn(async () => true);
+    expect(await cleared(clear)).toEqual([]);
+    expect(clear).not.toHaveBeenCalled();
   });
 });

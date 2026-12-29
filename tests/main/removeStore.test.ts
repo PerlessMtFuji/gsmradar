@@ -24,34 +24,34 @@ function setup(over: Partial<RemoveStoreDeps> = {}) {
       return true;
     }),
     cancelSearch: (id) => void calls.push(`cancel ${id}`),
-    closeWindows: async (id) => {
-      await Promise.resolve();
-      calls.push(`close ${id}`);
-    },
+    closeWindows: (id) => void calls.push(`close ${id}`),
     forgetStatus: (id) => void calls.push(`forget ${id}`),
     remove: (id) => {
       own.delete(id);
       calls.push(`remove ${id}`);
     },
     dropFromEnabled: (id) => void calls.push(`drop ${id}`),
-    clearSession: async (id) => void calls.push(`clear ${id}`),
+    clearSession: async (id) => {
+      await Promise.resolve();
+      calls.push(`clear ${id}`);
+      return true;
+    },
+    tellNotCleared: () => void calls.push('tell'),
     ...over,
   };
   return { deps, calls };
 }
 
 describe('removeStore', () => {
-  it('asks, then stops everything of the store before removing it and clearing its session', async () => {
+  it('asks, then clears the session, which stops everything of the store, before removing it', async () => {
     const { deps, calls } = setup();
     await removeStore(deps, 'u-nowa-pl');
     expect(calls).toEqual([
       'confirm Usunąć hurtownię Nowa? Zostaniesz z niej wylogowany w programie.',
-      'cancel u-nowa-pl',
-      'close u-nowa-pl',
+      'clear u-nowa-pl',
       'forget u-nowa-pl',
       'remove u-nowa-pl',
       'drop u-nowa-pl',
-      'clear u-nowa-pl',
     ]);
   });
 
@@ -97,9 +97,19 @@ describe('removeStore', () => {
     expect(calls).toEqual([]);
   });
 
-  it('still forgets the store in the disabled list when clearing its session fails', async () => {
-    const { deps, calls } = setup({ clearSession: async () => Promise.reject(new Error('busy')) });
-    await expect(removeStore(deps, 'u-nowa-pl')).rejects.toThrow('busy');
-    expect(calls).toContain('drop u-nowa-pl');
+  it('removes the store also when its session could not be cleared, and says so', async () => {
+    const { deps, calls } = setup({ clearSession: async () => false });
+    await removeStore(deps, 'u-nowa-pl');
+    expect(calls.slice(1)).toEqual(['forget u-nowa-pl', 'remove u-nowa-pl', 'drop u-nowa-pl', 'tell']);
+  });
+
+  it('is done once when it is asked for again while the session is being cleared', async () => {
+    let cleared = (_done: boolean): void => undefined;
+    const clearing = new Promise<boolean>((resolve) => (cleared = resolve));
+    const { deps, calls } = setup({ clearSession: () => clearing });
+    const both = [removeStore(deps, 'u-nowa-pl'), removeStore(deps, 'u-nowa-pl')];
+    cleared(false);
+    await Promise.all(both);
+    expect(calls.slice(2)).toEqual(['forget u-nowa-pl', 'remove u-nowa-pl', 'drop u-nowa-pl', 'tell']);
   });
 });

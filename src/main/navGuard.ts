@@ -157,7 +157,7 @@ export function guardNavigation(
 
 const approvals = new Map<string, Set<string>>();
 
-/** The origins the user let the store's pages go to; forgotten when the program ends. */
+/** The origins the user let the store's pages go to; forgotten when the program ends or the store's session is cleared. */
 export function approvedOrigins(storeId: string): Set<string> {
   let origins = approvals.get(storeId);
   if (!origins) approvals.set(storeId, (origins = new Set()));

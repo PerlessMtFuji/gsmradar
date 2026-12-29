@@ -1299,6 +1299,20 @@ describe('createTeachController — a store that moves to another address', { ti
     expect(t.onDiscard).toHaveBeenCalledWith('u-sklep-com-pl', false);
   });
 
+  it('says why the program did not open the address, also after a move', async () => {
+    const t = setup(shopOptions({ movedTo: chain({ 'sklep.pl': 'sklep.com.pl' }) }));
+    const load = t.page.load.bind(t.page);
+    t.page.load = async (url) => (url === 'https://sklep.com.pl/' ? { ok: false, title: '', refused: 'powód' } : load(url));
+    const c = createTeachController(t.deps, { kind: 'new' });
+    for (const text of ['sklep.pl', 'sklep.com.pl']) {
+      await c.send({ type: 'address', text });
+      expect(t.last()).toMatchObject({ step: 'address', busy: false, message: 'powód' });
+    }
+    t.page.failLoad = true;
+    await c.send({ type: 'address', text: 'inny.pl' });
+    expect(t.last().message).toBe(MSG_LOAD_FAILED);
+  });
+
   it('takes a page that opened and then wanted to go elsewhere as moved too', async () => {
     const t = setup(shopOptions());
     const load = t.page.load.bind(t.page);

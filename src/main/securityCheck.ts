@@ -3,7 +3,7 @@
 // ever reaches the network, and only the user's answers to questions are faked besides. scripts/electron-check.mjs runs
 // them all.
 import { app, BrowserWindow, dialog, shell } from 'electron';
-import { mkdirSync, realpathSync } from 'node:fs';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import type { StoreAdapter } from '../core/adapter';
@@ -11,6 +11,8 @@ import { setStoreWindowOptions } from './storeWindows';
 
 /** Tells the script to start the scenario once more on the same profile. */
 const EXIT_AGAIN = 75;
+/** A file in the profile that says the same for a program that did not live to give a code. */
+const CRASHED = 'proba-przerwana';
 const OFF_SCREEN = { x: -20_000, y: -20_000, focusable: false };
 
 export interface FakeRequest {
@@ -58,6 +60,8 @@ export interface CheckTools {
   equal(what: string, actual: unknown, expected: unknown): void;
   /** Ends this start once the scenario returns and runs it again on the same profile. */
   startAgain(): void;
+  /** Ends the program on the spot, as a crash does, and runs the scenario again on the same profile. */
+  crash(): void;
 }
 
 const scenarios = new Map<string, (t: CheckTools) => Promise<void>>();
@@ -183,6 +187,10 @@ function createTools(start: number, again: () => void): CheckTools {
       if (is !== should) throw new Error(`${what}: jest ${is}, ma być ${should}`);
     },
     startAgain: again,
+    crash() {
+      writeFileSync(join(dir, CRASHED), '');
+      process.kill(process.pid, 'SIGKILL');
+    },
   };
 }
 

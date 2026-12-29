@@ -267,8 +267,23 @@ describe('createSearchSession', () => {
   });
 
   it('ignores stopping a store that is not searching', () => {
-    const { session } = setup();
-    expect(() => session.cancel('zzz')).not.toThrow();
+    const { session, updates } = setup();
+    expect(() => session.cancel('zzz', 'powód')).not.toThrow();
+    expect(updates).toEqual([]);
+  });
+
+  it('says why a store was stopped when it stays on the list, working or waiting, but not once it had finished', async () => {
+    const { session, updates } = setup(ON, () => 8, Array.from({ length: 7 }, (_, i) => adapter(`s${i + 1}`)));
+    const searchId = session.search('lcd');
+    session.cancel('s1', 'powód');
+    session.cancel('s7', 'powód');
+    const why = (storeId: string) => ({ searchId, storeId, status: { kind: 'error', message: 'powód' }, products: [] });
+    expect(updates.slice(-2)).toEqual([why('s1'), why('s7')]);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(updates.filter((u) => ['s1', 's7'].includes(u.storeId) && u.status.kind === 'ok')).toEqual([]);
+    const before = updates.length;
+    session.cancel('s2', 'powód');
+    expect(updates).toHaveLength(before);
   });
 
   it('hands out increasing search ids', () => {

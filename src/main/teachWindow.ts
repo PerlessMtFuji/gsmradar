@@ -15,7 +15,8 @@ import { notSaved, saveForDiagnostics } from './diagnostics';
 import { createElectronDriver, parseHtml, prepareStoreSession, storePartition } from './electronDriver';
 import { approvedOrigins, type GuardedStore, guardStorePage, showAddress, type WindowGuard } from './navGuard';
 import { isSelector } from './settings';
-import { clearStoreSession, storeWindowOptions } from './storeWindows';
+import { MSG_SESSION_BUSY, type StoreCleaner } from './storeCleaner';
+import { storeWindowOptions, tellNotCleared } from './storeWindows';
 import { createTeachPage, onlyInStore, waitForCard } from './teachPage';
 import { teachTargetOf, type TeachMode, wizardIsFor } from './teachTarget';
 
@@ -23,22 +24,23 @@ const WIDTH = 1500;
 const HEIGHT = 900;
 const PANEL_WIDTH = 360;
 const GUEST_TIMEOUT_MS = 15_000;
-const VIEW_CLOSE_WAIT_MS = 3_000;
 /** Without `persist:` the session lives in memory only. */
 const GUEST_PARTITION = 'teach-guest';
 
 let current: BaseWindow | null = null;
-/** The store the open wizard re-teaches, and how to close it for good (its store gone). */
+/** The store whose session the open wizard uses now, and how to close it for good (that session is being cleared). */
 let currentTarget: string | undefined;
-let closeCurrent: (() => Promise<void>) | null = null;
+let closeCurrent: (() => void) | null = null;
+/** Store pages being closed. Closing one twice crashes Electron. */
+const leaving = new Map<StoreView, Promise<void>>();
 
 /**
- * Closes the open wizard when it is re-teaching `id` (the store is being removed): nothing it does is saved
- * any more, and the returned promise resolves once its store page is gone, so the store's session can be
- * cleared safely afterwards.
+ * Closes the wizard when it has the store `id` open: nothing it does is saved any more. Resolves once no page of a wizard
+ * is left in the store's session, also one the wizard closed itself.
  */
 export async function closeTeachWindowFor(id: string): Promise<void> {
-  if (current && !current.isDestroyed() && wizardIsFor(currentTarget, id) && closeCurrent) await closeCurrent();
+  if (current && !current.isDestroyed() && wizardIsFor(currentTarget, id)) closeCurrent?.();
+  await Promise.all([...leaving].map(([page, gone]) => (page.id === id ? gone : undefined)));
 }
 
 interface StoreView {
@@ -49,8 +51,6 @@ interface StoreView {
   wc: WebContents;
   guard: WindowGuard;
   page: TeachPage;
-  /** Set once the page is being closed: closing it twice crashes Electron. */
-  closed?: Promise<void>;
 }
 
 /**
@@ -112,7 +112,7 @@ function panelView(): WebContentsView {
 }
 
 export function openTeachWindow(
-  deps: { registry: StoreRegistry; getSettings: () => Settings },
+  deps: { registry: StoreRegistry; cleaner: Pick<StoreCleaner, 'busy' | 'clear'>; getSettings: () => Settings },
   mode: TeachMode,
 ): void {
   if (current && !current.isDestroyed()) {
@@ -121,13 +121,13 @@ export function openTeachWindow(
     return;
   }
   const recipe = mode.kind === 'reteach' ? deps.registry.recipe(mode.id) : undefined;
-  if (mode.kind === 'reteach' && !recipe) return;
+  if (mode.kind === 'reteach' && (!recipe || deps.cleaner.busy(mode.id))) return;
 
   const title = recipe ? `Naucz od nowa — ${recipe.name}` : 'Dodaj hurtownię';
   const win = new BaseWindow({ width: WIDTH, height: HEIGHT, title, backgroundColor: '#f6f7f9', ...storeWindowOptions() });
   current = win;
   currentTarget = teachTargetOf(mode);
-  /** Set when the store was removed meanwhile: from then on the wizard saves nothing. */
+  /** Set when the store's session is being cleared: from then on the wizard saves nothing. */
   let abandoned = false;
   const panel = panelView();
   const panelWc = panel.webContents;
@@ -145,45 +145,64 @@ export function openTeachWindow(
     store?.view.setBounds({ x: 0, y: 0, width: left, height });
     panel.setBounds({ x: left, y: 0, width: width - left, height });
   };
-  /** Removes and closes the store page; resolves once its page is really gone. */
-  const closeView = (s: StoreView): Promise<void> => {
-    const { wc } = s;
-    if (s.closed) return s.closed;
-    if (!win.isDestroyed()) win.contentView.removeChildView(s.view);
-    if (wc.isDestroyed()) return Promise.resolve();
-    // Bounded, so a page that never reports back cannot hold up whoever waits for it.
-    s.closed = new Promise<void>((resolve) => {
-      wc.once('destroyed', () => resolve());
-      setTimeout(resolve, VIEW_CLOSE_WAIT_MS);
-    });
+  /** Removes and closes the store page, if any; `leaving` tells when it is gone. */
+  const leaveStore = (): void => {
+    const s = store;
+    if (!s) return;
+    store = null;
+    if (current === win) currentTarget = undefined;
+    if (!win.isDestroyed()) {
+      win.contentView.removeChildView(s.view);
+      win.setTitle(title);
+    }
+    if (s.wc.isDestroyed()) return;
+    leaving.set(s, new Promise((resolve) => {
+      s.wc.once('destroyed', () => {
+        leaving.delete(s);
+        resolve();
+      });
+    }));
     closePage(s.view);
-    return s.closed;
   };
-  /** Clears the sessions one after another, waiting for each; errors only mean there was nothing to clear. */
   const clearSessions = (ids: string[]): void => {
-    void (async () => {
-      for (const id of ids) await clearStoreSession(id).catch(() => undefined);
-    })();
+    // Two addresses may share an id (a-b.pl and a.b.pl): a store on the list keeps its login.
+    const mine = ids.filter((id) => !deps.registry.find(id));
+    void Promise.all(mine.map((id) => deps.cleaner.clear(id))).then((clean) => {
+      if (clean.includes(false)) void tellNotCleared();
+    });
   };
-  /** The store page, created when its address is known: a new store's address goes straight into its own session. */
-  const openStore = (homeUrl: string): void => {
-    const id = recipe?.id ?? recipeIdForHost(homeUrl);
-    // Two addresses may share an id (a-b.pl and a.b.pl), but not the page: that one is kept to its own site.
-    if (store?.id === id && isStoreUrl(store.homeUrl, homeUrl)) return;
-    if (store) {
-      // Another address after a failed one: the first page is of no use any more. Closed before its
-      // session is cleared, so it cannot write into it again.
-      void closeView(store);
-      if (!recipe && store.id !== id) {
-        used.delete(store.id);
-        clearSessions([store.id]);
-      }
+  /** The end of a wizard that saved nothing: a new store leaves no session behind. */
+  const discard = (): void => {
+    if (recipe) return;
+    leaveStore();
+    const ids = [...used];
+    used.clear();
+    clearSessions(ids);
+  };
+  /**
+   * Opens the page of a new store in the store's own session, unless it is there; waits while that session is being cleared
+   * after an earlier try. False when it can be used only after a restart.
+   */
+  const openNewStore = async (homeUrl: string): Promise<boolean> => {
+    const id = recipeIdForHost(homeUrl);
+    // Stores that share an id do not share the page: that one is kept to its own site.
+    if (store?.id === id && isStoreUrl(store.homeUrl, homeUrl)) return true;
+    const before = store?.id;
+    // Another address after a failed one: the first page is of no use any more.
+    leaveStore();
+    if (before !== undefined && before !== id) {
+      used.delete(before);
+      clearSessions([before]);
     }
-    if (!recipe) {
-      used.add(id);
-      // What was allowed in an earlier wizard that saved nothing no longer counts.
-      approvedOrigins(id).clear();
-    }
+    if (deps.cleaner.busy(id) && !(await deps.cleaner.clear(id))) return false;
+    if (abandoned || win.isDestroyed() || last.step === 'done') throw new Error('the wizard has ended');
+    used.add(id);
+    // What was allowed for another store with this id does not count for this one.
+    approvedOrigins(id).clear();
+    openStore(id, homeUrl);
+    return true;
+  };
+  const openStore = (id: string, homeUrl: string): void => {
     const view = storeView(id);
     win.contentView.addChildView(view);
     const wc = view.webContents;
@@ -194,6 +213,7 @@ export function openTeachWindow(
       mayWrite: () => mayExplain(homeUrl, wc.mainFrame.origin, wc.getURL()),
     });
     showAddress(win, wc, title);
+    currentTarget = id;
     store = { id, homeUrl, view, wc, guard, page: createTeachPage(wc, homeUrl, { load: guard.show, refusedHost: guard.refusedHost }) };
     layout();
   };
@@ -202,8 +222,8 @@ export function openTeachWindow(
     return store.page;
   };
   const lazyPage: TeachPage = {
-    load: (url) => {
-      if (!recipe) openStore(url);
+    load: async (url) => {
+      if (!recipe && !(await openNewStore(url))) return { ok: false, title: '', refused: MSG_SESSION_BUSY };
       return page().load(url);
     },
     snapshot: () => page().snapshot(),
@@ -216,7 +236,7 @@ export function openTeachWindow(
     pick: (onAway) => page().pick(onAway),
     stopPick: async () => (store ? store.page.stopPick() : undefined),
   };
-  if (recipe) openStore(recipe.homeUrl);
+  if (recipe) openStore(recipe.id, recipe.homeUrl);
 
   const show = (s: TeachState): void => {
     if (!panelWc.isDestroyed()) panelWc.send(CHANNELS.teachState, s);
@@ -243,18 +263,7 @@ export function openTeachWindow(
         show(s);
         if (s.step === 'done' && !win.isDestroyed()) win.close();
       },
-      onDiscard: (id, reteach) => {
-        if (reteach) return;
-        if (id) used.add(id);
-        const ids = [...used];
-        used.clear();
-        // The page goes first, so nothing writes into the session once clearing has started.
-        if (store) {
-          void closeView(store);
-          store = null;
-        }
-        clearSessions(ids);
-      },
+      onDiscard: discard,
       saveDiagnostics: () => {
         if (!store) return;
         const { id, homeUrl, wc } = store;
@@ -296,12 +305,10 @@ export function openTeachWindow(
     ]),
   );
   win.on('resize', layout);
-  closeCurrent = async () => {
+  closeCurrent = () => {
     abandoned = true;
-    const s = store;
-    store = null;
-    // The store page goes first and is waited for; then the usual close path (nothing is saved).
-    if (s) await closeView(s);
+    // The store page goes first; then the usual close path (nothing is saved).
+    leaveStore();
     if (!win.isDestroyed()) win.close();
   };
   win.on('closed', () => {
@@ -311,13 +318,14 @@ export function openTeachWindow(
       closeCurrent = null;
     }
     ipcMain.removeHandler(CHANNELS.teachSend);
+    // At once: no page may stay in the session once nobody sees it, and the program may be ending, so what is to be
+    // cleared must be written down now.
+    leaveStore();
+    if (last.step !== 'done') discard();
     void controller
       .send({ type: 'closed' })
       .catch(() => undefined)
-      .finally(() => {
-        if (store) void closeView(store);
-        closePage(panel);
-      });
+      .finally(() => closePage(panel));
   });
   layout();
 }

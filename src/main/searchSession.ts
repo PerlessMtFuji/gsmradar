@@ -18,8 +18,11 @@ export interface SearchSessionDeps {
 
 export interface SearchSession {
   search(query: string): number;
-  /** Stops the store's part of the running search (a removed store); nothing more is emitted for it. */
-  cancel(storeId: string): void;
+  /**
+   * Stops the store's part of the running search (a removed store); nothing more is emitted for it, except `reason` when
+   * given and the store had not finished: it stays on the list and must not seem to be searching.
+   */
+  cancel(storeId: string, reason?: string): void;
   /**
    * The next search is a real one even when it repeats the running one: the user was in a store's own window
    * and may have logged in there. One search uses this up.
@@ -37,7 +40,7 @@ const DEFAULT_MAX_PARALLEL = 6;
 export function createSearchSession(deps: SearchSessionDeps): SearchSession {
   const maxParallel = Math.max(1, deps.maxParallel ?? DEFAULT_MAX_PARALLEL);
   let lastId = 0;
-  /** The running search's stores that have started, each with its own stop switch. */
+  /** The running search's stores that are working, each with its own stop switch. */
   let current = new Map<string, AbortController>();
   /** The running search's stores still waiting for a free slot. */
   let waiting: StoreAdapter[] = [];
@@ -66,15 +69,19 @@ export function createSearchSession(deps: SearchSessionDeps): SearchSession {
 
   return {
     forgetRepeat,
-    cancel(storeId) {
+    cancel(storeId, reason) {
       // Selected again, the store has to be searched again, also while the others are still working.
       forgetRepeat();
-      current.get(storeId)?.abort();
+      const working = current.get(storeId);
+      working?.abort();
       const at = waiting.findIndex((a) => a.id === storeId);
       if (at >= 0) {
         // A store that never started frees no slot, but it no longer counts as pending.
         waiting.splice(at, 1);
         pending -= 1;
+      }
+      if (reason !== undefined && (working || at >= 0)) {
+        emit({ searchId: lastId, storeId, status: { kind: 'error', message: reason }, products: [] });
       }
     },
     search(query) {
@@ -120,6 +127,7 @@ export function createSearchSession(deps: SearchSessionDeps): SearchSession {
           const release = (): void => {
             if (released) return;
             released = true;
+            mine.delete(storeId);
             // A newer search has taken over; its own counts started from zero.
             if (!isCurrent()) return;
             active -= 1;

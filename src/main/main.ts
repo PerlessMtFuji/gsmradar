@@ -17,20 +17,22 @@ import type { Settings, StoreStatus } from '../shared/types';
 import { supportedRaw } from '../stores/supported';
 import { runCapture } from './capture';
 import { clearDiagnostics, countDiagnostics, dropOldLogLines, logTimeout } from './diagnostics';
-import { createElectronDriver, parseHtml, setPageLangResolver, withCookieTools } from './electronDriver';
+import { parseHtml, setPageLangResolver, withCookieTools } from './electronDriver';
 import { encryptSavedCookies, saveCookiesAgain } from './encryptCookies';
 import { runOnboard } from './onboardRun';
 import { openOffer } from './openOffer';
+import { closeStorePages, createProgramCleaner } from './programCleaner';
 import { quitWhenClosed } from './quitWhenClosed';
 import { removeStore } from './removeStore';
-import { createSearchSession } from './searchSession';
+import { createSearchSession, type SearchSession } from './searchSession';
 import { prepareSecurityCheck, runSecurityCheck } from './securityCheck';
 import './securityScenarios';
 import './securityWizard';
 import { isSelector, loadLexicon, loadRecipes, loadSettings, resetLexicon, saveLexicon, saveRecipes, saveSettings } from './settings';
 import { runSmoke } from './smoke';
-import { clearStoreSession, closeStoreWindow, onStoreWindowLeft, openLoginPage, openStoreWindow, revealSearchWindow } from './storeWindows';
-import { closeTeachWindowFor, openTeachWindow } from './teachWindow';
+import type { StoreCleaner } from './storeCleaner';
+import { createSearchDriver, onStoreWindowLeft, openLoginPage, openStoreWindow, revealSearchWindow, tellNotCleared } from './storeWindows';
+import { openTeachWindow } from './teachWindow';
 import { registerThumbScheme, serveThumbnails } from './thumbnails';
 import { UPDATE_KEYS } from './updateKeys';
 import { configureUpdater, noUpdates } from './updater';
@@ -58,13 +60,18 @@ function createMainWindow(): BrowserWindow {
   return win;
 }
 
-/** Answers the window's requests; returns how to read the settings as they are now. */
-function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: { smoke: boolean }): () => Settings {
+/** Answers the window's requests; returns how to read the settings as they are now, and the searches. */
+function registerIpc(
+  mainWindow: BrowserWindow,
+  registry: StoreRegistry,
+  cleaner: StoreCleaner,
+  opts: { smoke: boolean },
+): { getSettings: () => Settings; search: SearchSession } {
   let settings = loadSettings();
   // The smoke check searches every store it runs on, whatever the user selected; the selection on disk stays.
   // Its clicked offer must open in the store's own window, never in the developer's browser.
   if (opts.smoke) settings = { ...settings, enabledStores: registry.all().map((a) => a.id), openOffersInBrowser: false, startDone: true };
-  const teachDeps = { registry, getSettings: () => settings };
+  const teachDeps = { registry, cleaner, getSettings: () => settings };
   const homeUrlOf = (storeId: string): string => registry.find(storeId)?.homeUrl ?? '';
 
   // The newest search page per store. It outlives its search only when a bot check stopped it.
@@ -89,7 +96,7 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: {
 
   // Image addresses never reach the renderer; it gets tokens served through the store's session.
   const thumbs = createThumbRegistry();
-  serveThumbnails(thumbs, homeUrlOf);
+  serveThumbnails(thumbs, homeUrlOf, cleaner.busy);
   let thumbsSearchId: number | undefined;
 
   const session = createSearchSession({
@@ -99,7 +106,7 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: {
       if (!store) throw new Error('nie ma takiej hurtowni');
       const stale = searchWindows.get(storeId);
       if (stale && !stale.isDestroyed() && !stale.isVisible()) stale.destroy();
-      const driver = createElectronDriver(store);
+      const driver = createSearchDriver(store);
       searchWindows.set(storeId, driver.window);
       return driver;
     },
@@ -143,9 +150,9 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: {
   ipcMain.handle(CHANNELS.getLexicon, () => loadLexicon());
   ipcMain.handle(CHANNELS.setLexicon, (_e, l: unknown) => saveLexicon(l));
   ipcMain.handle(CHANNELS.resetLexicon, () => resetLexicon());
-  ipcMain.handle(CHANNELS.clearSession, (_e, storeId: unknown) => {
-    if (typeof storeId === 'string' && registry.find(storeId)) return clearStoreSession(storeId);
-  });
+  ipcMain.handle(CHANNELS.clearSession, (_e, storeId: unknown) =>
+    typeof storeId === 'string' && registry.find(storeId) ? cleaner.clear(storeId) : false,
+  );
   ipcMain.handle(CHANNELS.openStore, (_e, storeId: unknown, url: unknown) => {
     const adapter = typeof storeId === 'string' ? registry.find(storeId) : undefined;
     if (!adapter) return;
@@ -202,20 +209,15 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: {
           return response === 0;
         },
         cancelSearch: (id) => session.cancel(id),
-        closeWindows: async (id) => {
-          const searchWindow = searchWindows.get(id);
-          searchWindows.delete(id);
-          if (searchWindow && !searchWindow.isDestroyed()) searchWindow.destroy();
-          closeStoreWindow(id);
-          await closeTeachWindowFor(id);
-        },
+        closeWindows: (id) => void closeStorePages(id).catch(() => undefined),
         forgetStatus: (id) => lastStatus.delete(id),
         remove: (id) => registry.remove(id),
         dropFromEnabled: (id) => {
           const next = dropStore(settings, id);
           if (next !== settings) settings = saveSettings(next);
         },
-        clearSession: clearStoreSession,
+        clearSession: cleaner.clear,
+        tellNotCleared: () => void tellNotCleared(mainWindow),
       },
       storeId,
     ),
@@ -224,7 +226,7 @@ function registerIpc(mainWindow: BrowserWindow, registry: StoreRegistry, opts: {
   ipcMain.handle(CHANNELS.countDiagnostics, () => countDiagnostics());
   ipcMain.handle(CHANNELS.clearDiagnostics, () => clearDiagnostics());
 
-  return () => settings;
+  return { getSettings: () => settings, search: session };
 }
 
 /** Lets the window follow and steer the program's own update; the installed program also looks for one by itself. */
@@ -368,8 +370,17 @@ async function main(): Promise<void> {
   // The installed program reads its pages from files and never uses this cache for them.
   if (process.env['ELECTRON_RENDERER_URL']) await session.defaultSession.clearCache().catch(() => undefined);
 
-  // Before the window exists, so that no store page uses these sessions yet.
-  if (app.isPackaged) await encryptSavedCookies(app.getPath('userData'), (id) => withCookieTools(id, saveCookiesAgain));
+  let search: SearchSession | undefined;
+  const cleaner = createProgramCleaner((id, reason) => search?.cancel(id, reason));
+  // The smoke check may run beside another copy of the program, which still uses those sessions.
+  if (smokeAt === -1) cleaner.finishPending();
+
+  // Before the window exists, so that no store page uses these sessions yet. What is to be removed is not opened again.
+  if (app.isPackaged) {
+    await encryptSavedCookies(app.getPath('userData'), async (id) => {
+      if (!cleaner.busy(id)) await withCookieTools(id, saveCookiesAgain);
+    });
+  }
 
   // Loaded before the window exists: once it does, its requests must find their handlers at once.
   // Required, not imported: Electron's import() of this package does not see its lazily defined `autoUpdater`.
@@ -378,7 +389,8 @@ async function main(): Promise<void> {
     : noUpdates();
 
   const mainWindow = createMainWindow();
-  const getSettings = registerIpc(mainWindow, registry, { smoke: smokeAt !== -1 });
+  const ipc = registerIpc(mainWindow, registry, cleaner, { smoke: smokeAt !== -1 });
+  search = ipc.search;
   const updates = startUpdates(mainWindow, updateSource);
 
   if (smokeAt !== -1) {
@@ -395,7 +407,7 @@ async function main(): Promise<void> {
   });
   quitWhenClosed(app, mainWindow, updates);
 
-  if (app.isPackaged) startUsageReports(getSettings);
+  if (app.isPackaged) startUsageReports(ipc.getSettings);
 }
 
 void main();

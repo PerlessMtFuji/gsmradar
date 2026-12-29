@@ -1,6 +1,6 @@
 // Starts the whole main process on a made-up Electron, to see that its parts are connected.
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
@@ -31,8 +31,24 @@ const app = Object.assign(new EventEmitter(), {
 const openExternal = vi.fn(async () => undefined);
 const openStoreWindow = vi.fn();
 
+/** The partitions whose data was cleared. */
+const wiped: string[] = [];
+const fromPartition = (name: string): object => ({
+  getUserAgent: () => '',
+  setUserAgent() {},
+  setPermissionRequestHandler() {},
+  setPermissionCheckHandler() {},
+  on() {},
+  closeAllConnections: async () => undefined,
+  clearStorageData: async () => void wiped.push(name),
+  clearAuthCache: async () => undefined,
+  clearCache: async () => undefined,
+  cookies: { flushStore: async () => undefined },
+});
+
 class BrowserWindow extends EventEmitter {
-  webContents = Object.assign(new EventEmitter(), { send: vi.fn() });
+  static getAllWindows = (): EventEmitter[] => windows;
+  webContents = Object.assign(new EventEmitter(), { send: vi.fn(), session: null });
   constructor() {
     super();
     windows.push(this);
@@ -48,7 +64,7 @@ vi.mock('electron', () => ({
   BrowserWindow,
   ipcMain: { handle: (channel: string, handler: Handler) => void handlers.set(channel, handler), removeHandler: vi.fn() },
   protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
-  session: { defaultSession: { clearCache: async () => undefined, protocol: { handle: vi.fn() } }, fromPartition: vi.fn() },
+  session: { defaultSession: { clearCache: async () => undefined, protocol: { handle: vi.fn() } }, fromPartition },
   shell: { openExternal },
   dialog: {},
   Menu: {},
@@ -62,7 +78,13 @@ const ask = (channel: string, ...args: unknown[]): unknown => handlers.get(chann
 
 const diagnostics = join(folder, 'documents', 'GSMRadar', 'diagnostyka');
 
+/** Run from the project, the program uses a profile of its own. */
+const profile = join(folder, 'userData-dev');
+const partition = (id: string): string => join(profile, 'Partitions', `store-${id}`);
+
 beforeAll(async () => {
+  for (const id of ['gsmok', 'u-porzucona-pl', 'magboss']) mkdirSync(join(partition(id), 'Network'), { recursive: true });
+  writeFileSync(join(profile, 'pending-clears.json'), JSON.stringify(['gsmok', 7, '../store-magboss', 'u-porzucona-pl']));
   mkdirSync(diagnostics, { recursive: true });
   writeFileSync(join(diagnostics, 'przekroczenia-czasu.log'), 'gsmok | wysłano: https://gsmok.pl/?q=lcd\n');
   await import('../../src/main/main');
@@ -91,6 +113,18 @@ it('starts without the phrases an older version logged, and lets the window coun
   expect(existsSync(join(diagnostics, 'przekroczenia-czasu.log'))).toBe(false);
   writeFileSync(join(diagnostics, 'gsmok-20261126-090507.html'), 'x');
   expect([ask(CHANNELS.countDiagnostics), ask(CHANNELS.clearDiagnostics), ask(CHANNELS.countDiagnostics)]).toEqual([1, 1, 0]);
+});
+
+it('finishes at its start the clearing an earlier one did not', () => {
+  expect(['gsmok', 'u-porzucona-pl', 'magboss'].map((id) => existsSync(partition(id)))).toEqual([false, false, true]);
+  expect(JSON.parse(readFileSync(join(profile, 'pending-clears.json'), 'utf8'))).toEqual([]);
+});
+
+it('answers whether a session was cleared, and clears only those of its stores', async () => {
+  expect(await ask(CHANNELS.clearSession, store.id)).toBe(true);
+  expect(wiped).toEqual([`persist:store-${store.id}`]);
+  for (const id of ['obca', 7, undefined]) expect(await ask(CHANNELS.clearSession, id)).toBe(false);
+  expect(wiped).toHaveLength(1);
 });
 
 it('ends the program when the main window closes, and not before', async () => {

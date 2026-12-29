@@ -46,7 +46,7 @@ export interface TeachState {
   challenge: boolean;
 }
 export type TeachEvent =
-  | { type: 'address'; text: string } | { type: 'loaded'; ok: boolean; alreadyKnown?: boolean; name?: string; host?: string }
+  | { type: 'address'; text: string } | { type: 'loaded'; ok: boolean; refused?: string; alreadyKnown?: boolean; name?: string; host?: string }
   | { type: 'name'; text: string }
   | { type: 'logged-in' } | { type: 'no-login' }
   | { type: 'phrase1'; text: string }
@@ -211,7 +211,7 @@ export function teachReduce(s: TeachState, e: TeachEvent): Result {
     }
     case 'loaded': {
       if (s.step !== 'address' || !s.busy) return ignore(s);
-      if (!e.ok) return to(s, { busy: false, message: MSG_LOAD_FAILED });
+      if (!e.ok) return to(s, { busy: false, message: e.refused ?? MSG_LOAD_FAILED });
       if (e.alreadyKnown) return to(s, { busy: false, message: MSG_ALREADY_KNOWN });
       const name = e.name?.trim();
       return to(s, { step: 'login', busy: false, ...(name ? { name } : {}), ...(e.host ? { host: e.host } : {}) });

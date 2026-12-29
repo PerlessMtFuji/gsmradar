@@ -44,15 +44,18 @@ async function fetchThumb(storeId: string, url: string, referer: string, homeUrl
   return bytes.byteLength > THUMB_MAX_BYTES ? null : { bytes, type };
 }
 
-/** Serves `thumb://t/<token>` to the main window, which uses the default session. Call after `app.whenReady()`. */
-export function serveThumbnails(registry: ThumbRegistry, homeUrlOf: (storeId: string) => string): void {
+/**
+ * Serves `thumb://t/<token>` to the main window, which uses the default session. Call after `app.whenReady()`.
+ * A store that is `busy` has no pictures: its session is being cleared.
+ */
+export function serveThumbnails(registry: ThumbRegistry, homeUrlOf: (storeId: string) => string, busy: (storeId: string) => boolean): void {
   const cache = createLru<Thumb>(THUMB_CACHE_SIZE);
   const once = createSingleFlight<Thumb | null>();
   session.defaultSession.protocol.handle(THUMB_SCHEME, async (request) => {
     try {
       const thumbUrl = request.url;
       const target = registry.resolve(thumbUrl);
-      if (!target || registry.hasFailed(thumbUrl)) return notFound();
+      if (!target || busy(target.storeId) || registry.hasFailed(thumbUrl)) return notFound();
       // One store request per token, however many rows show it at once; a failure is not retried.
       const thumb = cache.get(thumbUrl) ?? (await once(thumbUrl, async () => {
         const home = homeUrlOf(target.storeId);

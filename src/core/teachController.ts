@@ -44,9 +44,9 @@ import type { Currency, VatMode } from '../shared/types';
 export interface TeachPage {
   /**
    * `url`: the address the page ended up on, after any redirect. `movedTo`: the https start page of another site the
-   * page wanted to go to; it was not let through.
+   * page wanted to go to; it was not let through. `refused`: why the program did not open the address, for the user.
    */
-  load(url: string): Promise<{ ok: boolean; title: string; url?: string; movedTo?: string }>;
+  load(url: string): Promise<{ ok: boolean; title: string; url?: string; movedTo?: string; refused?: string }>;
   /** The page as HTML, without what was typed or chosen in it. Rejects when it cannot be read in time. */
   snapshot(): Promise<{ html: string; url: string }>;
   /** Where the page is and how many password fields it has, those inside <noscript> left out; nothing else of it is taken. */
@@ -221,10 +221,11 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
 
   // --- effects -------------------------------------------------------------------------------------------
 
-  /** Loads `url`; the page title and the https start page of where the store ended up or wants to go, or null. */
-  async function loadHome(url: string): Promise<{ home: string; title: string; moved: boolean } | null> {
+  /** Loads `url`; the page title and the https start page of where the store ended up or wants to go, why not, or null. */
+  async function loadHome(url: string): Promise<{ home: string; title: string; moved: boolean } | { refused: string } | null> {
     try {
       const r = await page.load(url);
+      if (r.refused !== undefined) return { refused: r.refused };
       if (r.movedTo !== undefined) {
         const to = normalizeAddress(r.movedTo);
         return 'url' in to && to.url !== url ? { home: to.url, title: '', moved: true } : null;
@@ -246,6 +247,7 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
       const loaded = await loadHome(url);
       if (finished()) return; // cancelled meanwhile: nothing may be opened any more
       if (!loaded) break;
+      if ('refused' in loaded) return send({ type: 'loaded', ok: false, refused: loaded.refused });
       if (loaded.moved) {
         // The store lives at another address (sklep.pl → sklep.com.pl): its cards link there, so learn it there.
         // Opened again at that address, so the page (and the user's login) belongs to that store.

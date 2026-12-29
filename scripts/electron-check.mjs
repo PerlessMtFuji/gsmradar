@@ -2,18 +2,22 @@
 // Użycie: npm run check:electron [-- scenariusz…]. Scenariusze są w src/main/securityScenarios.ts i securityWizard.ts.
 import { FuseV1Options, FuseVersion, flipFuses } from '@electron/fuses';
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+/** For one group of scenarios; the groups run one after another. */
 const LIMIT_MS = 60_000;
+const GROUP_SIZE = 8;
 const MAX_PARALLEL = 4;
 const MAX_STARTS = 5;
 const UNLOCK_TRIES = 40;
 /** The program's code for "start me again on the same profile" (src/main/securityCheck.ts). */
 const EXIT_AGAIN = 75;
+/** A file it leaves in the profile before it kills itself to be started again. */
+const CRASHED = 'proba-przerwana';
 /** They tie a program to its app.asar, and the check runs the unpacked out/ folder. Nothing a page does depends on them. */
 const PACKAGE_ONLY = new Set(['onlyLoadAppFromAsar', 'enableEmbeddedAsarIntegrityValidation']);
 
@@ -35,6 +39,7 @@ async function run(wanted) {
   const temp = mkdtempSync(join(realpathSync.native(tmpdir()), 'gsmradar-check-'));
   const running = new Set();
   let expired = false;
+  let stopped = false;
 
   /** Ends the program together with its helper processes. */
   const kill = (child) => {
@@ -61,13 +66,21 @@ async function run(wanted) {
       }
     }
   };
-  const limit = setTimeout(() => {
-    expired = true;
-    for (const child of running) kill(child);
-  }, LIMIT_MS);
+  const withinLimit = async (work) => {
+    expired = false;
+    const limit = setTimeout(() => {
+      expired = true;
+      for (const child of running) kill(child);
+    }, LIMIT_MS);
+    try {
+      return await work();
+    } finally {
+      clearTimeout(limit);
+    }
+  };
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     process.on(signal, () => {
-      expired = true; // nothing more is started
+      stopped = true; // nothing more is started
       void cleanUp().then(() => process.exit(1));
     });
   }
@@ -83,7 +96,7 @@ async function run(wanted) {
     for (const name of ['ELECTRON_RENDERER_URL', 'ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS']) delete env[name];
     const launch = (name, profile, start) =>
       new Promise((done) => {
-        if (expired) return done({ code: null, output: '' });
+        if (expired || stopped) return done({ code: null, output: '' });
         // windowsHide would also hide the first window of the program, and the check needs visible ones.
         const child = spawn(exe, [root, '--security-check', name, profile, String(start)], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: false });
         running.add(child);
@@ -97,37 +110,49 @@ async function run(wanted) {
         });
       });
 
-    const listed = await launch('--list', join(temp, 'profil-lista'), 1);
+    const listed = await withinLimit(() => launch('--list', join(temp, 'profil-lista'), 1));
     const known = listed.output.split(/\r?\n/).filter((line) => /^[\w.-]+$/.test(line));
     if (listed.code !== 0 || known.length === 0) throw new Error(`program nie podał scenariuszy (kod ${listed.code}):\n${listed.output}`);
     const unknown = wanted.filter((name) => !known.includes(name));
     if (unknown.length > 0) throw new Error(`nie ma scenariusza: ${unknown.join(', ')}. Są: ${known.join(', ')}`);
 
-    const queue = wanted.length > 0 ? [...new Set(wanted)] : [...known];
+    const names = wanted.length > 0 ? [...new Set(wanted)] : known;
     let failed = 0;
-    const worker = async () => {
+    const worker = async (queue) => {
       for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
         const from = Date.now();
+        const profile = join(temp, `profil-${name}`);
+        const wantsAgain = (code) => {
+          if (!existsSync(join(profile, CRASHED))) return code === EXIT_AGAIN;
+          rmSync(join(profile, CRASHED));
+          return true;
+        };
         let start = 1;
-        let result = await launch(name, join(temp, `profil-${name}`), start);
-        while (result.code === EXIT_AGAIN && start < MAX_STARTS) result = await launch(name, join(temp, `profil-${name}`), ++start);
+        let result = await launch(name, profile, start);
+        while (wantsAgain(result.code) && start < MAX_STARTS) result = await launch(name, profile, ++start);
         if (result.code === 0) {
           console.log(`ok    ${name} (${((Date.now() - from) / 1000).toFixed(1)} s)`);
           continue;
         }
         failed += 1;
-        const why = expired ? `przekroczono ${LIMIT_MS / 1000} s na całość` : `kod ${result.code}`;
+        const why = expired ? `przekroczono ${LIMIT_MS / 1000} s na grupę` : `kod ${result.code}`;
         console.error(`BŁĄD  ${name}: ${why}\n${result.output.trim()}`);
       }
     };
-    await Promise.all(Array.from({ length: Math.max(1, Math.min(MAX_PARALLEL, availableParallelism() - 1)) }, worker));
+    const workers = Math.max(1, Math.min(MAX_PARALLEL, availableParallelism() - 1));
+    const groups = Math.ceil(names.length / GROUP_SIZE);
+    for (let at = 0; at < groups; at += 1) {
+      const from = Date.now();
+      const queue = names.slice(at * GROUP_SIZE, (at + 1) * GROUP_SIZE);
+      await withinLimit(() => Promise.all(Array.from({ length: workers }, () => worker(queue))));
+      if (groups > 1) console.log(`Grupa ${at + 1} z ${groups}: ${((Date.now() - from) / 1000).toFixed(1)} s.`);
+    }
     console.log(failed === 0 ? `Wszystko przeszło w ${((Date.now() - began) / 1000).toFixed(1)} s.` : `Nie przeszło: ${failed}.`);
     if (failed > 0) process.exitCode = 1;
   } catch (e) {
     console.error(e.message);
     process.exitCode = 1;
   } finally {
-    clearTimeout(limit);
     await cleanUp();
   }
 }
