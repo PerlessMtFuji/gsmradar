@@ -69,7 +69,8 @@ type Pointed = Awaited<ReturnType<TeachPage['pointed']>>;
 /** A store page that serves saved files. */
 class FakePage implements TeachPage {
   log: string[] = [];
-  shown: Shown = { html: '<html><body></body></html>', url: 'about:blank' };
+  private now: Shown = { html: '<html><body></body></html>', url: 'about:blank' };
+  private login: string | null = null;
   marks: Mark[] = [];
   starts: SearchStart[] = [];
   searchOpts: Array<{ settleMs: number } | undefined> = [];
@@ -89,6 +90,17 @@ class FakePage implements TeachPage {
 
   constructor(private o: FakeOptions) {}
 
+  get shown(): Shown {
+    return this.now;
+  }
+  /** Every page shown is looked at for a password field, as the real page does when one opens. */
+  set shown(s: Shown) {
+    this.now = s;
+    if (/type="password"/.test(s.html)) this.login = s.url;
+  }
+  loginPage(): string | null {
+    return this.login;
+  }
   async load(url: string): ReturnType<TeachPage['load']> {
     this.log.push(`load ${url}`);
     if (this.failLoad) throw new Error('net::ERR_NAME_NOT_RESOLVED');
@@ -681,7 +693,7 @@ describe('createTeachController — the first search', { timeout: SLOW }, () => 
   it('sends nothing before the user gives a phrase and points', async () => {
     const { t, c } = await atSearch();
     await c.send({ type: 'phrase1', text: 'b' });
-    expect(t.page.log).toEqual([`load ${SHOP_HOME}`, 'look']);
+    expect(t.page.log).toEqual([`load ${SHOP_HOME}`]);
     expect(t.page.begun).toEqual([]);
   });
 
@@ -827,26 +839,87 @@ describe('createTeachController — the first search', { timeout: SLOW }, () => 
     expect(t.last()).toMatchObject({ step: 'confirm', reading: { count: 5 } });
   });
 
-  it('remembers the login page of the second login too, but no address with the phrase in it', async () => {
-    const { t, c } = await atSearch();
-    const again = async (url: string): Promise<void> => {
-      t.page.shown = shopPage('');
-      await c.send({ type: 'phrase1', text: 'lcd iphone' });
-      t.page.shown = shopPage(LOGIN_FORM, url);
-      await c.send({ type: 'results-visible' });
-      expect(t.last().step).toBe('login');
-      await c.send({ type: 'logged-in' });
-    };
-    await again(`${SHOP_HOME}moje-konto`);
-    await again(`${SHOP_HOME}szukaj/LCD%20iPhone`);
-    await again(`${SHOP_HOME}logowanie?back=%2Fszukaj%3Fq%3Dlcd%2Biphone`);
+  /** Searches `phrase`, is shown `login` instead of products and says again that the login is done. */
+  async function loginAgain({ t, c }: Awaited<ReturnType<typeof atSearch>>, phrase: string, login: string, after?: Shown): Promise<void> {
+    t.page.shown = shopPage('');
+    await c.send({ type: 'phrase1', text: phrase });
+    t.page.shown = shopPage(LOGIN_FORM, login);
+    await c.send({ type: 'results-visible' });
+    expect(t.last().step).toBe('login');
+    if (after) t.page.shown = after;
+    await c.send({ type: 'logged-in' });
+  }
+  async function savedLogin({ t, c }: Awaited<ReturnType<typeof atSearch>>): Promise<string> {
     t.page.shown = shopPage('');
     await c.send({ type: 'phrase1', text: 'bateria' });
     t.page.shown = { ...SHOP_RESULTS };
     await c.send({ type: 'results-visible' });
     await toSummary(c.send);
     await c.send({ type: 'save' });
-    expect(t.upsert.mock.calls[0]![0].loginUrl).toBe(`${SHOP_HOME}moje-konto`);
+    return t.upsert.mock.calls[0]![0].loginUrl;
+  }
+
+  it('takes the login page of a later login when the first one showed none, and keeps it from then on', async () => {
+    const at = await atSearch();
+    await loginAgain(at, 'lcd iphone', `${SHOP_HOME}logowanie?sid=DEMO`, shopPage('', `${SHOP_HOME}callback?code=DEMO#token`));
+    await loginAgain(at, 'lcd iphone', `${SHOP_HOME}konto/zmien-haslo`);
+    expect(await savedLogin(at)).toBe(`${SHOP_HOME}logowanie`);
+  });
+
+  it.each([
+    ['in the path', 'szukaj/LCD%20iPhone'],
+    ['in a parameter that would be left out', 'szukaj?q=lcd+iphone'],
+    ['in a return address', 'logowanie?back=%2Fszukaj%3Fq%3Dlcd%2Biphone'],
+  ])('takes no login page with a phrase %s, also one searched for earlier', async (_name, path) => {
+    const at = await atSearch();
+    await loginAgain(at, 'lcd iphone', SHOP_HOME + path);
+    // Still the last page with a password when the store asks after another phrase.
+    await loginAgain(at, 'ekran', SHOP_HOME + path);
+    expect(await savedLogin(at)).toBe(SHOP_HOME);
+  });
+});
+
+describe('createTeachController — the login page', { timeout: SLOW }, () => {
+  const HOME = 'https://shop.invalid/';
+  /** The whole wizard on a store that shows `pages` in the login step; answers with the saved recipe. */
+  async function teach(answer: 'logged-in' | 'no-login', pages: Shown[], reteach?: StoreRecipe): Promise<StoreRecipe> {
+    const t = setup(shopOptions({ field: { pageUrl: HOME, selector: 'input[name="q"]' } }));
+    const c = createTeachController(t.deps, reteach ? { kind: 'reteach', recipe: reteach } : { kind: 'new' });
+    if (reteach) await c.send({ type: 'name', text: reteach.name });
+    else await c.send({ type: 'address', text: 'shop.invalid' });
+    for (const p of pages) t.page.shown = p;
+    await c.send({ type: answer });
+    await c.send({ type: 'phrase1', text: 'bateria' });
+    t.page.shown = { html: SHOP_RESULTS.html.replaceAll(SHOP_HOME, HOME), url: `${HOME}szukaj?q=bateria` };
+    await c.send({ type: 'results-visible' });
+    await toSummary(c.send);
+    await c.send({ type: 'save' });
+    return t.upsert.mock.calls[0]![0];
+  }
+  const LOGIN = shopPage(LOGIN_FORM, `${HOME}logowanie?back=x`);
+  const CALLBACK = shopPage('', `${HOME}callback?code=DEMO#token`);
+
+  it('is the page with the password, not the one the store shows after the login', async () => {
+    const r = await teach('logged-in', [LOGIN, CALLBACK]);
+    expect(r.loginUrl).toBe(`${HOME}logowanie`);
+    expect(JSON.stringify(r)).not.toMatch(/DEMO|token/);
+  });
+
+  it('is the home page when no page with a password was seen', async () => {
+    const r = await teach('logged-in', [CALLBACK]);
+    expect(r.loginUrl).toBe(HOME);
+    expect(JSON.stringify(r)).not.toMatch(/callback|DEMO|token/);
+  });
+
+  it('is the home page of a store that needs no login', async () => {
+    expect((await teach('no-login', [LOGIN, CALLBACK])).loginUrl).toBe(HOME);
+  });
+
+  it('is learned anew when the store is taught again', async () => {
+    const old = { ...(await teach('logged-in', [LOGIN])), loginUrl: `${HOME}moje-konto` };
+    expect((await teach('logged-in', [LOGIN, CALLBACK], old)).loginUrl).toBe(`${HOME}logowanie`);
+    // It may be an address from after a login, so it is not kept.
+    expect((await teach('logged-in', [CALLBACK], old)).loginUrl).toBe(HOME);
   });
 });
 
@@ -1285,31 +1358,10 @@ describe('createTeachController — reteach', { timeout: SLOW }, () => {
     const r = t.upsert.mock.calls[0]![0];
     expect(r.id).toBe(old.id);
     expect(r.homeUrl).toBe(old.homeUrl);
-    expect(r.loginUrl).toBe(old.loginUrl);
+    expect(r.loginUrl).toBe(MC_HOME);
     expect(r.name).toBe('Mój Mar-Cell');
     expect(r.vatMode).toBe('netto');
     expect(sanitizeRecipes([r], isSelector)).toEqual([r]);
-  });
-
-  it('takes the page the user ended up on during login as the login page', async () => {
-    const old = await taught();
-    const t = setup(marcellOptions());
-    const c = createTeachController(t.deps, { kind: 'reteach', recipe: old });
-    // Any event waits for the start (old login page loaded); then the user moves on while logging in.
-    await c.send({ type: 'name', text: old.name });
-    t.page.shown = { html: '<html><body></body></html>', url: 'https://mar-cell.pl/logowanie?back=my-account' };
-    await c.send({ type: 'no-login' });
-    await c.send({ type: 'phrase1', text: 'lcd iphone 13' });
-    t.page.shown = { ...MC_RESULTS };
-    await c.send({ type: 'results-visible' });
-    await c.send({ type: 'yes' });
-    await c.send({ type: 'vat', mode: 'brutto' });
-    await c.send({ type: 'phrase2', text: 'bateria' });
-    await c.send({ type: 'yes' });
-    await c.send({ type: 'save' });
-    const r = t.upsert.mock.calls[0]![0];
-    expect(r.loginUrl).toBe('https://mar-cell.pl/logowanie?back=my-account');
-    expect(r.id).toBe(old.id);
   });
 
   it('waits for the start of a reteach, even when the page fails to load', async () => {

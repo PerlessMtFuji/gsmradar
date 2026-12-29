@@ -73,7 +73,7 @@ async function staysAfterNo(t: CheckTools, win: BrowserWindow, host: string, act
 }
 
 /** A search in a hidden window, as the program runs it; nobody is asked anything. */
-async function searched(t: CheckTools, store: StoreAdapter): Promise<{ status: StoreStatus | undefined; window: BrowserWindow }> {
+export async function searched(t: CheckTools, store: StoreAdapter): Promise<{ status: StoreStatus | undefined; window: BrowserWindow }> {
   const asked = t.questions.length;
   const driver = createElectronDriver(store);
   const outcome = await runStoreSearch(store, 'lcd', driver, { timeoutMs: 8000, signal: new AbortController().signal, parse: parseHtml });

@@ -279,6 +279,13 @@ describe('highlight and snapshot', () => {
     expect(run(pageScripts.look)).toBe(2);
   });
 
+  it('gives the address of a page only when it has a password field, and nothing that is in the field', () => {
+    document.body.innerHTML = '<input type="text" value="KOD">';
+    expect(run(pageScripts.loginPage)).toBeNull();
+    document.body.innerHTML = '<form><input type="PASSWORD" value="KOD"></form>';
+    expect(run(pageScripts.loginPage)).toBe(window.location.href);
+  });
+
   it('a mark that does not fit the page draws nothing and does not throw', () => {
     document.body.innerHTML = page;
     expect(() => run(pageScripts.highlight({ card: '[[bad', fields: [] }))).not.toThrow();
@@ -344,6 +351,7 @@ describe('only in the store', () => {
   function fakePage(url: string, answer: (code: string) => unknown = () => null) {
     const ran: string[] = [];
     const ready = new Set<() => void>();
+    const everyReady: Array<() => void> = [];
     const run = async (code: string): Promise<unknown> => {
       ran.push(`${wc.url} ${code}`);
       return answer(code);
@@ -358,6 +366,7 @@ describe('only in the store', () => {
       isLoadingMainFrame: () => wc.loading,
       isDestroyed: () => wc.destroyed,
       stop: vi.fn(() => void (wc.loading = false)),
+      on: (event: string, cb: () => void) => void (event === 'dom-ready' && everyReady.push(cb)),
       once: (_event: string, cb: () => void) => void ready.add(cb),
       off: (_event: string, cb: () => void) => void ready.delete(cb),
       executeJavaScript: (code: string) => run(code),
@@ -365,7 +374,7 @@ describe('only in the store', () => {
     };
     const guard = { load: vi.fn(async (_url: string): Promise<void> => undefined), refusedHost: (): string | null => null };
     const page = createTeachPage(wc as unknown as Electron.WebContents, HOME, guard);
-    return { wc, ran, ready, guard, page, domReady: () => ready.forEach((cb) => cb()) };
+    return { wc, ran, ready, guard, page, domReady: () => [...everyReady, ...ready].forEach((cb) => cb()) };
   }
 
   it.each([SSO, 'https://sklep.pl.example/', 'http://sklep.pl/', '', 'about:blank'])('runs nothing on %j', async (url) => {
@@ -471,6 +480,65 @@ describe('only in the store', () => {
   it('says where the page is and how many password fields it has', async () => {
     expect(await fakePage(`${HOME}x`, () => 2).page.look()).toEqual({ url: `${HOME}x`, passwordFields: 2 });
     for (const odd of [null, '2', -1, 1.5]) await expect(fakePage(HOME, () => odd).page.look()).rejects.toThrow();
+  });
+
+  describe('the login page', () => {
+    /** A store where the pages in `withPassword` have a password field; `open` shows a page and lets the check end. */
+    function site(...withPassword: string[]) {
+      const t: ReturnType<typeof fakePage> = fakePage('', () => (withPassword.includes(t.wc.url) ? t.wc.url : null));
+      const open = async (url: string): Promise<void> => {
+        t.wc.url = url;
+        t.domReady();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      };
+      return { ...t, open };
+    }
+    const LOGIN = `${HOME}logowanie?back=x`;
+
+    it('is the last page of the store with a password field, whatever opens later', async () => {
+      const t = site(HOME, LOGIN);
+      expect(t.page.loginPage()).toBeNull();
+      await t.open(HOME);
+      expect(t.page.loginPage()).toBe(HOME);
+      await t.open(LOGIN);
+      await t.open(`${HOME}callback?code=DEMO#token`);
+      expect(t.page.loginPage()).toBe(LOGIN);
+      expect(t.ran.every((r) => r.endsWith(pageScripts.loginPage))).toBe(true);
+    });
+
+    it('is never a page of another site, and no script runs there', async () => {
+      const t = site(SSO);
+      await t.open(SSO);
+      expect(t.ran).toEqual([]);
+      expect(t.page.loginPage()).toBeNull();
+    });
+
+    it('is the address the field was found at, also when the page goes on meanwhile', async () => {
+      const t: ReturnType<typeof fakePage> = fakePage(LOGIN, () => {
+        t.wc.url = `${HOME}callback?code=DEMO`;
+        return LOGIN;
+      });
+      t.domReady();
+      await vi.waitFor(() => expect(t.page.loginPage()).toBe(LOGIN));
+    });
+
+    it('waits for the page to load, and then takes the one that is there', async () => {
+      const t = site(LOGIN);
+      t.wc.loading = true;
+      await t.open(HOME);
+      expect(t.ran).toEqual([]);
+      t.wc.url = LOGIN;
+      t.wc.loading = false;
+      await vi.waitFor(() => expect(t.page.loginPage()).toBe(LOGIN));
+    });
+
+    it.each([SSO, 'http://sklep.pl/login', 'chrome-error://chromewebdata/', '', 1, true, {}])('ignores the answer %j', async (answer) => {
+      const t = fakePage(LOGIN, () => answer);
+      t.domReady();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(t.ran).toHaveLength(1);
+      expect(t.page.loginPage()).toBeNull();
+    });
   });
 
   it.each(['snapshot', 'look', 'pointed'] as const)('%s gives up on a page that never stops loading, and runs nothing later', async (what) => {

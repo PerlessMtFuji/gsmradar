@@ -1,5 +1,5 @@
 // What the store wizard does with the pages of a store, tried on a real Electron with faked stores.
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { BaseWindow, session, type WebContents, type WebContentsView } from 'electron';
 import { createStoreRegistry } from '../core/recipeStore';
@@ -10,8 +10,8 @@ import type { StoreRecipe } from '../shared/recipe';
 import { DEFAULT_SETTINGS } from '../shared/types';
 import { storePartition } from './electronDriver';
 import { type CheckTools, page, redirect, scenario, sleep } from './securityCheck';
-import { ALLOW, CANCEL, click, HOME, IN_BROWSER, moved, press, question, run, SETTLE_MS, textOf } from './securityScenarios';
-import { loadRecipes, saveRecipes } from './settings';
+import { ALLOW, CANCEL, click, HOME, IN_BROWSER, moved, press, question, run, searched, SETTLE_MS, textOf } from './securityScenarios';
+import { dataFile, isSelector, loadRecipes, saveRecipes } from './settings';
 import type { TeachMode } from './teachTarget';
 import { openTeachWindow } from './teachWindow';
 
@@ -404,6 +404,71 @@ scenario('kreator-otp', async (t) => {
   t.equal('próba gościa', guest.map((r) => r.url), [`${HOME}szukaj?q=bateria`]);
   t.equal('żądania z kodem', t.requests.filter((r) => decodeURIComponent(r.url + r.body).includes(MARKER)), []);
   t.equal('konsola z kodem', t.console.filter((line) => line.includes(MARKER)), []);
+  t.startAgain();
+});
+
+scenario('stores-json-po-restarcie', async (t) => {
+  /** Stands for what a login leaves in the addresses. Plain letters: it must go because of where it is, not how it looks. */
+  const MARKER = 'ZnakPoLogowaniu';
+  t.site('sklep.test', (url, request) => {
+    const q = url.searchParams.get('q') ?? '';
+    const guest = request.session === '';
+    switch (url.pathname) {
+      case '/logowanie':
+        return page('<form id="wejdz" method="post" action="/wejdz"><input name="login"><input type="password" name="haslo"><button>OK</button></form>');
+      case '/wejdz':
+        return redirect(`/callback?code=${MARKER}#${MARKER}`);
+      case '/szukaj':
+        if (!guest && !url.searchParams.has('sid')) return redirect(`/szukaj?q=${encodeURIComponent(q)}&sid=${MARKER}#${MARKER}`);
+        return page((guest ? '' : '<a class="wyloguj" href="/wyloguj">Wyloguj</a>') + searchForm + results(q));
+      default:
+        return page(`<a id="zaloguj" href="/logowanie?back=x">Zaloguj</a>${searchForm}`, 'Sklep');
+    }
+  });
+  // Read before loadRecipes, which would clean the file.
+  const checkFile = (): void => t.equal('stores.json ze znacznikiem', readFileSync(dataFile('stores.json'), 'utf8').includes(MARKER), false);
+
+  if (t.start === 2) {
+    checkFile();
+    const registry = createStoreRegistry({ builtIn: [], load: loadRecipes, save: saveRecipes, isSelector });
+    const store = registry.find('u-sklep-test');
+    if (!store) throw new Error('nie ma zapisanej hurtowni');
+    t.equal('strona logowania', store.loginUrl, `${HOME}logowanie`);
+    const { status } = await searched(t, store);
+    t.equal('wynik szukania', [status?.kind, status?.kind === 'ok' && status.count], ['ok', 4]);
+    t.equal('wysłane szukanie', t.requests[0]?.url, `${HOME}szukaj?q=lcd`);
+    return;
+  }
+
+  const w = await wizard(t);
+  await w.says('Wklej adres hurtowni.');
+  await w.answer('Dalej', 'sklep.test');
+  await w.says('Zaloguj się po lewej');
+  const store = w.store();
+  const wc = store.webContents;
+  const ran = recordScripts(wc);
+  /** Waits until the program has looked at the page `url` for a password field; a person is slower than that. */
+  const lookedAt = (url: string): Promise<void> => t.until(`sprawdzenie ${url}`, () => ran.some((r) => r.url === url && r.answer !== undefined));
+  await click(store, '#zaloguj');
+  await lookedAt(`${HOME}logowanie?back=x`);
+  await click(store, '#wejdz button');
+  await lookedAt(`${HOME}callback?code=${MARKER}#${MARKER}`);
+  await w.answer('Jestem zalogowany');
+  await w.says('Wpisz część');
+  await w.answer('Dalej', 'bateria');
+  await pointAt(t, store, '[name=q]');
+  await w.says('Czy po lewej widać wyniki dla „bateria”?');
+  t.equal('adres wyników', wc.getURL(), `${HOME}szukaj?q=bateria&sid=${MARKER}#${MARKER}`);
+  await w.answer('Widzę wyniki');
+  await confirmAll(w);
+  await w.answer('Dodaj hurtownię');
+  await t.until('zapis hurtowni', () => existsSync(dataFile('stores.json')) && w.win.isDestroyed());
+
+  checkFile();
+  const saved = loadRecipes().map((r) => [r.homeUrl, r.loginUrl, r.search]);
+  t.equal('zapisane adresy', saved, [[HOME, `${HOME}logowanie`, { kind: 'url', template: `${HOME}szukaj?q={query}` }]]);
+  t.equal('żądania gościa', t.requests.filter((r) => r.session === '').map((r) => r.url), [`${HOME}szukaj?q=bateria`]);
+  t.equal('konsola ze znacznikiem', t.console.filter((line) => line.includes(MARKER)), []);
   t.startAgain();
 });
 

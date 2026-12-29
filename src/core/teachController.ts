@@ -7,6 +7,7 @@ import { type CardGuess, badgeFromPick, cardFromPicks, fieldFromPick, guessCards
 import { type CardRun, adapterFromRecipe } from './recipeAdapter';
 import { type StoreRegistry, recipeIdForHost, sanitizeRecipes } from './recipeStore';
 import { SearchFieldMissing } from './runner';
+import { cleanPageUrl } from './storeUrl';
 import {
   NONSENSE_QUERY,
   type RunProblem,
@@ -34,7 +35,6 @@ import {
   readTrial,
   readingOf,
   sameElements,
-  storePageOr,
 } from './teachDraft';
 import { type FixTarget, type SearchPart, type TeachEffect, type TeachEvent, type TeachState, initialTeachState, normalizeAddress, teachReduce } from './teachFlow';
 import { labelledVat, parsePrice } from '../shared/price';
@@ -51,6 +51,8 @@ export interface TeachPage {
   snapshot(): Promise<{ html: string; url: string }>;
   /** Where the page is and how many password fields it has; nothing else of it is taken. */
   look(): Promise<{ url: string; passwordFields: number }>;
+  /** The full address of the last page of the store that had a password field; null when there was none. */
+  loginPage(): string | null;
   /** The search field or its button that the last `pick` clicked, and the page it is on; null when it is neither. */
   pointed(part: SearchPart): Promise<{ selector: string; pageUrl: string } | null>;
   /**
@@ -145,6 +147,8 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
   let field: Parameters<typeof formSearch>[0] | null = null;
   /** Password fields on the page before the first search was sent. */
   let passwordsBefore = 0;
+  /** Every phrase searched for so far. */
+  const searched = new Set<string>();
   let search: RecipeSearch | undefined;
   let draft: Draft | null = null;
   let guesses: CardGuess[] = [];
@@ -203,6 +207,7 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
 
   function startFor(query: string): SearchStart | null {
     if (!search || !draft) return null;
+    searched.add(query);
     const probe = buildRecipe({
       id: storeId ?? 'teach', name: 'teach', homeUrl, loginUrl, taughtAt: '', currency, vatMode, search, draft,
       checks: { empty: { unsure: true }, login: { mode: 'unknown' }, priceRate: 0 },
@@ -273,8 +278,10 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
       return send({ type: 'search-pointed', ok: false });
     }
     let missing: Trial | null = null;
+    const query = state.firstPhrase ?? '';
+    searched.add(query);
     try {
-      await page.begin({ ...formSearch(field), query: state.firstPhrase ?? '' });
+      await page.begin({ ...formSearch(field), query });
     } catch (e) {
       // Only a page of the store without the field is looked at: the store may ask to log in there.
       if (e instanceof SearchFieldMissing) missing = await snapshot();
@@ -655,12 +662,16 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     }
   }
 
-  /** The user's answer to the login step: remember where they were, if the page moved during login. */
-  async function rememberLoginPage(): Promise<void> {
-    const at = await page.look().catch(() => null);
-    // Asked to log in again, the user may be on a page of the first search.
-    if (at && state.firstPhrase !== undefined && holdsPhrase(at.url, state.firstPhrase)) return;
-    loginUrl = storePageOr(homeUrl, at?.url, loginUrl);
+  /** After the login step: the page where the user could type a password. Where the login led may hold a code. */
+  function rememberLoginPage(): void {
+    if (state.loginAnswer !== 'logged-in') {
+      loginUrl = homeUrl;
+      return;
+    }
+    const seen = page.loginPage() ?? homeUrl;
+    // Asked to log in again: a login page known already stays, and an address with a phrase in it is never taken.
+    if (searched.size > 0 && (loginUrl !== homeUrl || [...searched].some((phrase) => holdsPhrase(seen, phrase)))) return;
+    loginUrl = cleanPageUrl(homeUrl, seen);
   }
 
   async function send(e: TeachEvent): Promise<void> {
@@ -674,7 +685,7 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
       pickGen++;
       await quietly(() => page.stopPick());
     }
-    if (before.step === 'login' && next.step === 'search') await rememberLoginPage();
+    if (before.step === 'login' && next.step === 'search') rememberLoginPage();
     for (const effect of effects) {
       try {
         await run(effect);

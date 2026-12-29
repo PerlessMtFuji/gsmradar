@@ -274,6 +274,11 @@ function lookScript(): number {
   return document.querySelectorAll('input[type="password" i]').length;
 }
 
+/** The address of this page when it has a password field, otherwise null. */
+function loginPageScript(): string | null {
+  return document.querySelector('input[type="password" i]') ? location.href : null;
+}
+
 const call = (f: (...args: never[]) => unknown, ...args: string[]): string => `(${f.toString()})(${args.join(',')})`;
 
 export const pageScripts = {
@@ -284,6 +289,7 @@ export const pageScripts = {
   pollPick: call(pollPickScript),
   snapshot: call(snapshotScript),
   look: call(lookScript),
+  loginPage: call(loginPageScript),
 };
 
 // --- main process side ------------------------------------------------------------------------------------------
@@ -377,6 +383,17 @@ export function createTeachPage(wc: Electron.WebContents, homeUrl: string, guard
     return host === null ? {} : { movedTo: `https://${host}/` };
   };
 
+  // --- the login page ---
+  let loginPage: string | null = null;
+  // The script gives the address itself, so it is always the one of the page that has the field.
+  wc.on('dom-ready', () => {
+    inWorld(pageScripts.loginPage)
+      .then((url) => {
+        if (typeof url === 'string' && isStorePage(homeUrl, url)) loginPage = url;
+      })
+      .catch(() => undefined);
+  });
+
   // --- the first search ---
   /** The first search was sent, and what it led to has not been looked at yet. */
   let sent = false;
@@ -435,6 +452,8 @@ export function createTeachPage(wc: Electron.WebContents, homeUrl: string, guard
       if (typeof answer !== 'number' || !Number.isInteger(answer) || answer < 0) throw new Error('no page');
       return { url, passwordFields: answer };
     },
+
+    loginPage: () => loginPage,
 
     async pointed(part) {
       const { answer, url } = await read(pageScripts.pointed(part));

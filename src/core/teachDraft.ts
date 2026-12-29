@@ -1,5 +1,4 @@
 // The store-teaching wizard's recipe draft: pure helpers the teach controller builds the recipe with.
-import { isStoreUrl } from './diagnostics';
 import type { CardGuess } from './guess';
 import { type CardRun, readCards } from './recipeAdapter';
 import type { Reading, TeachState } from './teachFlow';
@@ -7,7 +6,6 @@ import { labelledVat } from '../shared/price';
 import type { FieldRead, RecipeFields, RecipeLogin, RecipeSearch, StoreRecipe } from '../shared/recipe';
 import type { Currency, VatMode } from '../shared/types';
 
-const MAX_URL = 500;
 export const CURRENCY_SIGN = /zł|pln|€|eur|\$|usd|£|gbp/i;
 
 /** What the program reads on a card so far. */
@@ -68,16 +66,6 @@ export function markOf(d: Draft): { card: string; fields: string[] } {
 }
 
 export const hostName = (url: string): string => new URL(url).hostname.replace(/^www\./, '');
-
-/** The page the user is on, when it is a usable https page of the store; otherwise `fallback`. */
-export function storePageOr(homeUrl: string, url: string | undefined, fallback: string): string {
-  if (!url || url.length > MAX_URL || !isStoreUrl(homeUrl, url)) return fallback;
-  try {
-    return new URL(url).protocol === 'https:' ? url : fallback;
-  } catch {
-    return fallback;
-  }
-}
 
 /** Whether two selectors pick exactly the same elements of the page. */
 export function sameElements(doc: Document, a: string, b: string): boolean {
