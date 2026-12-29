@@ -18,7 +18,7 @@ import { approvedOrigins, type GuardedStore, guardStorePage, showAddress, type W
 import { isSelector } from './settings';
 import { MSG_SESSION_BUSY, type StoreCleaner } from './storeCleaner';
 import { refusedAsBusy, storeWindowOptions, tellNotCleared } from './storeWindows';
-import { createTeachPage, onlyInStore, waitForCard } from './teachPage';
+import { createTeachPage, limited, onlyInStore, waitForCard } from './teachPage';
 import { teachTargetOf, type TeachMode, wizardIsFor } from './teachTarget';
 import { trustedHandle } from './trustedIpc';
 
@@ -26,6 +26,8 @@ const WIDTH = 1500;
 const HEIGHT = 900;
 const PANEL_WIDTH = 360;
 const GUEST_TIMEOUT_MS = 15_000;
+/** What the guest search gets on top of that to read the page, before it is given up. */
+const GUEST_GRACE_MS = 5_000;
 /** Without `persist:` the session lives in memory only. */
 const GUEST_PARTITION = 'teach-guest';
 
@@ -58,20 +60,23 @@ interface StoreView {
 /**
  * The temporary guest search for the login check: one in-memory session (Electron never frees a partition's
  * session, so it is reused), wiped after every use; the page is closed. A guest goes nowhere outside the store, not even
- * where the user let the store go: whoever is sent there has not seen the results, so that counts as not checked.
+ * where the user let the store go: whoever is sent there has not seen the results, so that counts as not checked. The
+ * same goes for a page that does not answer in time.
  */
-async function guestSearch(store: GuardedStore, start: SearchStart, card: string): Promise<{ html: string; url: string } | null> {
+export async function guestSearch(store: GuardedStore, start: SearchStart, card: string): Promise<{ html: string; url: string } | null> {
   const partition = GUEST_PARTITION;
   const driver = createElectronDriver(store, { partition, approved: new Set() });
   const refused = (): boolean => (driver.refusedHost?.() ?? null) !== null;
   try {
     const deadline = Date.now() + GUEST_TIMEOUT_MS;
-    await driver.start(start);
-    // A guest may see no cards at all; that page still tells whether login is needed. A verification does not.
-    const probe: typeof driver.probe = (selectors) => (refused() ? Promise.reject(new Error('refused')) : driver.probe(selectors));
-    if ((await waitForCard({ probe }, card, deadline)) === 'challenge') return null;
-    const shot = await driver.snapshot();
-    return refused() ? null : shot;
+    return await limited(GUEST_TIMEOUT_MS + GUEST_GRACE_MS, (script) => script(), async () => {
+      await driver.start(start);
+      // A guest may see no cards at all; that page still tells whether login is needed. A verification does not.
+      const probe: typeof driver.probe = (selectors) => (refused() ? Promise.reject(new Error('refused')) : driver.probe(selectors));
+      if ((await waitForCard({ probe }, card, deadline)) === 'challenge') return null;
+      const shot = await driver.snapshot();
+      return refused() ? null : shot;
+    });
   } catch {
     return null;
   } finally {

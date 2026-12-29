@@ -360,6 +360,59 @@ scenario('okno-przy-szukaniu', async (t) => {
   t.equal('żądania', t.requests.map((r) => r.url), [`${HOME}szukaj?q=lcd`]);
 });
 
+scenario('strona-nie-odpowiada', async (t) => {
+  const LIMIT_MS = 3000;
+  const price = { amount: 1, currency: 'PLN', vatMode: 'brutto', text: '1 zł' } as const;
+  const shop = (id: string, over: Partial<StoreAdapter> = {}): StoreAdapter =>
+    t.store({
+      id,
+      homeUrl: `https://${id}.test/`,
+      startSearch: () => ({ kind: 'url', url: `https://${id}.test/szukaj` }),
+      extract: () => [{ storeId: id, title: 'lcd', price, availabilityText: '', inStock: null, url: `https://${id}.test/p/1` }],
+      ...over,
+    });
+  const PRODUCT = '<a class="produkt" href="/p/1">LCD</a>';
+  // Busy for ever, once the search has found nothing on it: no question gets an answer any more.
+  t.site('zawieszona.test', () => page('<script>onload = () => setTimeout(() => { for (;;); }, 50)</script>'));
+  t.site('sprawna.test', () => page(PRODUCT));
+  const never = new Promise<Response>(() => undefined);
+  t.site('obraz.test', (url) => (url.pathname === '/szukaj' ? page(`${PRODUCT}<img src="/wolny.png">`) : never));
+  // Its start page shows products too while the results are on their way, but not the ones that were searched for.
+  const offers = `<script>onsubmit = () => setTimeout(() => document.body.insertAdjacentHTML('beforeend', '${PRODUCT}'), 1000)</script>`;
+  t.site('wolna.test', (url) => (url.pathname === '/' ? page(`<form action="/szukaj"><input name="q"></form>${offers}`) : never));
+
+  const stores = [shop('zawieszona'), shop('sprawna')];
+  const updates: StoreUpdate[] = [];
+  const session = createSearchSession({
+    getAdapters: () => stores,
+    makeDriver: (id) => createSearchDriver(stores.find((s) => s.id === id)!),
+    parse: parseHtml,
+    getSettings: () => ({ ...DEFAULT_SETTINGS, timeoutMs: LIMIT_MS, enabledStores: stores.map((s) => s.id) }),
+    emit: (update) => void updates.push(update),
+    maxParallel: 1,
+  });
+  const seen = (id: number): unknown => updates.filter((u) => u.searchId === id).map((u) => `${u.storeId} ${u.status.kind}`);
+  const of = (store: StoreAdapter): Promise<StoreStatus | undefined> =>
+    runStoreSearch(store, 'lcd', createSearchDriver(store), { timeoutMs: LIMIT_MS, signal: new AbortController().signal, parse: parseHtml }).then((o) => o?.status);
+
+  const first = session.search('lcd');
+  const field = { inputSelector: '[name=q]', url: 'https://wolna.test/' };
+  const [picture, late] = await Promise.all([of(shop('obraz')), of(shop('wolna', { startSearch: (query) => ({ kind: 'form', query, ...field }) }))]);
+  t.equal('wyniki przy wolnym obrazku', picture, { kind: 'ok', count: 1, guest: false });
+  t.equal('strona, która nie przyszła', late, { kind: 'timeout' });
+  await t.until('wynik następnej hurtowni', () => updates.some((u) => u.status.kind === 'ok'));
+  t.equal('koniec czasu', seen(first), ['sprawna queued', 'zawieszona searching', 'zawieszona timeout', 'sprawna searching', 'sprawna ok']);
+
+  const before = t.requestsTo('zawieszona.test').length;
+  const second = session.search('lcd');
+  await t.until('druga próba', () => t.requestsTo('zawieszona.test').length > before);
+  await sleep(2 * SETTLE_MS);
+  session.cancel('zawieszona');
+  await t.until('wynik po przerwaniu', () => updates.some((u) => u.searchId === second && u.status.kind === 'ok'));
+  t.equal('przerwane', seen(second), ['sprawna queued', 'zawieszona searching', 'sprawna searching', 'sprawna ok']);
+  t.equal('okna po szukaniu', BrowserWindow.getAllWindows().length, 0);
+});
+
 scenario('pytanie-raz', async (t) => {
   t.site('sklep.test', () => page('<a id="zaloguj" href="https://konto.test/">Zaloguj</a>'));
   const win = await opened(t);

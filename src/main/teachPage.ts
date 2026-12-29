@@ -357,7 +357,7 @@ export function onlyInStore(wc: Electron.WebContents, homeUrl: string): RunScrip
  * Does `work` with scripts run through `inStore`, and rejects after `ms`, calling `late` first. Whatever `work` still
  * does afterwards runs no script any more, so nothing of ours gets into a page that arrives later.
  */
-async function limited<T>(ms: number, inStore: RunScript, work: (run: RunScript) => Promise<T>, late: () => void = () => undefined): Promise<T> {
+export async function limited<T>(ms: number, inStore: RunScript, work: (run: RunScript) => Promise<T>, late: () => void = () => undefined): Promise<T> {
   let over = false;
   let timer: NodeJS.Timeout | undefined;
   const limit = new Promise<never>((_, reject) => {

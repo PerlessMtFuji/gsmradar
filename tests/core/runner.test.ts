@@ -50,7 +50,7 @@ class FakeDriver implements PageDriver {
     if (this.o.startMs) await new Promise((resolve) => setTimeout(resolve, this.o.startMs));
     this.started = s;
   }
-  async probe(selectors: string[]) {
+  async probe(selectors: string[], _atOnce?: boolean): Promise<string | null> {
     const hits = this.o.hits ?? [null];
     const hit = hits[Math.min(this.poll++, hits.length - 1)] ?? null;
     const found = hit !== null && selectors.includes(hit) ? hit : null;
@@ -63,7 +63,7 @@ class FakeDriver implements PageDriver {
   refusedHost() {
     return this.o.refusedHost ?? null;
   }
-  async snapshot() {
+  async snapshot(_atOnce?: boolean) {
     const late = this.o.lateHtml;
     const isLate = late !== undefined && this.firstHitAt !== undefined && Date.now() - this.firstHitAt >= late.afterMs;
     return { html: isLate ? late.html : (this.o.html ?? ''), url: 'https://shop.test/s?q=x' };
@@ -288,6 +288,83 @@ describe('runStoreSearch', () => {
     c.abort();
     expect(await settle(pending)).toBeNull();
     expect(d.disposed).toBe(true);
+  });
+});
+
+describe('a page that does not answer', () => {
+  const never = () => new Promise<never>(() => undefined);
+  const timed = async (d: PageDriver, a: StoreAdapter = adapter) => {
+    const from = Date.now();
+    const reports: TimeoutReport[] = [];
+    const pending = runStoreSearch(a, 'lcd', d, { timeoutMs: 15000, signal: new AbortController().signal, parse, onTimeout: (r) => reports.push(r) });
+    let took = 0;
+    void pending.then(() => (took = Date.now() - from));
+    await vi.advanceTimersByTimeAsync(60_000);
+    if (took === 0) throw new Error('the search never ended');
+    return { out: await pending, took, reports };
+  };
+
+  it('ends at the time limit, with its line in the log', async () => {
+    const d = new FakeDriver();
+    d.probe = never;
+    d.snapshot = never;
+    const { out, took, reports } = await timed(d);
+    expect(out).toEqual({ status: { kind: 'timeout' }, products: [] });
+    expect(took).toBeLessThanOrEqual(17_000);
+    expect(reports).toEqual([{ storeId: 'test', stage: 'waiting', timeoutMs: 15000 }]);
+    expect(d.disposed).toBe(true);
+  });
+
+  it.each([
+    ['the first question', (d: FakeDriver) => (d.probe = never)],
+    ['the reading of its results', (d: FakeDriver) => (d.snapshot = never)],
+    ['the question about the login', (d: FakeDriver) => (d.probe = async (s) => (s.includes('.p') ? '.p' : never()))],
+  ])('is closed at once when cancelled during %s', async (_what, silence) => {
+    const d = new FakeDriver({ hits: ['.p'], html: '<div class="p">A</div>' });
+    silence(d);
+    const c = new AbortController();
+    const done = vi.fn();
+    void run(d, { ...adapter, loggedInWaitMs: 5000 }, c.signal).then(done);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect([d.disposed, done.mock.calls]).toEqual([false, []]);
+    c.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([d.disposed, done.mock.calls]).toEqual([true, [[null]]]);
+  });
+
+  it('is asked once more, without waiting for the rest of it to load, when its time is up', async () => {
+    const d = new FakeDriver({ html: '<div class="p">A</div>', loaded: false });
+    d.probe = async (_s, atOnce) => (atOnce ? '.p' : never());
+    d.snapshot = async (atOnce) => (atOnce ? { html: '<div class="p">A</div>', url: 'https://shop.test/s' } : never());
+    const { out, took } = await timed(d);
+    expect(out?.status).toEqual({ kind: 'ok', count: 1, guest: true });
+    expect(took).toBeLessThanOrEqual(17_000);
+  });
+
+  it('gets some time to be read when its results came just before the limit', async () => {
+    const d = new FakeDriver({ html: '<div class="p">A</div>' });
+    const from = Date.now();
+    d.probe = async () => (Date.now() - from >= 14_800 ? '.p' : null);
+    d.snapshot = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      return { html: '<div class="p">A</div>', url: 'https://shop.test/s' };
+    };
+    expect((await timed(d)).out?.status).toMatchObject({ kind: 'ok', count: 1 });
+  });
+
+  it('is no guest and no empty page as long as it has not answered', async () => {
+    const d = new FakeDriver();
+    // The driver gives up on an answer after a while; such a page does not count as loaded.
+    let silent = false;
+    let asked = 0;
+    d.probe = async (s) => {
+      const aboutLogin = s.includes('.logout');
+      silent = aboutLogin && (asked += 1) === 1;
+      return aboutLogin && !silent ? '.logout' : null;
+    };
+    d.loaded = async () => !silent;
+    const store = { ...adapter, requiresLogin: true, emptyUnsureAfterMs: 4000 };
+    expect((await timed(d, store)).out?.status).toEqual({ kind: 'empty', unsure: true });
   });
 });
 

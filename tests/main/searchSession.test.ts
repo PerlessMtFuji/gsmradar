@@ -81,6 +81,43 @@ function setup(
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
+describe('a store whose page never answers', () => {
+  /** One store at a time: `a` never answers, `b` has results at once. */
+  function stuck() {
+    const updates: StoreUpdate[] = [];
+    const dispose = vi.fn();
+    const session = createSearchSession({
+      getAdapters: () => [adapter('a'), adapter('b')],
+      makeDriver: (id) => (id === 'a' ? { ...driver(0), probe: () => new Promise(() => undefined), dispose } : driver(0)),
+      parse,
+      getSettings: () => ON,
+      emit: (u) => updates.push(u),
+      maxParallel: 1,
+    });
+    return { session, dispose, of: (id: string) => updates.filter((u) => u.storeId === id).map((u) => u.status.kind) };
+  }
+
+  it('is closed when cancelled, and the next one starts', async () => {
+    const { session, dispose, of } = stuck();
+    session.search('lcd');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect([of('a'), of('b')]).toEqual([['searching'], ['queued']]);
+    session.cancel('a');
+    expect(dispose).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect([of('a'), of('b')]).toEqual([['searching'], ['queued', 'searching', 'ok']]);
+  });
+
+  it('runs out of time, and the next one starts', async () => {
+    const { session, dispose, of } = stuck();
+    session.search('lcd');
+    await vi.advanceTimersByTimeAsync(ON.timeoutMs + 4000);
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect([of('a'), of('b')]).toEqual([['searching', 'timeout'], ['queued', 'searching', 'ok']]);
+  });
+});
+
 describe('createSearchSession', () => {
   it('hands a timed-out store to the timeout log', async () => {
     const reports: string[] = [];

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NavGuard } from '../../src/main/navGuard';
 
 vi.mock('electron', () => ({}));
@@ -32,5 +32,88 @@ describe('a guarded page driver', () => {
     const { d } = driver({ refused: 'sklep.com.pl' });
     await expect(d.start({ kind: 'form', url, inputSelector: '#q', query: 'lcd' })).rejects.toThrow('sklep.com.pl');
     expect(d.refusedHost?.()).toBe('sklep.com.pl');
+  });
+});
+
+describe('a page that is slow to answer', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  /** Electron holds a script back until the main frame has loaded; one given to the frame itself runs at once. */
+  function slowPage(o: { loading?: boolean; waiting?: boolean; answers?: boolean } = {}) {
+    const state = { loading: o.loading ?? false, waiting: o.waiting ?? false, destroyed: false };
+    const direct = vi.fn(async (code: string): Promise<unknown> => (code.includes('outerHTML') ? '<html></html>' : '.p'));
+    const executeJavaScript = vi.fn(async () => {
+      if (o.answers === false) return new Promise(() => undefined);
+      while (state.loading) await new Promise((resolve) => setTimeout(resolve, 10));
+      return '.p';
+    });
+    const wc = {
+      isDestroyed: () => state.destroyed,
+      isLoading: () => state.loading,
+      isLoadingMainFrame: () => state.loading,
+      isWaitingForResponse: () => state.waiting,
+      getURL: () => url,
+      executeJavaScript,
+      mainFrame: { executeJavaScript: direct },
+    };
+    return { state, direct, executeJavaScript, d: createPageDriver(wc as unknown as Electron.WebContents, () => undefined) };
+  }
+  const answerOf = <T,>(asked: Promise<T>): (() => T | 'none') => {
+    let got: T | 'none' = 'none';
+    void asked.then((answer) => (got = answer));
+    return () => got;
+  };
+
+  it('is waited for as long as it loads, asked only once', async () => {
+    const { d, state, executeJavaScript } = slowPage({ loading: true });
+    const got = answerOf(d.probe(['.p']));
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(got()).toBe('none');
+    state.loading = false;
+    await vi.advanceTimersByTimeAsync(20);
+    expect(got()).toBe('.p');
+    expect(executeJavaScript).toHaveBeenCalledTimes(1);
+  });
+
+  it('is given up when it has loaded, and does not count as loaded until it answers', async () => {
+    const { d, executeJavaScript } = slowPage({ answers: false });
+    const got = answerOf(d.probe(['.p']));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(got()).toBe('none');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect([got(), await d.loaded()]).toEqual([null, false]);
+    executeJavaScript.mockResolvedValue('.p');
+    expect([await d.probe(['.p']), await d.loaded()]).toEqual(['.p', true]);
+  });
+
+  it('is let go once it is closed', async () => {
+    const { d, state } = slowPage({ loading: true });
+    const got = answerOf(d.probe(['.p']));
+    state.destroyed = true;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(got()).toBeNull();
+  });
+
+  it('is looked at and read while it still loads when asked to', async () => {
+    const { d, executeJavaScript } = slowPage({ loading: true });
+    expect(await d.probe(['.p'], true)).toBe('.p');
+    expect(await d.snapshot(true)).toEqual({ html: '<html></html>', url });
+    expect(executeJavaScript).not.toHaveBeenCalled();
+  });
+
+  it('is not taken for the page that is still on its way', async () => {
+    const { d, direct } = slowPage({ loading: true, waiting: true });
+    expect(await d.probe(['.p'], true)).toBeNull();
+    expect(direct).not.toHaveBeenCalled();
+  });
+
+  it('goes only through the given way to run scripts', async () => {
+    const execute = vi.fn(async () => '.p');
+    const { direct } = slowPage();
+    const wc = { isDestroyed: () => false, isWaitingForResponse: () => false, mainFrame: { executeJavaScript: direct } };
+    const d = createPageDriver(wc as unknown as Electron.WebContents, () => undefined, undefined, execute);
+    expect(await d.probe(['.p'], true)).toBe('.p');
+    expect([execute.mock.calls.length, direct.mock.calls.length]).toEqual([1, 0]);
   });
 });

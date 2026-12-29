@@ -701,6 +701,20 @@ describe('only in the store', () => {
     }
   });
 
+  it('gives up a search on a page that has loaded and never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      const t = fakePage(HOME, () => new Promise(() => undefined));
+      const over = vi.fn();
+      void t.page.search({ kind: 'url', url: HOME }, '.card', 5000).catch(() => 'given up').then(over);
+      await vi.advanceTimersByTimeAsync(7000);
+      expect(over).toHaveBeenCalledTimes(1);
+      expect(over.mock.calls[0]).not.toEqual(['results']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe('what was pointed at', () => {
     it.each([null, 5, '', {}, { selector: 'input' }, 'x'.repeat(501)])('refuses the answer %j', async (answer) => {
       expect(await fakePage(HOME, () => answer).page.pointed('field')).toBeNull();

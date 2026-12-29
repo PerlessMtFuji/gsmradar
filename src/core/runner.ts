@@ -11,11 +11,15 @@ export class SearchFieldMissing extends Error {}
 export interface PageDriver {
   /** Rejects with SearchFieldMissing when the page opened without the field. */
   start(s: SearchStart): Promise<void>;
-  /** The first of `selectors` currently present on the page, or null. */
-  probe(selectors: string[]): Promise<string | null>;
-  /** Whether the document has finished loading. */
+  /**
+   * The first of `selectors` currently present on the page, or null. The answer may wait until the page has loaded; with
+   * `atOnce` it is about what is there now. It may also never come: do not wait for it without a limit.
+   */
+  probe(selectors: string[], atOnce?: boolean): Promise<string | null>;
+  /** Whether the document has finished loading, and answers. */
   loaded(): Promise<boolean>;
-  snapshot(): Promise<{ html: string; url: string }>;
+  /** The page as it is; waits, or not, as `probe` does. */
+  snapshot(atOnce?: boolean): Promise<{ html: string; url: string }>;
   /** The host of another site the page wanted to go to and was not let through, or null. */
   refusedHost?(): string | null;
   dispose(): void;
@@ -40,8 +44,10 @@ export interface TimeoutReport {
   htmlLength?: number;
 }
 
-/** How long a timed-out page gets to say what it holds; a hung page must not hold back the status. */
-const REPORT_READ_MS = 1000;
+/** How long a page gets to answer once its time is up; a hung page must not hold back the status. */
+const LAST_ANSWER_MS = 1000;
+/** How long a page that has shown something gets to be read, also when its time runs out meanwhile. */
+const READ_MS = 5000;
 
 export interface RunOptions {
   timeoutMs: number;
@@ -76,6 +82,24 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
     };
     const timer = setTimeout(done, ms);
     signal.addEventListener('abort', done);
+  });
+}
+
+const LATE: unique symbol = Symbol('late');
+
+/** `answer`, or LATE when it takes longer than `ms` or the search is cancelled: the answer of a page may never come. */
+function inTime<T>(answer: Promise<T>, ms: number, signal: AbortSignal): Promise<T | typeof LATE> {
+  return new Promise((resolve, reject) => {
+    /** Tidies up too: after an answer the rest of it changes nothing. */
+    const late = (): void => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', late);
+      resolve(LATE);
+    };
+    const timer = setTimeout(late, Math.max(0, ms));
+    signal.addEventListener('abort', late);
+    answer.then(resolve, reject).finally(late);
+    if (signal.aborted) late();
   });
 }
 
@@ -116,10 +140,9 @@ export async function runStoreSearch(
     if (o.onTimeout) {
       const report: TimeoutReport = { storeId: a.id, stage, timeoutMs: o.timeoutMs };
       if (stage === 'waiting') {
-        const reading = d.snapshot().catch(() => null);
-        const page = await Promise.race([reading, sleep(REPORT_READ_MS, o.signal).then(() => null)]);
+        const page = await inTime(d.snapshot(true), LAST_ANSWER_MS, o.signal).catch((): typeof LATE => LATE);
         if (o.signal.aborted) return null;
-        if (page) {
+        if (page !== LATE) {
           report.onStore = isStoreUrl(a.homeUrl, page.url);
           report.htmlLength = page.html.length;
         }
@@ -142,12 +165,30 @@ export async function runStoreSearch(
     if (o.signal.aborted) return null;
     if (!started) return await timedOut('start');
 
+    /** Set once the time is up: from then on the page is taken as it is, still loading or not. */
+    let atOnce = false;
+    const ask = (selectors: string[], until: number): Promise<string | null | typeof LATE> =>
+      inTime(d.probe(selectors, atOnce), until - Date.now(), o.signal);
+    const read = async (): Promise<{ html: string; url: string } | typeof LATE> => {
+      if (!atOnce) {
+        const page = await inTime(d.snapshot(), Math.max(deadline - Date.now(), READ_MS), o.signal);
+        if (page !== LATE || o.signal.aborted) return page;
+      }
+      return inTime(d.snapshot(true), LAST_ANSWER_MS, o.signal).catch((): typeof LATE => LATE);
+    };
+
     while (true) {
       if (o.signal.aborted) return null;
-      const hit = await d.probe(watched);
+      let hit = await ask(watched, deadline);
       if (o.signal.aborted) return null;
+      if (hit === LATE || (hit === null && Date.now() >= deadline)) {
+        // Results may be there although one slow picture keeps the page loading, and its answers with it.
+        atOnce = true;
+        hit = await ask(watched, Date.now() + LAST_ANSWER_MS);
+        if (o.signal.aborted) return null;
+      }
 
-      if (hit !== null) {
+      if (hit !== null && hit !== LATE) {
         if (challenges.includes(hit)) {
           keepPage = true;
           return end({ kind: 'challenge' });
@@ -161,27 +202,31 @@ export async function runStoreSearch(
           await sleep(o.settleMs ?? 600, o.signal);
           if (o.signal.aborted) return null;
         }
-        let { html, url } = await d.snapshot();
-        let doc = o.parse(html, url);
+        let page = await read();
+        if (o.signal.aborted) return null;
+        if (page === LATE) return await timedOut('waiting');
+        let doc = o.parse(page.html, page.url);
         // A store with loginCheck set has no marker to look for: it is never treated as a guest.
         const checksLogin = a.loginCheck === undefined;
         let guest = checksLogin && doc.querySelector(a.selectors.loggedIn) === null;
         if (guest && a.loggedInWaitMs) {
           const until = Math.min(Date.now() + a.loggedInWaitMs, deadline);
-          while (Date.now() < until && (await d.probe([a.selectors.loggedIn])) === null) {
+          while (Date.now() < until && (await ask([a.selectors.loggedIn], until)) === null) {
             if (o.signal.aborted) return null;
             await sleep(pollMs, o.signal);
           }
           if (o.signal.aborted) return null;
-          ({ html, url } = await d.snapshot());
-          doc = o.parse(html, url);
+          page = await read();
+          if (o.signal.aborted) return null;
+          if (page === LATE) return await timedOut('waiting');
+          doc = o.parse(page.html, page.url);
           guest = doc.querySelector(a.selectors.loggedIn) === null;
         }
         if (a.requiresLogin && guest) return end({ kind: 'login' });
         if (hit === a.selectors.empty) return end({ kind: 'empty' });
         // Some shops render every card twice (e.g. a list and a grid layout); a product is one address.
         const seen = new Set<string>();
-        const products = a.extract(doc, url).filter((p) => !seen.has(p.url) && seen.add(p.url));
+        const products = a.extract(doc, page.url).filter((p) => !seen.has(p.url) && seen.add(p.url));
         if (products.length === 0) return end(UNRECOGNIZED);
         const status: StoreStatus = { kind: 'ok', count: products.length, guest };
         if (a.loginCheck === 'unknown') status.login = 'unchecked';
@@ -196,21 +241,23 @@ export async function runStoreSearch(
       const movedTo = d.refusedHost?.() ?? null;
       if (movedTo !== null && (Date.now() >= deadline || (await d.loaded()))) return end({ kind: 'error', message: movedMessage(movedTo) });
 
-      if (a.emptyUnsureAfterMs !== undefined && (await d.loaded())) {
+      if (hit !== LATE && a.emptyUnsureAfterMs !== undefined && (await d.loaded())) {
         loadedSince ??= Date.now();
         if (Date.now() - loadedSince >= a.emptyUnsureAfterMs) {
           if (o.signal.aborted) return null;
           const needsMarker = a.requiresLogin && a.loginCheck === undefined;
-          if (needsMarker && (await d.probe([a.selectors.loggedIn])) === null) return end({ kind: 'login' });
+          const marker = needsMarker ? await ask([a.selectors.loggedIn], Math.max(deadline, Date.now() + LAST_ANSWER_MS)) : a.selectors.loggedIn;
           if (o.signal.aborted) return null;
-          return end({ kind: 'empty', unsure: true });
+          // A page that has not answered is not known to be a guest's.
+          if (marker !== null && marker !== LATE) return end({ kind: 'empty', unsure: true });
+          if (marker === null && (await d.loaded())) return end({ kind: 'login' });
         }
       } else {
         loadedSince = undefined;
       }
 
       if (Date.now() >= deadline) {
-        return (await d.loaded()) ? end(UNRECOGNIZED) : await timedOut('waiting');
+        return hit !== LATE && (await d.loaded()) ? end(UNRECOGNIZED) : await timedOut('waiting');
       }
       await sleep(pollMs, o.signal);
     }

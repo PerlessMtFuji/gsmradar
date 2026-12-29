@@ -110,6 +110,10 @@ export function sendSearchScript(s: Extract<SearchStart, { kind: 'form' }>): str
   return `(${submitSearch.toString()})(${args})`;
 }
 
+/** How long a loaded page may take to answer one question; now and then the answer is lost and never comes. */
+const ANSWER_MS = 3000;
+const ANSWER_POLL_MS = 250;
+
 function firstPresent(selectors: string[]): string | null {
   return selectors.find((s) => document.querySelector(s) !== null) ?? null;
 }
@@ -139,14 +143,28 @@ export function createElectronDriver(store: GuardedStore, o: { partition?: strin
 
 /**
  * Drives one page (a hidden window's or a view's); `dispose` gets rid of what holds it, `guard` keeps it in the store.
- * Every script goes through `execute`, which may refuse to run it.
+ * Every script goes through `execute`, which may refuse to run it. Electron holds a script back until the main frame has
+ * loaded; with `atOnce` it is to run in the page as it is.
  */
 export function createPageDriver(
   wc: Electron.WebContents,
   dispose: () => void,
   guard?: NavGuard,
-  execute: (code: string, userGesture?: boolean) => Promise<unknown> = (code, userGesture) => wc.executeJavaScript(code, userGesture),
+  execute: (code: string, userGesture?: boolean, atOnce?: boolean) => Promise<unknown> = (code, userGesture, atOnce) =>
+    (atOnce ? wc.mainFrame : wc).executeJavaScript(code, userGesture),
 ): PageDriver {
+  /** The page left the last question unanswered. */
+  let silent = false;
+  /** Null once a page that is not loading has owed an answer for ANSWER_MS, or is gone. */
+  const noAnswer = (stop: AbortSignal): Promise<null> =>
+    new Promise((resolve) => {
+      let quietMs = 0;
+      const timer = setInterval(() => {
+        quietMs = !wc.isDestroyed() && wc.isLoadingMainFrame() ? 0 : quietMs + ANSWER_POLL_MS;
+        if (quietMs >= ANSWER_MS || wc.isDestroyed()) resolve(null);
+      }, ANSWER_POLL_MS);
+      stop.addEventListener('abort', () => clearInterval(timer));
+    });
   // Resolves as soon as the document is there to look at. Waiting for the full load would let one
   // slow advert or tracker hold up results that are already on the page.
   const load = (url: string) =>
@@ -175,19 +193,29 @@ export function createPageDriver(
         if (!found) throw new SearchFieldMissing('nie znaleziono pola wyszukiwania');
       }
     },
-    async probe(selectors) {
-      if (wc.isDestroyed()) return null;
+    async probe(selectors, atOnce) {
+      silent = false;
+      // The page shown is not the one asked for as long as that one is on its way.
+      if (wc.isDestroyed() || (atOnce && wc.isWaitingForResponse())) return null;
+      const look = `(${firstPresent.toString()})(${JSON.stringify(selectors)})`;
+      const over = new AbortController();
       try {
-        return (await execute(`(${firstPresent.toString()})(${JSON.stringify(selectors)})`)) as string | null;
+        // Not before all of the document has been read: half a list would pass for the whole.
+        const asked = execute(atOnce ? `document.readyState === 'loading' ? null : ${look}` : look, false, atOnce);
+        const answer = await Promise.race([asked.then((hit) => ({ hit: hit as string | null })), noAnswer(over.signal)]);
+        silent = answer === null;
+        return answer?.hit ?? null;
       } catch {
         return null; // the page is mid-navigation
+      } finally {
+        over.abort();
       }
     },
     async loaded() {
-      return !wc.isDestroyed() && !wc.isLoading();
+      return !wc.isDestroyed() && !wc.isLoading() && !silent;
     },
-    async snapshot() {
-      const html = (await execute('document.documentElement.outerHTML')) as string;
+    async snapshot(atOnce) {
+      const html = (await execute('document.documentElement.outerHTML', false, atOnce)) as string;
       return { html, url: wc.getURL() };
     },
     refusedHost: () => guard?.refusedHost() ?? null,
