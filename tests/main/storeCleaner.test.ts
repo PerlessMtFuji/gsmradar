@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { recipeIdForHost } from '../../src/core/recipeStore';
+import { normalizeAddress } from '../../src/core/teachFlow';
 import { createStoreCleaner, type StoreCleanerDeps } from '../../src/main/storeCleaner';
 
 /** The cleaner on made-up pages and sessions; `file` is what pending-clears.json holds, `calls` what was done. */
@@ -119,6 +121,17 @@ describe('finishPending', () => {
     const { cleaner, calls } = setup({}, ['', '..', '../..', 'a/../../b', 'a\\b', 'C:', 'A', 'a\n', 'ok']);
     expect(cleaner.finishPending()).toEqual([]);
     expect(calls).toEqual(['folder ok', 'save ']);
+  });
+
+  it('knows the id of every store the wizard can add', () => {
+    const ids = ['sklep_gsm.example.pl', 'www.B2B-Sklep.pl', 'skłep.pl', '1.sklep.pl:8443'].map((typed) => {
+      const address = normalizeAddress(typed);
+      return 'url' in address ? recipeIdForHost(address.url) : '';
+    });
+    expect(ids[0]).toBe('u-sklep_gsm-example-pl');
+    const { cleaner, calls } = setup({}, ids);
+    cleaner.finishPending();
+    expect(calls).toEqual([...ids.map((id) => `folder ${id}`), 'save ']);
   });
 
   it('keeps a store whose folder did not go, busy for this whole run', async () => {

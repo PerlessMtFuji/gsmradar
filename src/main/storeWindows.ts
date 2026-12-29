@@ -83,6 +83,27 @@ async function tell(type: 'info' | 'warning', message: string, win?: BrowserWind
   await (win && !win.isDestroyed() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)).catch(() => undefined);
 }
 
+let tellingBusy = false;
+
+/** Whether the store's session waits to be cleared, so nothing may open in it; the user is told why, by one message at a time. */
+export function refusedAsBusy(storeId: string): boolean {
+  if (!cleaner.busy(storeId)) return false;
+  if (!tellingBusy) {
+    tellingBusy = true;
+    void tell('info', MSG_SESSION_BUSY).finally(() => (tellingBusy = false));
+  }
+  return true;
+}
+
+/** Stores being removed from the list. */
+const removing = new Set<string>();
+
+/** Says that a store is being removed, or no longer is: clearing its session from the menu then opens no new window. */
+export function goingAway(storeId: string, going: boolean): void {
+  if (going) removing.add(storeId);
+  else removing.delete(storeId);
+}
+
 /** Tells the user that a session is not clean yet. */
 export const tellNotCleared = (win?: BrowserWindow): Promise<void> => tell('warning', MSG_NOT_CLEARED, win);
 
@@ -108,7 +129,10 @@ async function confirmAndClear(a: StoreAdapter, win: BrowserWindow): Promise<voi
   // Gone meanwhile: the store may have been removed.
   if (response !== 0 || win.isDestroyed()) return;
   // This closes `win` too; a new window takes its place.
-  if (await cleaner.clear(a.id)) await tell('info', MSG_CLEARED, openStoreWindow(a));
+  const cleared = await cleaner.clear(a.id);
+  // Removed meanwhile, which waited for the same clearing: it says itself how that ended.
+  if (removing.has(a.id)) return;
+  if (cleared) await tell('info', MSG_CLEARED, openStoreWindow(a));
   else await tellNotCleared();
 }
 
@@ -137,7 +161,7 @@ function storeMenu(a: StoreAdapter, win: BrowserWindow): Menu {
  * The user logs in here; the program never reads what is typed into the page. Null while the session waits to be cleared.
  */
 export function openStoreWindow(a: StoreAdapter, url?: string): BrowserWindow | null {
-  if (cleaner.busy(a.id)) return null;
+  if (refusedAsBusy(a.id)) return null;
   let win = windows.get(a.id);
   if (!win || win.isDestroyed()) {
     prepareStoreSession(a.id);

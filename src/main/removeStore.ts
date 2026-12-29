@@ -15,6 +15,8 @@ export interface RemoveStoreDeps {
   dropFromEnabled(id: string): void;
   /** Stops the store's search, closes its pages and clears its session; false when that has to wait for the next start. */
   clearSession(id: string): Promise<boolean>;
+  /** While the store is on its way off the list, no window of it may take the place of a closed one. */
+  goingAway(id: string, going: boolean): void;
   tellNotCleared(): void;
 }
 
@@ -46,10 +48,15 @@ export async function removeStore(deps: RemoveStoreDeps, storeId: unknown): Prom
     deps.remove(storeId);
     return;
   }
-  const cleared = await deps.clearSession(storeId);
-  if (gone()) return;
-  deps.forgetStatus(storeId);
-  deps.remove(storeId);
-  deps.dropFromEnabled(storeId);
-  if (!cleared) deps.tellNotCleared();
+  deps.goingAway(storeId, true);
+  try {
+    const cleared = await deps.clearSession(storeId);
+    if (gone()) return;
+    deps.forgetStatus(storeId);
+    deps.remove(storeId);
+    deps.dropFromEnabled(storeId);
+    if (!cleared) deps.tellNotCleared();
+  } finally {
+    deps.goingAway(storeId, false);
+  }
 }

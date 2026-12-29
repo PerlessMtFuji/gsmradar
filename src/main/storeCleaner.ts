@@ -23,8 +23,8 @@ export interface StoreCleanerDeps {
 
 export const MSG_SESSION_BUSY = 'sesja czeka na wyczyszczenie — uruchom program ponownie';
 const LIMIT_MS = 15_000;
-/** The list may have been damaged, and a folder is removed by what is on it. */
-const STORE_ID = /^[a-z0-9-]+$/;
+/** The list may have been damaged, and a folder is removed by what is on it. Every id that recipeIdForHost gives must pass. */
+const STORE_ID = /^[a-z0-9_-]+$/;
 
 export function createStoreCleaner(deps: StoreCleanerDeps): StoreCleaner {
   const running = new Map<string, Promise<boolean>>();

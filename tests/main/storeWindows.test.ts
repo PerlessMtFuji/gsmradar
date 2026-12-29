@@ -100,15 +100,25 @@ vi.mock('electron', () => ({
   app: {},
   dialog: { showMessageBox: ask },
   shell: {},
+  BaseWindow: class {
+    constructor() {
+      throw new Error('no wizard may open');
+    }
+  },
+  WebContentsView: class {},
+  ipcMain: {},
   Menu: { buildFromTemplate: (items: unknown[]) => ((menu.items = items), {}) },
   BrowserWindow: fake.FakeWindow,
   session: { fromPartition: fake.sessionOf },
 }));
 
-const { closeStoreWindows, createSearchDriver, onStoreWindowLeft, openLoginPage, openStoreWindow, revealSearchWindow, setStoreCleaner, wipeStoreSession } = await import(
+const { closeStoreWindows, createSearchDriver, goingAway, onStoreWindowLeft, openLoginPage, openStoreWindow, revealSearchWindow, setStoreCleaner, wipeStoreSession } = await import(
   '../../src/main/storeWindows'
 );
 const { approvedOrigins } = await import('../../src/main/navGuard');
+const { removeStore } = await import('../../src/main/removeStore');
+const { createStoreCleaner } = await import('../../src/main/storeCleaner');
+const { openTeachWindow } = await import('../../src/main/teachWindow');
 
 let count = 0;
 let store: StoreAdapter;
@@ -120,6 +130,8 @@ beforeEach(() => {
   // Open windows are remembered by store: every test has its own.
   store = { id: `s${++count}`, name: 'A', homeUrl, loginUrl } as StoreAdapter;
   left.mockClear();
+  // Also forgets answers a failed test did not get to.
+  ask.mockReset();
   onStoreWindowLeft(left);
   setStoreCleaner({ busy: () => false, clear: async () => true });
 });
@@ -284,6 +296,71 @@ describe('clearing a session', () => {
     expect(() => createSearchDriver(store)).toThrow('sesja czeka na wyczyszczenie — uruchom program ponownie');
     expect([fake.FakeWindow.all.length, newest().loaded, newest().focused]).toEqual([count, loaded, focused]);
     expect(openStoreWindow({ ...store, id: `${store.id}-inny` })).not.toBeNull();
+  });
+
+  it('says why nothing opens, once however often it is asked, in the windows and in the wizard', async () => {
+    const cleaner = { busy: (id: string) => id === store.id, clear: async () => false };
+    setStoreCleaner(cleaner);
+    let close = (): void => undefined;
+    ask.mockClear();
+    ask.mockImplementationOnce(() => new Promise((resolve) => (close = () => resolve({ response: 0 }))));
+    const registry = { recipe: () => ({ id: store.id, name: 'A', homeUrl, loginUrl }) } as never;
+    openStoreWindow(store, product);
+    openLoginPage(store);
+    openTeachWindow({ registry, cleaner, getSettings: () => ({}) as never }, { kind: 'reteach', id: store.id });
+    expect(ask.mock.calls.map((args) => (args.at(-1) as { message: string }).message)).toEqual(['sesja czeka na wyczyszczenie — uruchom program ponownie']);
+    close();
+    await settled();
+    openTeachWindow({ registry, cleaner, getSettings: () => ({}) as never }, { kind: 'reteach', id: store.id });
+    await settled();
+    openStoreWindow(store);
+    expect(ask).toHaveBeenCalledTimes(3);
+  });
+
+  it('leaves no window of a store removed while its session was being cleared from the menu', async () => {
+    let wiped = (): void => undefined;
+    const cleaner = createStoreCleaner({
+      readPending: () => [],
+      savePending: () => undefined,
+      closeStore: closeStoreWindows,
+      wipe: () => new Promise((resolve) => (wiped = resolve)),
+      removeFolder: () => undefined,
+    });
+    setStoreCleaner(cleaner);
+    openStoreWindow(store);
+    choose('Wyczyść sesję');
+    await settled();
+    const count = fake.FakeWindow.all.length;
+    let listed = true;
+    const removing = removeStore(
+      {
+        nameOf: () => (listed ? 'A' : undefined),
+        source: () => 'user',
+        confirm: async () => true,
+        cancelSearch: () => undefined,
+        closeWindows: () => undefined,
+        forgetStatus: () => undefined,
+        remove: () => void (listed = false),
+        dropFromEnabled: () => undefined,
+        clearSession: cleaner.clear,
+        goingAway,
+        tellNotCleared: () => undefined,
+      },
+      store.id,
+    );
+    await settled();
+    ask.mockClear();
+    wiped();
+    await removing;
+    await settled();
+    expect([listed, fake.FakeWindow.all.length, ask.mock.calls]).toEqual([false, count, []]);
+    // Added again later, the store is like any other.
+    expect(openStoreWindow(store)).not.toBeNull();
+    choose('Wyczyść sesję');
+    await settled();
+    wiped();
+    await settled();
+    expect(fake.FakeWindow.all).toHaveLength(count + 2);
   });
 
   /** The user picks "Wyczyść sesję" in the store's window and confirms; what the program then says. */

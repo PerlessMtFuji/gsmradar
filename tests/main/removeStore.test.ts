@@ -36,6 +36,7 @@ function setup(over: Partial<RemoveStoreDeps> = {}) {
       calls.push(`clear ${id}`);
       return true;
     },
+    goingAway: (id, going) => void calls.push(`${going ? 'going' : 'gone'} ${id}`),
     tellNotCleared: () => void calls.push('tell'),
     ...over,
   };
@@ -48,10 +49,12 @@ describe('removeStore', () => {
     await removeStore(deps, 'u-nowa-pl');
     expect(calls).toEqual([
       'confirm Usunąć hurtownię Nowa? Zostaniesz z niej wylogowany w programie.',
+      'going u-nowa-pl',
       'clear u-nowa-pl',
       'forget u-nowa-pl',
       'remove u-nowa-pl',
       'drop u-nowa-pl',
+      'gone u-nowa-pl',
     ]);
   });
 
@@ -100,7 +103,7 @@ describe('removeStore', () => {
   it('removes the store also when its session could not be cleared, and says so', async () => {
     const { deps, calls } = setup({ clearSession: async () => false });
     await removeStore(deps, 'u-nowa-pl');
-    expect(calls.slice(1)).toEqual(['forget u-nowa-pl', 'remove u-nowa-pl', 'drop u-nowa-pl', 'tell']);
+    expect(calls.slice(1)).toEqual(['going u-nowa-pl', 'forget u-nowa-pl', 'remove u-nowa-pl', 'drop u-nowa-pl', 'tell', 'gone u-nowa-pl']);
   });
 
   it('is done once when it is asked for again while the session is being cleared', async () => {
@@ -110,6 +113,6 @@ describe('removeStore', () => {
     const both = [removeStore(deps, 'u-nowa-pl'), removeStore(deps, 'u-nowa-pl')];
     cleared(false);
     await Promise.all(both);
-    expect(calls.slice(2)).toEqual(['forget u-nowa-pl', 'remove u-nowa-pl', 'drop u-nowa-pl', 'tell']);
+    expect(calls.filter((c) => !/^(confirm|going|gone)/.test(c))).toEqual(['forget u-nowa-pl', 'remove u-nowa-pl', 'drop u-nowa-pl', 'tell']);
   });
 });

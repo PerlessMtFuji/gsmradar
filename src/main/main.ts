@@ -31,7 +31,7 @@ import './securityWizard';
 import { isSelector, loadLexicon, loadRecipes, loadSettings, resetLexicon, saveLexicon, saveRecipes, saveSettings } from './settings';
 import { runSmoke } from './smoke';
 import type { StoreCleaner } from './storeCleaner';
-import { createSearchDriver, onStoreWindowLeft, openLoginPage, openStoreWindow, revealSearchWindow, tellNotCleared } from './storeWindows';
+import { createSearchDriver, goingAway, onStoreWindowLeft, openLoginPage, openStoreWindow, revealSearchWindow, tellNotCleared } from './storeWindows';
 import { openTeachWindow } from './teachWindow';
 import { registerThumbScheme, serveThumbnails } from './thumbnails';
 import { UPDATE_KEYS } from './updateKeys';
@@ -217,6 +217,7 @@ function registerIpc(
           if (next !== settings) settings = saveSettings(next);
         },
         clearSession: cleaner.clear,
+        goingAway,
         tellNotCleared: () => void tellNotCleared(mainWindow),
       },
       storeId,

@@ -16,7 +16,7 @@ import { createElectronDriver, parseHtml, prepareStoreSession, storePartition } 
 import { approvedOrigins, type GuardedStore, guardStorePage, showAddress, type WindowGuard } from './navGuard';
 import { isSelector } from './settings';
 import { MSG_SESSION_BUSY, type StoreCleaner } from './storeCleaner';
-import { storeWindowOptions, tellNotCleared } from './storeWindows';
+import { refusedAsBusy, storeWindowOptions, tellNotCleared } from './storeWindows';
 import { createTeachPage, onlyInStore, waitForCard } from './teachPage';
 import { teachTargetOf, type TeachMode, wizardIsFor } from './teachTarget';
 
@@ -121,7 +121,7 @@ export function openTeachWindow(
     return;
   }
   const recipe = mode.kind === 'reteach' ? deps.registry.recipe(mode.id) : undefined;
-  if (mode.kind === 'reteach' && (!recipe || deps.cleaner.busy(mode.id))) return;
+  if (mode.kind === 'reteach' && (!recipe || refusedAsBusy(mode.id))) return;
 
   const title = recipe ? `Naucz od nowa — ${recipe.name}` : 'Dodaj hurtownię';
   const win = new BaseWindow({ width: WIDTH, height: HEIGHT, title, backgroundColor: '#f6f7f9', ...storeWindowOptions() });
