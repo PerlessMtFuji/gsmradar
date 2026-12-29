@@ -71,8 +71,9 @@ export interface TeachPage {
   /**
    * Czeka na kliknięcie użytkownika; wskazany element dostaje atrybut `data-wc-pick="1"`. false = przerwane
    * (Esc); 'superseded' = a later pick or `stopPick` took over, or the page was replaced: no click happened.
+   * Outside the store it waits; `onAway` then gets the host of the page shown, and null once that is over.
    */
-  pick(): Promise<boolean | 'superseded'>;
+  pick(onAway?: (host: string | null) => void): Promise<boolean | 'superseded'>;
   /** Ends a pick that is still waiting, so the page works as usual again; its `pick()` answers 'superseded'. */
   stopPick(): Promise<void>;
 }
@@ -151,6 +152,7 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
   let passwordsBefore = 0;
   /** Every phrase searched for so far. */
   const searched = new Set<string>();
+  const holdsSearched = (url: string): boolean => [...searched].some((phrase) => holdsPhrase(url, phrase));
   let search: RecipeSearch | undefined;
   let draft: Draft | null = null;
   let guesses: CardGuess[] = [];
@@ -298,6 +300,8 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     const shot = await snapshot();
     if (!field || !shot) return answerRead(null, null, 'no-results');
     search = searchFromObservation({ ...field, query, resultUrl: shot.url });
+    // The field may have been pointed at on a page of earlier results, and that address holds a phrase.
+    if (search.kind === 'form' && holdsSearched(search.url)) search = { ...search, url: homeUrl };
     newTrial(1, shot);
     guesses = guessCards(shot.doc, shot.url, query, { preferVat: deps.preferVat });
     const tried = guesses.map((g) => {
@@ -388,10 +392,13 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
    * A pick the page dropped on its own (page replaced) is started again: no click happened, so no miss.
    */
   async function clicked(gen: number, target: FixTarget | SearchPart): Promise<boolean> {
+    const onAway = (host: string | null): void => {
+      if (stillPicking(gen, target)) void quietly(() => send({ type: 'away', host }));
+    };
     for (let restarts = 0; ; restarts++) {
       let answer: boolean | 'superseded';
       try {
-        answer = await page.pick();
+        answer = await page.pick(onAway);
       } catch {
         answer = 'superseded';
       }
@@ -674,7 +681,7 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     // Asked to log in again: a login page known already stays, and an address with a phrase in it is never taken.
     if (loginPageKnown) return;
     const seen = page.loginPage();
-    loginPageKnown = seen !== null && ![...searched].some((phrase) => holdsPhrase(seen, phrase));
+    loginPageKnown = seen !== null && !holdsSearched(seen);
     loginUrl = cleanPageUrl(homeUrl, loginPageKnown && seen !== null ? seen : homeUrl);
   }
 

@@ -1,7 +1,7 @@
 // The store wizard's panel: one question at a time for the current TeachState. Pure DOM, no IPC.
 // Buttons carry their event as JSON in `data-event`; a button with `data-input` sends the text of the field
 // with that name. Everything read from the store page goes in through textContent or an input's value.
-import { MSG_CHALLENGE, MSG_DIAGNOSTICS_WARNING, MSG_FAILED, type FixTarget, type TeachEvent, type TeachState } from '../core/teachFlow';
+import { awayMessage, MSG_CHALLENGE, MSG_DIAGNOSTICS_WARNING, MSG_FAILED, type FixTarget, type TeachEvent, type TeachState } from '../core/teachFlow';
 import type { Currency, VatMode } from '../shared/types';
 
 const TOTAL_STEPS = 7;
@@ -257,6 +257,7 @@ export function renderTeach(container: HTMLElement, s: TeachState): void {
   const parts: HTMLElement[] = [node('p', 'step-no', `Krok ${s.stepNo} z ${TOTAL_STEPS}`)];
 
   if (s.challenge) parts.push(node('p', 'notice', MSG_CHALLENGE));
+  if (s.away !== undefined) parts.push(node('p', 'notice', awayMessage(s.away, s.reteach)));
   if (b.question) parts.push(node('h1', 'question', b.question));
   parts.push(...b.details);
   if (b.nameField && !blocked) parts.push(textField('name', s.name ?? '', 'Nazwa hurtowni'));

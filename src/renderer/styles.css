@@ -2161,6 +2161,7 @@ body.teach-panel {
 }
 
 #teach .notice {
+  overflow-wrap: anywhere;
   padding: 8px 12px;
   border: 1.5px solid var(--bad);
   border-radius: var(--r);

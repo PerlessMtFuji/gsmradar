@@ -12,7 +12,7 @@ import { cleanPageUrl } from '../core/storeUrl';
 import type { SearchPart } from '../core/teachFlow';
 import { MAX_RECIPE_TEXT } from '../shared/recipe';
 import { createPageDriver, sendSearchScript } from './electronDriver';
-import type { NavGuard } from './navGuard';
+import { hostOf, type NavGuard } from './navGuard';
 
 /** Our isolated world in the store page; any fixed number other than 0 (the page) and Electron's own 999. */
 export const TEACH_WORLD = 1201;
@@ -517,11 +517,19 @@ export function createTeachPage(wc: Electron.WebContents, homeUrl: string, guard
       await inWorld(pageScripts.highlight(mark)).catch(() => undefined);
     },
 
-    async pick() {
+    async pick(onAway) {
       const token = ++pickToken;
       sent = false;
       // On another site there is nothing to point at: the pick starts once the user is back in the store.
-      while (token === pickToken && !wc.isDestroyed() && !isStorePage(homeUrl, wc.getURL())) await sleep(POLL_MS);
+      let away: string | null = null;
+      const tell = (host: string | null): void => {
+        if (host !== away) onAway?.((away = host));
+      };
+      while (token === pickToken && !wc.isDestroyed() && !isStorePage(homeUrl, wc.getURL())) {
+        tell(hostOf(wc.getURL()) || null);
+        await sleep(POLL_MS);
+      }
+      tell(null);
       if (wc.isDestroyed()) return false;
       if (token !== pickToken) return 'superseded';
       await inWorld(pageScripts.pick);

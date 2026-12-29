@@ -446,6 +446,27 @@ describe('only in the store', () => {
     expect(t.ran.every((r) => r.startsWith(HOME))).toBe(true);
   });
 
+  it('says whose page is shown while a pick waits outside the store, once for each host', async () => {
+    const t = fakePage(SSO, (code) => (code === pageScripts.pollPick ? 'picked' : undefined));
+    const said: Array<string | null> = [];
+    const picking = t.page.pick((host) => said.push(host));
+    const at = async (url: string, expected: Array<string | null>): Promise<void> => {
+      t.wc.url = url;
+      await vi.waitFor(() => expect(said).toEqual(expected));
+    };
+    await at(SSO, ['konto.example']);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await at('https://nowy.example:8443/x', ['konto.example', 'nowy.example:8443']);
+    // Nothing shown is nobody's page.
+    await at('', ['konto.example', 'nowy.example:8443', null]);
+    await at(SSO, ['konto.example', 'nowy.example:8443', null, 'konto.example']);
+    await at(HOME, ['konto.example', 'nowy.example:8443', null, 'konto.example', null]);
+    expect(await picking).toBe(true);
+    said.length = 0;
+    expect(await t.page.pick((host) => said.push(host))).toBe(true);
+    expect(said).toEqual([]);
+  });
+
   it('stops waiting for cards on a page that left the store', async () => {
     const t = fakePage(HOME);
     const searching = t.page.search({ kind: 'url', url: HOME }, '.card', 700);

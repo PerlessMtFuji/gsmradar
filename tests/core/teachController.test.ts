@@ -6,6 +6,7 @@ import type { SearchStart } from '../../src/core/adapter';
 import { adapterFromRecipe } from '../../src/core/recipeAdapter';
 import { sanitizeRecipes } from '../../src/core/recipeStore';
 import { SearchFieldMissing } from '../../src/core/runner';
+import { cleanPageUrl } from '../../src/core/storeUrl';
 import { NONSENSE_QUERY } from '../../src/core/teachChecks';
 import {
   NOTE_NO_AVAILABILITY,
@@ -140,7 +141,10 @@ class FakePage implements TeachPage {
   async highlight(mark: Mark) {
     this.marks.push(mark);
   }
-  async pick(): Promise<PickResult> {
+  /** What the last pick was given to say whose page is shown. */
+  onAway: Parameters<TeachPage['pick']>[0];
+  async pick(onAway?: Parameters<TeachPage['pick']>[0]): Promise<PickResult> {
+    this.onAway = onAway;
     if (this.pointingAtSearch()) return this.searchPicks.shift() ?? true;
     const n = ++this.picks;
     const r = this.holdPicks ? await new Promise<PickResult>((resolve) => this.held.push(resolve)) : true;
@@ -715,6 +719,41 @@ describe('createTeachController — the first search', { timeout: SLOW }, () => 
     expect(t.upsert.mock.calls[0]![0].search).toEqual(withButton);
   });
 
+  it.each([
+    ['in a parameter', 'szukaj?opis=bateria+iphone&xyz=1', SHOP_HOME],
+    ['in the parameter "fraza"', 'szukaj?fraza=bateria+iphone&xyz=1', `${SHOP_HOME}szukaj`],
+    ['in the path', 'szukaj/bateria%20iphone', SHOP_HOME],
+    ['in the path with a dash', 'szukaj/bateria-iphone', SHOP_HOME],
+    ['in the path with a plus', 'szukaj/bateria+iphone', SHOP_HOME],
+  ])('saves no address with an earlier phrase %s when the field was pointed at on that page', async (_name, path, saved) => {
+    const field = { selector: 'input[name="q"]', pageUrl: SHOP_HOME };
+    const wyniki = `${SHOP_HOME}wyniki?id=1`;
+    const { t, c } = await atSearch({
+      field,
+      // Only the saved page has the field.
+      route: (start) => ({ shown: { html: SHOP_RESULTS.html, url: wyniki }, outcome: start.kind === 'form' && start.url === saved ? 'results' : 'nothing' }),
+    });
+    await c.send({ type: 'phrase1', text: 'Bateria iPhone' });
+    const few = parse(SHOP_RESULTS.html, SHOP_HOME);
+    [...few.querySelectorAll('article.product')].slice(2).forEach((a) => a.remove());
+    t.page.shown = { html: few.documentElement.outerHTML, url: SHOP_HOME + path };
+    await c.send({ type: 'results-visible' });
+    expect(t.last()).toMatchObject({ step: 'search', message: MSG_POPULAR_PHRASE });
+
+    // The page of the first results is shown now, and the search is sent from it.
+    field.pageUrl = cleanPageUrl(SHOP_HOME, t.page.shown.url);
+    await c.send({ type: 'phrase1', text: 'ekran' });
+    expect(t.page.begun.at(-1)).toMatchObject({ url: field.pageUrl, query: 'ekran' });
+    t.page.shown = { html: SHOP_RESULTS.html, url: wyniki };
+    await c.send({ type: 'results-visible' });
+    await toSummary(c.send);
+    expect(t.last()).toMatchObject({ step: 'summary', run: 2 });
+    await c.send({ type: 'save' });
+    const recipe = t.upsert.mock.calls[0]![0];
+    expect(recipe.search).toEqual({ kind: 'form', url: saved, inputSelector: 'input[name="q"]' });
+    expect(JSON.stringify(recipe)).not.toMatch(/bateria|iphone|ekran/i);
+  });
+
   it('takes no copy of the page before the user sees results', async () => {
     const { t, c } = await atSearch({ button: { selector: 'button.go', pageUrl: SHOP_HOME } });
     await c.send({ type: 'phrase1', text: 'bateria' });
@@ -769,6 +808,27 @@ describe('createTeachController — the first search', { timeout: SLOW }, () => 
     await c.send({ type: 'phrase1', text: 'bateria' });
     expect(t.last().step).toBe('search-sent');
     expect(t.page.begun).toHaveLength(1);
+  });
+
+  it('says whose page is shown while a click is waited for, until the store is back', async () => {
+    const { t, c } = await atSearch();
+    let click!: (r: PickResult) => void;
+    t.page.searchPicks = [new Promise<PickResult>((resolve) => (click = resolve))];
+    const pointing = c.send({ type: 'phrase1', text: 'bateria' });
+    await vi.waitFor(() => expect(t.last().step).toBe('point-search'));
+    const away = t.page.onAway!;
+    away('nowy.test');
+    await vi.waitFor(() => expect(t.last()).toMatchObject({ step: 'point-search', busy: true, away: 'nowy.test' }));
+    away(null);
+    await vi.waitFor(() => expect(t.last()).not.toHaveProperty('away'));
+    click(true);
+    await pointing;
+    expect(t.last().step).toBe('search-sent');
+    // A pick that is over has nothing more to say.
+    const count = t.states.length;
+    away('nowy.test');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(t.states).toHaveLength(count);
   });
 
   it.each(['cancel', 'closed'] as const)('%s while pointing gives the page back, and a late click sends nothing', async (type) => {

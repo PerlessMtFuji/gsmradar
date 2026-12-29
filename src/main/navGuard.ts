@@ -37,7 +37,8 @@ function onUserAct(wc: WebContents, cb: () => void): void {
   });
 }
 
-function hostOf(url: string): string {
+/** The host of an address, with its port if any; '' when it has none. */
+export function hostOf(url: string): string {
   try {
     return new URL(url).host;
   } catch {

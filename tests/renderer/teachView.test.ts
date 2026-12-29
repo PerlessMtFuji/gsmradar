@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import {
+  awayMessage,
   MSG_CHALLENGE,
   MSG_DIAGNOSTICS_WARNING,
   MSG_FAILED,
@@ -99,6 +100,18 @@ describe('renderTeach: steps', () => {
     for (const el of [field, send]) {
       expect(buttons(el).map((b) => b.textContent)).toEqual(['Przerwij dodawanie']);
       expect(text(el)).not.toContain('Sprawdzam…');
+    }
+  });
+
+  it('says whose page is on the left while a click is waited for, as plain text', () => {
+    for (const step of [state('point-search', { searchPart: 'field' }), state('point-search', { searchPart: 'button' }), state('pick', { pickTarget: 'price' })]) {
+      for (const reteach of [false, true]) {
+        const s = { ...step, busy: true, reteach };
+        const el = panel({ ...s, away: 'nowy.test' });
+        expect(el.querySelector('.notice')?.textContent).toBe(awayMessage('nowy.test', reteach));
+        expect(panel({ ...s, away: '<img src=x>' }).querySelector('img')).toBeNull();
+        expect(panel(s).querySelector('.notice')).toBeNull();
+      }
     }
   });
 

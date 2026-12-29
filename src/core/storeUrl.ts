@@ -13,6 +13,8 @@ const FUNCTIONAL = new Set(
 /** Parameters of tracking, sessions, login and return addresses: the page works without them. */
 const DROPPED =
   /^(?:utm_.*|gclid|fbclid|msclkid|sid|sessid|session|session_id|phpsessid|jsessionid|token|_token|access_token|id_token|csrf.*|code|state|nonce|ticket|auth.*|sig|signature|key|hash|return.*|redirect.*|back|next|ref|referer)$/s;
+/** Functional, but it holds a phrase in some stores: a page address does without it. */
+const PHRASE_PARAM = 'fraza';
 const PLAIN_VALUE = /^[\p{L}\d ._,:\/+-]{0,40}$/u;
 /** Name of the parameter that holds the phrase; shops call it anything, e.g. `tx_solr[q]`. */
 const PHRASE_NAME = /^[\p{L}\d _.,:$[\]-]{1,60}$/u;
@@ -71,12 +73,15 @@ const plainValue = (raw: string): boolean => {
   return value !== null && PLAIN_VALUE.test(value) && !tokenLike(value);
 };
 
+/** The name of a parameter in lower case; null when it cannot be decoded. */
+const paramName = (raw: string): string | null => decodeParam(raw.split('=', 1)[0]!)?.toLowerCase() ?? null;
+
 /** What to do with a parameter other than the phrase: keep it, leave it out, or not trust the address (`unknown`). */
 function judgeParam(raw: string): 'keep' | 'drop' | 'unknown' {
   if (raw === '') return 'drop';
   const eq = raw.indexOf('=');
-  const name = decodeParam(eq === -1 ? raw : raw.slice(0, eq))?.toLowerCase();
-  if (name === undefined) return 'unknown';
+  const name = paramName(raw);
+  if (name === null) return 'unknown';
   if (DROPPED.test(name)) return 'drop';
   return FUNCTIONAL.has(name) && plainValue(eq === -1 ? '' : raw.slice(eq + 1)) ? 'keep' : 'unknown';
 }
@@ -105,7 +110,8 @@ function plainPhraseParam(raw: string): boolean {
 }
 
 /**
- * The address of a store page as it may be saved: over https, without the fragment and with known parameters only.
+ * The address of a store page as it may be saved: over https, without the fragment and with known parameters only, never
+ * `fraza`.
  * `homeUrl` when that page is not the store's, its path holds something like a token, or it is too long to save.
  */
 export function cleanPageUrl(homeUrl: string, url: string): string {
@@ -113,7 +119,7 @@ export function cleanPageUrl(homeUrl: string, url: string): string {
   if (secure === null) return homeUrl;
   const u = new URL(secure);
   if (!plainPath(u.pathname)) return homeUrl;
-  const params = u.search.slice(1).split('&').filter((p) => judgeParam(p) === 'keep');
+  const params = u.search.slice(1).split('&').filter((p) => judgeParam(p) === 'keep' && paramName(p) !== PHRASE_PARAM);
   const page = `${u.origin}${u.pathname}${params.length > 0 ? `?${params.join('&')}` : ''}`;
   return page.length <= MAX_RECIPE_TEXT ? page : homeUrl;
 }

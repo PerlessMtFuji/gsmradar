@@ -105,13 +105,19 @@ export function searchFromObservation(o: SearchObservation): RecipeSearch {
   return template ? { kind: 'url', template } : formSearch(o);
 }
 
-/** Whether an address holds the phrase searched for, also inside an address it carries (`back=%2Fszukaj%3Fq%3D...`). */
+/** The letters and digits alone: stores put a phrase in an address with any signs between the words, or without them. */
+const lettersOnly = (s: string): string => normalize(s.replace(/[^\p{L}\p{N}]+/gu, ' ')).replaceAll(' ', '');
+
+/**
+ * Whether the path or the parameters of an address hold the phrase searched for, also inside an address they carry
+ * (`back=%2Fszukaj%3Fq%3D...`). The host does not count: a store may be named after what it sells.
+ */
 export function holdsPhrase(url: string, phrase: string): boolean {
-  const words = normalize(phrase);
-  let text = url;
+  const forms = [normalize, lettersOnly];
+  let text = url.replace(/^https?:\/\/[^/?#]*/i, '');
   for (let depth = 0; depth < 3; depth++) {
     text = decodeUnits(text).map((u) => u.ch).join('');
-    if (normalize(text).includes(words)) return true;
+    if (forms.some((form) => form(text).includes(form(phrase)))) return true;
   }
   return false;
 }

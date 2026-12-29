@@ -36,6 +36,7 @@ export interface TeachState {
   reading?: Reading;
   proposal?: boolean;                   // the reading shown is an automatic next-proposal: rejecting it is free
   pickTarget?: FixTarget;
+  away?: string;                        // host of the page shown while a click is waited for and it is not the store's
   ask?: { amountText: string; labelled: 'netto' | 'brutto' | null; needCurrency: boolean };
   loginAnswer?: 'logged-in' | 'none';   // 'none' -> the controller skips the login check
   notes: string[];
@@ -58,6 +59,8 @@ export type TeachEvent =
   | { type: 'vat'; mode: VatMode } | { type: 'currency'; currency: Currency }
   | { type: 'phrase2'; text: string }
   | { type: 'checked'; notes: string[]; failed?: true; summary?: TeachSummary }
+  /** While a click is waited for: the host of the page shown when it is not the store's, null once the store is back. */
+  | { type: 'away'; host: string | null }
   /** The user's click gave nothing usable; `target` switches what to point at next. */
   | { type: 'pick-missed'; target?: FixTarget }
   | { type: 'save' } | { type: 'cancel' } | { type: 'closed' } | { type: 'challenge'; on: boolean };
@@ -93,6 +96,11 @@ export const MSG_POINT_AGAIN = 'To nie pasuje. Kliknij jeszcze raz.';
 export const MSG_PICK_PRICE = 'Listę produktów mam. Teraz kliknij po lewej cenę pierwszego produktu.';
 /** After a name or availability was pointed right, but the prices are not read. */
 export const MSG_PICK_PRICE_TOO = 'Zapamiętałem. Teraz kliknij po lewej cenę pierwszego produktu.';
+/** The page on the left is not the store's, so a click on it is no answer. */
+export const awayMessage = (host: string, reteach: boolean): string =>
+  `Po lewej jest strona ${host}. Wróć na stronę hurtowni. Jeśli hurtownia zmieniła adres, ${
+    reteach ? 'usuń ją i dodaj od nowa' : 'zamknij to okno i dodaj ją od nowa'
+  }.`;
 
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 const TLD = /\.[a-z][a-z0-9-]*[a-z0-9]$/;
@@ -149,12 +157,15 @@ function stepNumber(s: TeachState, previous: number): number {
   }
 }
 
+const awaitsClick = (s: TeachState): boolean => s.step === 'pick' || s.step === 'point-search';
+
 /** A handled event: the message is cleared unless the patch sets one, and the step number follows the step. */
 function to(s: TeachState, patch: Partial<TeachState>, effects: TeachEffect[] = []): Result {
   const next: TeachState = { ...s, message: undefined, ...patch };
   if (next.message === undefined) delete next.message;
   // A new or cleared reading is not an automatic proposal unless the patch says so.
   if ('reading' in patch && !patch.proposal) delete next.proposal;
+  if (!awaitsClick(next)) delete next.away;
   next.stepNo = stepNumber(next, s.stepNo);
   return { state: next, effects };
 }
@@ -168,7 +179,7 @@ const USER_ANSWERS = new Set<TeachEvent['type']>([
 ]);
 
 /** Events the controller sends in answer to an effect. */
-const CONTROLLER_ANSWERS = new Set<TeachEvent['type']>(['loaded', 'search-pointed', 'read', 'checked', 'pick-missed']);
+const CONTROLLER_ANSWERS = new Set<TeachEvent['type']>(['loaded', 'search-pointed', 'read', 'checked', 'pick-missed', 'away']);
 
 export function teachReduce(s: TeachState, e: TeachEvent): Result {
   if (s.step === 'done') return ignore(s);
@@ -278,6 +289,11 @@ export function teachReduce(s: TeachState, e: TeachEvent): Result {
       // Checks that could not run never offer saving.
       if (e.failed) return to(s, { step: 'failed', busy: false, message: MSG_FAILED });
       return to(s, { step: 'summary', busy: false, notes: [...e.notes], ...(e.summary ? { summary: { ...e.summary } } : {}) });
+    }
+    case 'away': {
+      if (!awaitsClick(s)) return ignore(s);
+      const { away: _a, ...rest } = s;
+      return to(rest, { message: s.message, ...(e.host === null ? {} : { away: e.host }) });
     }
     case 'pick-missed': {
       if (s.step !== 'pick') return ignore(s);

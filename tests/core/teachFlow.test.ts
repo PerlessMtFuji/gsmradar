@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  awayMessage,
   initialTeachState,
   MSG_ALREADY_KNOWN,
   MSG_EMPTY_PHRASE,
@@ -323,8 +324,41 @@ describe('teachReduce — the first search', () => {
     expect(back.state.message).toBeUndefined();
   });
 
+  describe('while a pick waits on a page outside the store', () => {
+    const away = (host: string | null): TeachEvent => ({ type: 'away', host });
+    const picking = (): TeachState =>
+      drive(atConfirm1(), { type: 'no' }, { type: 'fix', target: 'availability' }, { type: 'read', reading: null }).state;
+
+    it.each([['the search field', pointing], ['a product', picking]])('names its host until it is back, pointing at %s', (_name, make) => {
+      const before = { ...make(), message: MSG_POINT_AGAIN };
+      const out = teachReduce(before, away('nowy.test'));
+      expect(out).toEqual({ state: { ...before, away: 'nowy.test' }, effects: [] });
+      expect(teachReduce(out.state, away('inny.test')).state.away).toBe('inny.test');
+      expect(teachReduce(out.state, away(null))).toEqual({ state: before, effects: [] });
+    });
+
+    it('forgets it when the wizard goes on to something else', () => {
+      const out = teachReduce(picking(), away('nowy.test')).state;
+      expect(teachReduce(out, { type: 'no-availability' }).state).not.toHaveProperty('away');
+      expect(teachReduce(out, { type: 'cancel' }).state).not.toHaveProperty('away');
+      const search = teachReduce(pointing(), away('nowy.test')).state;
+      expect(teachReduce(search, { type: 'read', reading: null, problem: 'no-results' }).state).not.toHaveProperty('away');
+    });
+
+    it('says what to do, in the words for a new store or for one taught again', () => {
+      expect(awayMessage('nowy.test', false)).toBe(
+        'Po lewej jest strona nowy.test. Wróć na stronę hurtowni. Jeśli hurtownia zmieniła adres, zamknij to okno i dodaj ją od nowa.',
+      );
+      expect(awayMessage('nowy.test', true)).toBe(
+        'Po lewej jest strona nowy.test. Wróć na stronę hurtowni. Jeśli hurtownia zmieniła adres, usuń ją i dodaj od nowa.',
+      );
+    });
+  });
+
   it('takes answers only at their own step', () => {
     for (const [s, e] of [
+      [atSearch(), { type: 'away', host: 'nowy.test' }],
+      [sent(), { type: 'away', host: 'nowy.test' }],
       [atSearch(), { type: 'results-visible' }],
       [atSearch(), { type: 'nothing-happened' }],
       [atSearch(), { type: 'search-pointed', ok: true }],

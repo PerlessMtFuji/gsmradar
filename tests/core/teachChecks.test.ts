@@ -33,6 +33,17 @@ describe('holdsPhrase', () => {
     expect(holdsPhrase(url, 'lcd iphone')).toBe(false),
   );
   it('reads Polish letters', () => expect(holdsPhrase('https://x.pl/szukaj?q=ta%C5%9Bma', 'Taśma')).toBe(true));
+  it.each([
+    ['lcd iphone', 'szukaj/lcd-iphone'],
+    ['lcd iphone', 'szukaj/lcd_iphone.html'],
+    ['lcd-iphone', 'szukaj/lcd%2Diphone'],
+    ['LCD S21+ 6.1', 'szukaj/lcd-s21-6-1'],
+    ['LCD S21+ 6.1', 'szukaj?q=lcd+s21%2B+6.1'],
+  ])('finds %j written the way of the store in %s', (phrase, path) => expect(holdsPhrase(`https://x.pl/${path}`, phrase)).toBe(true));
+  it('does not take the name of the store for the phrase', () => {
+    expect(holdsPhrase('https://baterie.pl/szukaj', 'baterie')).toBe(false);
+    expect(holdsPhrase('https://baterie.pl/szukaj/baterie', 'baterie')).toBe(true);
+  });
 });
 
 describe('searchFromObservation', () => {

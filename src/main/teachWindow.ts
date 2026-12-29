@@ -211,7 +211,7 @@ export function openTeachWindow(
     begin: (start) => page().begin(start),
     search: (start, card, timeoutMs, opts) => page().search(start, card, timeoutMs, opts),
     highlight: async (mark) => (store ? store.page.highlight(mark) : undefined),
-    pick: () => page().pick(),
+    pick: (onAway) => page().pick(onAway),
     stopPick: async () => (store ? store.page.stopPick() : undefined),
   };
   if (recipe) openStore(recipe.homeUrl);

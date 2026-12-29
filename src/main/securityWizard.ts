@@ -5,7 +5,7 @@ import { BaseWindow, session, type WebContents, type WebContentsView } from 'ele
 import { createStoreRegistry } from '../core/recipeStore';
 import { NONSENSE_QUERY } from '../core/teachChecks';
 import { NOTE_NO_LOGIN_MARKER } from '../core/teachController';
-import { MSG_ALREADY_KNOWN, MSG_LOAD_FAILED, MSG_NO_RESULTS_SEARCH, MSG_POINT_AGAIN } from '../core/teachFlow';
+import { awayMessage, MSG_ALREADY_KNOWN, MSG_LOAD_FAILED, MSG_NO_RESULTS_SEARCH, MSG_POINT_AGAIN } from '../core/teachFlow';
 import type { StoreRecipe } from '../shared/recipe';
 import { DEFAULT_SETTINGS } from '../shared/types';
 import { storePartition } from './electronDriver';
@@ -21,6 +21,8 @@ interface Wizard {
   store(): WebContentsView;
   /** Waits until the panel says `text`. */
   says(text: string): Promise<void>;
+  /** Waits until the panel no longer says `text`. */
+  saysNoMore(text: string): Promise<void>;
   /** Types into the panel's field, when given, and clicks its button. */
   answer(label: string, typed?: string): Promise<void>;
   /** Cancels and waits until the window is gone. */
@@ -46,6 +48,11 @@ async function wizard(t: CheckTools, o: { mode?: TeachMode; known?: string; taug
       throw new Error(`${e.message}; jest „${String(said)}”`);
     });
   };
+  const saysNoMore = (text: string): Promise<void> =>
+    t.until(`panel bez „${text}”`, async () => {
+      const said = await textOf(panel);
+      return typeof said === 'string' && !said.includes(text);
+    });
   const answer = async (label: string, typed?: string): Promise<void> => {
     if (typed !== undefined) await run(panel, `document.querySelector('input:not([name="name"])').value = ${JSON.stringify(typed)}`);
     const clicked = `(() => {
@@ -59,6 +66,7 @@ async function wizard(t: CheckTools, o: { mode?: TeachMode; known?: string; taug
     win,
     store: () => views().find((v) => v !== panel)!,
     says,
+    saysNoMore,
     answer,
     async cancel() {
       await answer('Przerwij dodawanie');
@@ -175,6 +183,16 @@ scenario('kreator-przeniesienie', async (t) => {
   t.equal('tytuł uczenia od nowa', again.win.getTitle(), 'Naucz od nowa — Stary');
   t.equal('żądania bez zgody', t.requestsTo('znany.test'), []);
   t.equal('żądania http', t.requests.filter((r) => !r.url.startsWith('https:')), []);
+
+  // Let through, the page is still not the store's: the wizard says so instead of waiting in silence.
+  t.onQuestion(() => ALLOW);
+  t.site('znany.test', () => page(searchForm));
+  await press(again.store());
+  await run(again.store(), `location.href = '${taught.homeUrl}'`).catch(() => undefined);
+  await t.until('nowy adres po zgodzie', () => again.store().webContents.getURL() === 'https://znany.test/');
+  await again.answer('Jestem zalogowany');
+  await again.answer('Dalej', 'bateria');
+  await again.says(awayMessage('znany.test', true));
   // The wizard stays open on purpose: the program must be able to end like this without crashing.
 });
 
@@ -229,12 +247,14 @@ scenario('kreator-sso', async (t) => {
   await w.says('Wpisz część');
   await w.answer('Dalej', 'bateria');
   await w.says('Kliknij po lewej pole wyszukiwania.');
+  await w.says(awayMessage(SSO, false));
   await sleep(SETTLE_MS);
   t.equal('skrypty poza sklepem', outside(), []);
 
   await click(store, '#wejdz button');
   await at('powrót do sklepu', `${HOME}konto`);
   t.equal('tytuł po powrocie', w.win.getTitle(), 'sklep.test — Dodaj hurtownię');
+  await w.saysNoMore('Po lewej jest strona');
 
   // The login ran out: the search ends up on the login page, which is not read either.
   expired = true;

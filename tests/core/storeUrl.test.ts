@@ -71,6 +71,12 @@ describe('cleanPageUrl', () => {
     expect(cleanPageUrl(home, 'http://jan:haslo@shop.invalid/login')).toBe('https://shop.invalid/login');
   });
 
+  it('drops the parameter that holds a phrase in some stores, which a search address keeps', () => {
+    expect(cleanPageUrl(home, 'https://shop.invalid/szukaj?fraza=bateria&page=2&%66RAZA=lcd&fraza')).toBe('https://shop.invalid/szukaj?page=2');
+    const template = 'https://shop.invalid/szukaj?q={query}&fraza=nie';
+    expect(cleanTemplate(home, template)).toBe(template);
+  });
+
   it.each([
     'https://shop.invalid/s/9f8e7d6c5b4a39281706/login',
     'https://shop.invalid/s/%39f8e7d6c5b4a39281706/login',
