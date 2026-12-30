@@ -1,0 +1,29 @@
+{
+  "products": [
+    {
+      "title": "do iPhone 13 mini LCD wyświetlacz odnowiony",
+      "amount": 519,
+      "inStock": false
+    },
+    {
+      "title": "do iPhone 13 Pro LCD wyświetlacz (demont)",
+      "amount": 1341,
+      "inStock": true
+    },
+    {
+      "title": "do iPhone 13 LCD wyświetlacz oryginalny regenerowany",
+      "amount": 405,
+      "inStock": false
+    },
+    {
+      "title": "do iPhone 13 fabryczna naklejka na wyświetlacz",
+      "amount": 6,
+      "inStock": true
+    },
+    {
+      "title": "do iPhone 13 mini wyświetlacz LCD Incell",
+      "amount": 84.9,
+      "inStock": true
+    }
+  ]
+}

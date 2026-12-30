@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "id": "u-novotelecom-pl",
+  "name": "novotelecom.pl",
+  "homeUrl": "https://novotelecom.pl/",
+  "loginUrl": "https://novotelecom.pl/",
+  "taughtAt": "2026-12-30",
+  "currency": "PLN",
+  "vatMode": "brutto",
+  "search": {
+    "kind": "url",
+    "template": "https://novotelecom.pl/search.php?text={query}"
+  },
+  "card": "div.product",
+  "fields": {
+    "title": {
+      "selector": "h3"
+    },
+    "price": {
+      "selector": ".price"
+    },
+    "availability": {
+      "selector": ".label.--disable",
+      "whenAbsent": "in-stock"
+    },
+    "image": {
+      "selector": "img",
+      "from": "img"
+    },
+    "url": {
+      "selector": ".product__name",
+      "attr": "href"
+    }
+  },
+  "empty": {
+    "selector": ".noproduct_page"
+  },
+  "login": {
+    "mode": "none"
+  },
+  "priceRate": 1,
+  "queryLang": "pl"
+}

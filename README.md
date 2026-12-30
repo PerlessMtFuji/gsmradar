@@ -4,7 +4,7 @@ Jedno wyszukanie części w kilku hurtowniach GSM naraz, z cenami takimi, jakie 
 
 Wbudowane hurtownie: mar-cell.pl, gsmok.pl, magboss.pl, mobilesentrix.eu, mobileparts.shop, ccsonline.biz.pl. Do tego możesz dodać własne.
 
-Wspierane, sprawdzone bez logowania (17): a-parts.shop, arm-tel.sklep2.pl, el-telgsm.pl, elgar.pl, fonparts.pl, gsm-club.pl, gsmforyou.pl, ishoptor.pl, lcdpartner.com, mobilepart.pl, parts-store.pl, parts4phones.eu, serwistelefonow.com.pl, techpolis.pl, telehurt.pl, telesalon.pl, tkom.pl.
+Wspierane, sprawdzone bez logowania (18): a-parts.shop, arm-tel.sklep2.pl, el-telgsm.pl, elgar.pl, fonparts.pl, gsm-club.pl, gsmforyou.pl, ishoptor.pl, lcdpartner.com, mobilepart.pl, novotelecom.pl, parts-store.pl, parts4phones.eu, serwistelefonow.com.pl, techpolis.pl, telehurt.pl, telesalon.pl, tkom.pl.
 
 ## Instalacja
 
