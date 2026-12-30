@@ -1,5 +1,5 @@
 import { BrowserWindow, session, WebContentsView } from 'electron';
-import { JSDOM } from 'jsdom';
+import { JSDOM, VirtualConsole } from 'jsdom';
 import type { SearchStart } from '../core/adapter';
 import { describeLoadError } from '../core/loadError';
 import { acceptLanguage, storeIdOfPartition, storePartition } from '../core/pageLang';
@@ -74,7 +74,8 @@ export async function withCookieTools(storeId: string, work: (send: (method: str
 }
 
 export function parseHtml(html: string, url: string): Document {
-  return new JSDOM(html, { url }).window.document;
+  // A console nobody listens to: jsdom would write what it cannot read in the page on ours, with the page's address.
+  return new JSDOM(html, { url, virtualConsole: new VirtualConsole() }).window.document;
 }
 
 const isAbortedNavigation = (e: unknown): boolean =>

@@ -28,8 +28,10 @@ const PANEL_WIDTH = 360;
 const GUEST_TIMEOUT_MS = 15_000;
 /** What the guest search gets on top of that to read the page, before it is given up. */
 const GUEST_GRACE_MS = 5_000;
-/** Without `persist:` the session lives in memory only. */
-const GUEST_PARTITION = 'teach-guest';
+const GUEST_WIPE_MS = 5_000;
+/** Guest sessions that have been wiped and are free to use again. Without `persist:` they live in memory only. */
+const cleanGuests: string[] = [];
+let guestsMade = 0;
 
 let current: BaseWindow | null = null;
 /** The store whose session the open wizard uses now, and how to close it for good (that session is being cleared). */
@@ -58,13 +60,13 @@ interface StoreView {
 }
 
 /**
- * The temporary guest search for the login check: one in-memory session (Electron never frees a partition's
- * session, so it is reused), wiped after every use; the page is closed. A guest goes nowhere outside the store, not even
+ * The temporary guest search for the login check: an in-memory session, wiped after every use and only then used again
+ * (Electron never frees a partition's session); the page is closed. A guest goes nowhere outside the store, not even
  * where the user let the store go: whoever is sent there has not seen the results, so that counts as not checked. The
  * same goes for a page that does not answer in time.
  */
 export async function guestSearch(store: GuardedStore, start: SearchStart, card: string): Promise<{ html: string; url: string } | null> {
-  const partition = GUEST_PARTITION;
+  const partition = cleanGuests.pop() ?? `teach-guest-${(guestsMade += 1)}`;
   const driver = createElectronDriver(store, { partition, approved: new Set() });
   const refused = (): boolean => (driver.refusedHost?.() ?? null) !== null;
   try {
@@ -82,8 +84,8 @@ export async function guestSearch(store: GuardedStore, start: SearchStart, card:
   } finally {
     driver.dispose();
     const ses = session.fromPartition(partition);
-    await ses.clearStorageData().catch(() => undefined);
-    await ses.clearCache().catch(() => undefined);
+    const wiped = limited(GUEST_WIPE_MS, (script) => script(), () => Promise.all([ses.clearStorageData(), ses.clearCache()]));
+    await wiped.then(() => cleanGuests.push(partition)).catch(() => undefined);
   }
 }
 

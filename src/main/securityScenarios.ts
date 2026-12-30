@@ -432,7 +432,11 @@ scenario('blad-wczytania', async (t) => {
   // Other warnings are still heard of.
   process.emitWarning('próba', { type: 'ProbaWarning', code: 'PROBA' });
   await t.until('inne ostrzeżenie', () => warnings.some((w) => w.name === 'ProbaWarning'));
-  t.equal('konsola', [`ostrzeżenie: ${about()[0]!.name}`, 'ostrzeżenie: ProbaWarning PROBA'].map((line) => t.console.includes(line)), [true, true]);
+  // A failure nobody caught still says what it was.
+  void Promise.reject(new Error(`awaria próbna przy '${HOME}szukaj?q=${PHRASE}'`));
+  await t.until('ostrzeżenie o awarii', () => warnings.some((w) => w.message.includes('awaria próbna')));
+  const said = ['ostrzeżenie: electron: Failed to load URL: (adres) with error: ERR_FAILED', 'ostrzeżenie: ProbaWarning PROBA: próba', 'awaria próbna przy (adres)'];
+  t.equal('konsola', said.map((text) => t.console.some((line) => line.includes(text))), [true, true, true]);
   t.equal('fraza w konsoli', t.console.filter((line) => line.includes(PHRASE)), []);
 });
 
@@ -461,7 +465,8 @@ scenario('diagnostyka', async (t) => {
   const MARKER = '9f8e7d6c5b4a39281706';
   const LOG = 'przekroczenia-czasu.log';
   const marked = `<!-- ${MARKER} --><p class="${MARKER} opis" data-klient="${MARKER}">Klient Kowalski ${MARKER}</p><a href="/konto?sid=${MARKER}">Konto</a>
-    <input type="hidden" name="csrf" value="${MARKER}"><script>window.stan = '${MARKER}'</script>`;
+    <input type="hidden" name="csrf" value="${MARKER}"><script>window.stan = '${MARKER}'</script>
+    <style>@import "http://";</style>`; // jsdom complains about such a style, with the address of the page
   // Added once the page is there, as shops do with a chat: before that Electron runs no script in the page at all.
   const chat = `<script>onload = () => setTimeout(() => (document.body.append(document.createElement('iframe')), (frames[0].location = '/czat')), 50)</script>`;
   t.site('sklep.test', (url) => {

@@ -352,6 +352,14 @@ describe('a page that does not answer', () => {
     expect((await timed(d)).out?.status).toMatchObject({ kind: 'ok', count: 1 });
   });
 
+  it('runs out of time when the question about the login is the one left open', async () => {
+    const d = new FakeDriver();
+    d.probe = async (s) => (s.includes('.logout') ? never() : null);
+    const { out, reports } = await timed(d, { ...adapter, requiresLogin: true, emptyUnsureAfterMs: 4000 });
+    expect(out?.status).toEqual({ kind: 'timeout' });
+    expect(reports).toHaveLength(1);
+  });
+
   it('is no guest and no empty page as long as it has not answered', async () => {
     const d = new FakeDriver();
     // The driver gives up on an answer after a while; such a page does not count as loaded.

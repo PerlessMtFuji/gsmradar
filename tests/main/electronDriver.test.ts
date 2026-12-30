@@ -3,7 +3,7 @@ import type { NavGuard } from '../../src/main/navGuard';
 
 vi.mock('electron', () => ({}));
 
-const { createPageDriver } = await import('../../src/main/electronDriver');
+const { createPageDriver, parseHtml } = await import('../../src/main/electronDriver');
 const { RefusedError } = await import('../../src/main/navGuard');
 
 const url = 'https://sklep.pl/s?q=lcd';
@@ -12,6 +12,16 @@ const driver = (o: { load?: () => Promise<void>; refused?: string; found?: strin
   const guard: NavGuard = { load: vi.fn(o.load ?? (async () => undefined)), refusedHost: () => o.refused ?? null };
   return { wc, guard, d: createPageDriver(wc as unknown as Electron.WebContents, () => undefined, guard) };
 };
+
+it('reads a page with a broken style without writing its address anywhere', () => {
+  const said = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => undefined));
+  try {
+    expect(parseHtml('<style>@import "http://"; a {</style><p>x</p>', url).querySelector('p')?.textContent).toBe('x');
+    expect(said.flatMap((s) => s.mock.calls)).toEqual([]);
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
 
 describe('a guarded page driver', () => {
   it('loads through the guard only', async () => {

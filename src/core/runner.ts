@@ -248,7 +248,8 @@ export async function runStoreSearch(
           const needsMarker = a.requiresLogin && a.loginCheck === undefined;
           const marker = needsMarker ? await ask([a.selectors.loggedIn], Math.max(deadline, Date.now() + LAST_ANSWER_MS)) : a.selectors.loggedIn;
           if (o.signal.aborted) return null;
-          // A page that has not answered is not known to be a guest's.
+          // A page that has not answered is not known to be a guest's, nor to be one we do not recognise.
+          if (marker === LATE) hit = LATE;
           if (marker !== null && marker !== LATE) return end({ kind: 'empty', unsure: true });
           if (marker === null && (await d.loaded())) return end({ kind: 'login' });
         }
