@@ -3,7 +3,8 @@ import { JSDOM, VirtualConsole } from 'jsdom';
 import type { SearchStart } from '../core/adapter';
 import { describeLoadError } from '../core/loadError';
 import { acceptLanguage, storeIdOfPartition, storePartition } from '../core/pageLang';
-import { type PageDriver, type ResultsRequest, SearchFieldMissing } from '../core/runner';
+import { decideNavigation } from '../core/navPolicy';
+import { AWAY_MS, LoginElsewhere, type PageDriver, type ResultsRequest, SearchFieldMissing } from '../core/runner';
 import type { PageLang } from '../shared/types';
 import { type GuardedStore, guardStoreWindow, type NavGuard, RefusedError } from './navGuard';
 
@@ -144,10 +145,36 @@ export function watchRequest(wc: Electron.WebContents, pattern: string): () => R
   return () => state;
 }
 
+type Execute = (code: string, userGesture?: boolean, atOnce?: boolean) => Promise<unknown>;
+
+const NO_CONSENT: ReadonlySet<string> = new Set();
+const LOADING_POLL_MS = 50;
+
+/**
+ * Runs scripts in pages of the store only. A site the user let the store go to, to log in, is not one: what is searched for
+ * is not typed there, nor is the page read. Electron holds a script back while a page loads and then runs it in whatever
+ * has arrived, so the wait happens here, before the address is checked.
+ */
+export function scriptsInStore(wc: Electron.WebContents, homeUrl: string): { execute: Execute; away(): boolean } {
+  // Of the page that is there, not of one still on its way.
+  const shown = (): string => (wc.isDestroyed() ? '' : wc.mainFrame.url);
+  const inStore = (url: string): boolean => decideNavigation(homeUrl, NO_CONSENT, url).go === 'allow';
+  const away = (): boolean => /^https?:/.test(shown()) && !inStore(shown());
+  return {
+    away,
+    async execute(code, userGesture, atOnce) {
+      while (!atOnce && !wc.isDestroyed() && wc.isLoadingMainFrame()) await new Promise((resolve) => setTimeout(resolve, LOADING_POLL_MS));
+      if (away()) throw new LoginElsewhere();
+      if (!inStore(shown())) throw new Error('nie ma strony hurtowni');
+      return wc.mainFrame.executeJavaScript(code, userGesture);
+    },
+  };
+}
+
 /**
  * A hidden browser window in the store's own persistent session, or in `o.partition` when given
- * (a partition without `persist:` lives in memory only). It never leaves the store on its own; `o.approved` takes the
- * place of the sites the user let this store go to.
+ * (a partition without `persist:` lives in memory only). It never leaves the store on its own, and elsewhere
+ * it does nothing; `o.approved` takes the place of the sites the user let this store go to.
  */
 export function createElectronDriver(store: GuardedStore & { resultsRequest?: string }, o: { partition?: string; approved?: Set<string> } = {}): PageDriver & { window: BrowserWindow } {
   const partition = o.partition ?? storePartition(store.id);
@@ -163,7 +190,8 @@ export function createElectronDriver(store: GuardedStore & { resultsRequest?: st
   const dispose = (): void => {
     if (!window.isDestroyed()) window.destroy();
   };
-  const driver = createPageDriver(wc, dispose, guardStoreWindow(window, store, o.approved));
+  const { execute, away } = scriptsInStore(wc, store.homeUrl);
+  const driver = createPageDriver(wc, dispose, guardStoreWindow(window, store, o.approved), execute, away);
   const resultsRequest = store.resultsRequest === undefined ? undefined : watchRequest(wc, store.resultsRequest);
   return { ...driver, ...(resultsRequest ? { resultsRequest } : {}), window };
 }
@@ -171,15 +199,25 @@ export function createElectronDriver(store: GuardedStore & { resultsRequest?: st
 /**
  * Drives one page (a hidden window's or a view's); `dispose` gets rid of what holds it, `guard` keeps it in the store.
  * Every script goes through `execute`, which may refuse to run it. Electron holds a script back until the main frame has
- * loaded; with `atOnce` it is to run in the page as it is.
+ * loaded; with `atOnce` it is to run in the page as it is. `isAway` says whether the page is one of another site.
  */
 export function createPageDriver(
   wc: Electron.WebContents,
   dispose: () => void,
   guard?: NavGuard,
-  execute: (code: string, userGesture?: boolean, atOnce?: boolean) => Promise<unknown> = (code, userGesture, atOnce) =>
+  execute: Execute = (code, userGesture, atOnce) =>
     (atOnce ? wc.mainFrame : wc).executeJavaScript(code, userGesture),
+  isAway: () => boolean = () => false,
 ): PageDriver {
+  let awaySince: number | undefined;
+  /** Asked again and again while somebody waits for the page, so it sees when that begins. */
+  const awayFor = (): number | null => {
+    if (wc.isDestroyed() || !isAway() || wc.isLoadingMainFrame()) {
+      awaySince = undefined;
+      return null;
+    }
+    return Date.now() - (awaySince ??= Date.now());
+  };
   /** The page left the last question unanswered. */
   let silent = false;
   /** Null once a page that is not loading has owed an answer for ANSWER_MS, or is gone. */
@@ -211,13 +249,22 @@ export function createPageDriver(
       if (s.kind === 'form') {
         // Single-page shops draw their search box some time after the document has loaded.
         const deadline = Date.now() + 10000;
-        while (Date.now() < deadline && (await this.probe([s.inputSelector])) === null) {
+        while (true) {
+          const late = Date.now() >= deadline;
+          if (late || (await this.probe([s.inputSelector])) !== null) {
+            try {
+              if (await execute(sendSearchScript(s), true)) return;
+              throw new SearchFieldMissing('nie znaleziono pola wyszukiwania');
+            } catch (e) {
+              // The page left for a login after the field was seen; it may still come back.
+              if (late || !(e instanceof LoginElsewhere)) throw e;
+            }
+          }
           const movedTo = guard?.refusedHost() ?? null;
           if (movedTo !== null) throw new RefusedError(movedTo);
+          if ((awayFor() ?? 0) >= AWAY_MS) throw new LoginElsewhere();
           await new Promise((resolve) => setTimeout(resolve, 200));
         }
-        const found = await execute(sendSearchScript(s), true);
-        if (!found) throw new SearchFieldMissing('nie znaleziono pola wyszukiwania');
       }
     },
     async probe(selectors, atOnce) {
@@ -246,6 +293,7 @@ export function createPageDriver(
       return { html, url: wc.getURL() };
     },
     refusedHost: () => guard?.refusedHost() ?? null,
+    awayFor,
     dispose,
   };
 }

@@ -18,6 +18,16 @@ describe('openOffer', () => {
     }
   });
 
+  it('keeps the session out of the browser, and in the window of the store', () => {
+    const url = 'https://sklep.pl/p/1?sid=TEST&token=TEST&kolor=2#access_token=TEST';
+    expect(open(url, true)).toEqual({ browser: ['https://sklep.pl/p/1?kolor=2'], window: [] });
+    expect(open(url, false)).toEqual({ browser: [], window: [url] });
+    const inPath = 'https://sklep.pl/p/1;jsessionid=TEST';
+    expect(open(inPath, true)).toEqual({ browser: [], window: [inPath] });
+    const variant = 'https://sklep.pl/p/1?code=A#/1-kolor';
+    expect(open(variant, true)).toEqual({ browser: [variant], window: [] });
+  });
+
   it.each([
     'https://obcy.example/p/1',
     'http://obcy.example/p/1',

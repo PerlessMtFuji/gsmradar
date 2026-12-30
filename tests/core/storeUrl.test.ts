@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanPageUrl, cleanTemplate, secureStoreUrl, siteRoot, tokenLike } from '../../src/core/storeUrl';
+import { browserUrl, cleanPageUrl, cleanTemplate, secureStoreUrl, siteRoot, tokenLike } from '../../src/core/storeUrl';
 import { MAX_RECIPE_TEXT } from '../../src/shared/recipe';
 
 const home = 'https://shop.invalid/';
@@ -90,6 +90,9 @@ describe('cleanPageUrl', () => {
     'https://shop.invalid/%ZZ/login',
     'https://shop.invalid/login,sid=DEMO',
     'https://shop.invalid/login:sid=DEMO',
+    'https://shop.invalid/logowanie/tester@example.test/abc',
+    'https://shop.invalid/logowanie/tester%40example.test/abc',
+    'https://shop.invalid/logowanie/tester%2540example.test/abc',
     'https://shop.invalid/login,sid:DEMO',
     'https://shop.invalid/login%2CSID%3DDEMO',
     'https://shop.invalid/login,lang=pl,%20token:DEMO/x',
@@ -247,4 +250,36 @@ describe('cleanTemplate', () => {
     ['not an address', 'nie adres {query}'],
     ['an empty text', ''],
   ])('refuses %s', (_name, template) => expect(cleanTemplate(home, template)).toBeNull());
+});
+
+describe('browserUrl', () => {
+  it.each([
+    ['https://shop.invalid/p/1?sid=TEST&token=TEST&kolor=2#access_token=TEST', 'https://shop.invalid/p/1?kolor=2'],
+    ['https://shop.invalid/p/1?PHPSESSID=a&jsessionid=b&session_id=c&sess=d&static_token=e&_token=f&id_token=g&csrf_x=h&ticket=i&auth_key=j', 'https://shop.invalid/p/1'],
+    ['https://shop.invalid/p/1?%73id=TEST&a=1&&b', 'https://shop.invalid/p/1?a=1&&b'],
+    ['https://shop.invalid/p/1?dalej=%2Fkonto%3Fsid%3DTEST&a=1;sid=TEST&b=2', 'https://shop.invalid/p/1?b=2'],
+    ['https://shop.invalid/p/1#/konto?token=TEST', 'https://shop.invalid/p/1'],
+    ['https://shop.invalid/p/1#%61ccess_token=TEST', 'https://shop.invalid/p/1'],
+    ['https://jan:haslo@shop.invalid/p/1', 'https://shop.invalid/p/1'],
+  ])('leaves the session out of %s', (url, clean) => expect(browserUrl(url)).toBe(clean));
+
+  it.each([
+    'https://shop.invalid/p/1',
+    'https://shop.invalid/index.php?id_product=12&controller=product#/1-kolor-czarny/26-rozmiar-m',
+    'https://shop.invalid/p?code=ABC&key=1&ref=x&state=nowy&author=Lem&hash=2&q=a+b%20c&%ZZ=1',
+    'https://shop.invalid/token-ring/session-bag,p,123456.html?sort=price:desc#opis',
+  ])('does not touch %s', (url) => expect(browserUrl(url)).toBe(url));
+
+  it.each([
+    'https://shop.invalid/p/1;jsessionid=TEST',
+    'https://shop.invalid/p/1%3Bjsessionid=TEST?a=1',
+    'https://shop.invalid/sid=TEST/p/1',
+    'https://shop.invalid/p,sid:TEST',
+    'nie adres',
+  ])('gives nothing for %s: what identifies the session is in its path', (url) => expect(browserUrl(url)).toBeNull());
+
+  it('leaves out what a login hands over as well when the address is one', () => {
+    const url = 'https://konto.invalid/authorize?client_id=sklep&code=a&state=b&nonce=c&login_hint=jan&SAMLRequest=d&RelayState=e#state=f';
+    expect(browserUrl(url, { login: true })).toBe('https://konto.invalid/authorize?client_id=sklep');
+  });
 });

@@ -1,7 +1,7 @@
 import { JSDOM } from 'jsdom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SearchStart, StoreAdapter } from '../../src/core/adapter';
-import { type PageDriver, readingInDoubt, type ResultsRequest, RETEACH_MESSAGE, runStoreSearch, statusLabel, type TimeoutReport } from '../../src/core/runner';
+import { LoginElsewhere, type PageDriver, readingInDoubt, type ResultsRequest, RETEACH_MESSAGE, runStoreSearch, statusLabel, type TimeoutReport } from '../../src/core/runner';
 import { parsePrice } from '../../src/shared/price';
 
 const adapter: StoreAdapter = {
@@ -37,6 +37,8 @@ interface FakeOptions {
   lateHtml?: { afterMs: number; html: string };
   /** The host of another site the page wanted to go to. */
   refusedHost?: string;
+  /** Since when after the start of the search the page stands on another site (a login service), and until when. */
+  away?: { fromMs: number; toMs?: number };
   /** What became of the request for the results on each successive poll; the last entry repeats. */
   request?: ResultsRequest[];
 }
@@ -64,6 +66,12 @@ class FakeDriver implements PageDriver {
   }
   refusedHost() {
     return this.o.refusedHost ?? null;
+  }
+  private born = Date.now();
+  awayFor(): number | null {
+    const { away } = this.o;
+    const now = Date.now() - this.born;
+    return away === undefined || now < away.fromMs || now >= (away.toMs ?? Infinity) ? null : now - away.fromMs;
   }
   resultsRequest(): ResultsRequest {
     const states = this.o.request ?? ['none'];
@@ -101,6 +109,24 @@ describe('runStoreSearch', () => {
 
   it('reads the results of a page whose advert wanted to go elsewhere', async () => {
     const d = new FakeDriver({ refusedHost: 'reklama.example', hits: ['.p'], html: '<a class="p">LCD</a>' });
+    expect((await settle(run(d)))?.status).toMatchObject({ kind: 'ok', count: 1 });
+  });
+
+  it('asks to log in when the page stands on another site the user let it go to', async () => {
+    const outcome = run(new FakeDriver({ away: { fromMs: 0 } }));
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(await Promise.race([outcome, 'jeszcze szuka'])).toEqual({ status: { kind: 'login' }, products: [] });
+    // Nor is such a page taken for one without results.
+    const unsure = { ...adapter, loginCheck: 'none' as const, emptyUnsureAfterMs: 500 };
+    expect((await settle(run(new FakeDriver({ away: { fromMs: 0 } }), unsure)))?.status).toEqual({ kind: 'login' });
+    // Just arrived there as the time runs out.
+    expect((await settle(run(new FakeDriver({ away: { fromMs: 14_500 }, loaded: false }))))?.status).toEqual({ kind: 'login' });
+    expect((await settle(run(new FakeDriver({ startError: new LoginElsewhere() }))))?.status).toEqual({ kind: 'login' });
+  });
+
+  it('waits for a page that only passes through another site', async () => {
+    const hits = [...Array<null>(9).fill(null), '.p'];
+    const d = new FakeDriver({ away: { fromMs: 0, toMs: 2000 }, hits, html: '<a class="p">LCD</a>' });
     expect((await settle(run(d)))?.status).toMatchObject({ kind: 'ok', count: 1 });
   });
 

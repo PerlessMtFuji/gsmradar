@@ -106,12 +106,13 @@ function judgeParam(raw: string): 'keep' | 'drop' | 'unknown' {
   return FUNCTIONAL.has(name) && plainValue(eq === -1 ? '' : raw.slice(eq + 1)) ? 'keep' : 'unknown';
 }
 
-/** Whether a path holds no session data: no `;` parameters, no `sid=...` or `sid:...`, nothing token-like. */
+/** Whether a path holds no login or session data: no `;` parameters, no e-mail address, no `sid=...` or `sid:...`, nothing token-like. */
 function plainPath(path: string): boolean {
   return path.split('/').every((raw) => {
     const segment = decode(raw);
     // Still encoded after decoding once: nobody writes a shop path like that.
-    return segment !== null && !segment.includes(';') && !/%[0-9a-f]{2}/i.test(segment) && !tokenLike(segment) && !holdsSession(segment);
+    // An `@` is an address of somebody's mail.
+    return segment !== null && !/[;@]/.test(segment) && !/%[0-9a-f]{2}/i.test(segment) && !tokenLike(segment) && !holdsSession(segment);
   });
 }
 
@@ -165,4 +166,36 @@ export function cleanTemplate(homeUrl: string, template: string): string | null 
   const clean = `${page}${kept.length > 0 ? `?${kept.join('&')}` : ''}`;
   // A phrase left in the fragment is gone by now.
   return clean.includes(PHRASE) && clean.length <= MAX_RECIPE_TEXT ? clean : null;
+}
+
+/** Names that hold a session or a login in the address of any page. Fewer than `DROPPED`: links have to keep working. */
+const SESSION = /^(?:sid|sess(?:id|ion.*)?|phpsessid|jsessionid|(?:.*_)?token|csrf.*|xsrf.*|auth(?:[_-].*|token|key)?|ticket)$/s;
+/** Besides those, what a store and a login service hand over to each other. */
+const LOGIN = /^(?:code|state|nonce|login_hint|samlrequest|samlresponse|relaystate)$/;
+
+/**
+ * The web address as it may leave the program for the user's browser: without session data, the rest as written. Null when
+ * its path holds such data, for without it the address leads nowhere. `login` is for the page of a login service.
+ */
+export function browserUrl(url: string, { login = false }: { login?: boolean } = {}): string | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  const secret = (name: string): boolean => SESSION.test(name) || (login && LOGIN.test(name));
+  /** Whether a value is given to such a name anywhere in the text, with one of `signs`. */
+  const holds = (raw: string, signs: string): boolean => {
+    const parts = (decodeParam(raw) ?? raw).split(/([/?&;#,:=])/);
+    return parts.some((sign, i) => i % 2 === 1 && signs.includes(sign) && secret(parts[i - 1]!.trim().toLowerCase()));
+  };
+  if (holds(u.pathname, '=:')) return null;
+  u.username = '';
+  u.password = '';
+  const params = u.search.slice(1).split('&');
+  const kept = params.filter((p) => !secret(paramName(p) ?? '') && !holds(p, '='));
+  if (kept.length < params.length) u.search = kept.join('&');
+  if (holds(u.hash.slice(1), '=')) u.hash = '';
+  return u.href;
 }

@@ -7,12 +7,21 @@ import { movedMessage } from './navPolicy';
 /** The page opened, but the field to search with is not on it. */
 export class SearchFieldMissing extends Error {}
 
+/** The page stands on another site the user let the store go to, a login service: nothing is done or read there. */
+export class LoginElsewhere extends Error {
+  constructor() {
+    super('hurtownia prosi o zalogowanie');
+  }
+}
+/** How long a page may stand there before the user has to log in; one with a login still valid goes back by itself. */
+export const AWAY_MS = 3000;
+
 /** What became of the request for the results, in a shop that sends one once its page has loaded (`resultsRequest`). */
 export type ResultsRequest = 'none' | 'pending' | 'done' | 'failed';
 
 /** One browser page working for one store. Implemented on Electron in main, faked in tests. */
 export interface PageDriver {
-  /** Rejects with SearchFieldMissing when the page opened without the field. */
+  /** Rejects with SearchFieldMissing when the page opened without the field, and with LoginElsewhere when it stays there. */
   start(s: SearchStart): Promise<void>;
   /**
    * The first of `selectors` currently present on the page, or null. The answer may wait until the page has loaded; with
@@ -25,6 +34,8 @@ export interface PageDriver {
   snapshot(atOnce?: boolean): Promise<{ html: string; url: string }>;
   /** The host of another site the page wanted to go to and was not let through, or null. */
   refusedHost?(): string | null;
+  /** For how many ms the page has stood, loaded, on another site the user let the store go to; null when it does not. */
+  awayFor?(): number | null;
   /** Absent, or always 'none', for a shop whose results come with the page. */
   resultsRequest?(): ResultsRequest;
   dispose(): void;
@@ -254,7 +265,10 @@ export async function runStoreSearch(
       const movedTo = d.refusedHost?.() ?? null;
       if (movedTo !== null && (Date.now() >= deadline || (await d.loaded()))) return end({ kind: 'error', message: movedMessage(movedTo) });
 
-      if (hit !== LATE && a.emptyUnsureAfterMs !== undefined && (await d.loaded())) {
+      const away = d.awayFor?.() ?? null;
+      if (away !== null && (away >= AWAY_MS || Date.now() >= deadline)) return end({ kind: 'login' });
+
+      if (away === null && hit !== LATE && a.emptyUnsureAfterMs !== undefined && (await d.loaded())) {
         loadedSince ??= Date.now();
         if (Date.now() - loadedSince >= a.emptyUnsureAfterMs) {
           if (o.signal.aborted) return null;
@@ -279,6 +293,7 @@ export async function runStoreSearch(
     }
   } catch (e) {
     if (o.signal.aborted) return null;
+    if (e instanceof LoginElsewhere) return end({ kind: 'login' });
     return end({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
   } finally {
     if (!keepPage) d.dispose();

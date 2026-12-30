@@ -346,6 +346,17 @@ describe('guardStoreWindow', () => {
     expect(approvedOrigins(store.id).size).toBe(0);
   });
 
+  it.each([
+    ['https://accounts.example/login?client_id=a&state=TEST&code=TEST&sid=TEST#id_token=TEST', 'https://accounts.example/login?client_id=a'],
+    ['https://accounts.example/login;jsessionid=TEST?a=1', 'https://accounts.example/'],
+  ])('hands the browser no session data of %s', async (url, clean) => {
+    fake.dialog.showMessageBox.mockResolvedValue({ response: 1 });
+    const { wc } = opened();
+    wc.wants('will-navigate', url);
+    await tick();
+    expect(fake.shell.openExternal).toHaveBeenCalledExactlyOnceWith(clean);
+  });
+
   it('approves exactly that origin and goes there when allowed', async () => {
     fake.dialog.showMessageBox.mockResolvedValue({ response: 2 });
     const { wc, store } = opened();

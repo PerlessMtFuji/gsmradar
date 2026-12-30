@@ -3,8 +3,9 @@ import type { NavGuard } from '../../src/main/navGuard';
 
 vi.mock('electron', () => ({}));
 
-const { createPageDriver, parseHtml, watchRequest } = await import('../../src/main/electronDriver');
+const { createPageDriver, parseHtml, scriptsInStore, watchRequest } = await import('../../src/main/electronDriver');
 const { RefusedError } = await import('../../src/main/navGuard');
+const { LoginElsewhere } = await import('../../src/core/runner');
 
 const url = 'https://sklep.pl/s?q=lcd';
 const driver = (o: { load?: () => Promise<void>; refused?: string; found?: string | null }) => {
@@ -125,6 +126,106 @@ describe('a page that is slow to answer', () => {
     const d = createPageDriver(wc as unknown as Electron.WebContents, () => undefined, undefined, execute);
     expect(await d.probe(['.p'], true)).toBe('.p');
     expect([execute.mock.calls.length, direct.mock.calls.length]).toEqual([1, 0]);
+  });
+});
+
+describe('scripts outside the store', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const SSO = 'https://konto.example/login';
+
+  /** A page that answers every question with a hit; `at` is where it stands. */
+  function standing(at: string, home = 'https://sklep.pl/') {
+    const state = { url: at, loading: false, destroyed: false };
+    const script = vi.fn(async (code: string): Promise<unknown> => (code.includes('outerHTML') ? '<html></html>' : code.includes('requestSubmit') ? true : '#q'));
+    const wc = {
+      once: vi.fn(),
+      isDestroyed: () => state.destroyed,
+      isLoading: () => state.loading,
+      isLoadingMainFrame: () => state.loading,
+      isWaitingForResponse: () => false,
+      getURL: () => state.url,
+      // Electron would run it in whatever arrives; the driver must not leave that to it.
+      executeJavaScript: vi.fn(() => Promise.reject(new Error('bez sprawdzenia adresu'))),
+      get mainFrame() {
+        return { url: state.url, executeJavaScript: script };
+      },
+    } as unknown as Electron.WebContents;
+    const guard: NavGuard = { load: vi.fn(async () => undefined), refusedHost: () => null };
+    const { execute, away } = scriptsInStore(wc, home);
+    return { state, script, d: createPageDriver(wc, () => undefined, guard, execute, away) };
+  }
+  const form = { kind: 'form', url, inputSelector: '#q', query: 'lcd' } as const;
+
+  it('do not run, whether the page is asked, read or searched in, also at once', async () => {
+    const { d, script } = standing(SSO);
+    for (const atOnce of [false, true]) {
+      expect(await d.probe(['.p'], atOnce)).toBeNull();
+      await expect(d.snapshot(atOnce)).rejects.toThrow(LoginElsewhere);
+    }
+    const started = expect(d.start(form)).rejects.toThrow(LoginElsewhere);
+    await vi.advanceTimersByTimeAsync(4000);
+    await started;
+    expect(script).not.toHaveBeenCalled();
+  });
+
+  it('run in the store, its subdomains, and a store known by a longer address', async () => {
+    for (const [at, home] of [[url], ['https://b2b.sklep.pl/x'], [url, 'https://sklep.pl/szukaj?q=x']] as const) {
+      const { d, script } = standing(at, home);
+      expect([await d.probe(['#q']), await d.probe(['#q'], true)]).toEqual(['#q', '#q']);
+      expect((await d.snapshot()).html).toBe('<html></html>');
+      expect([script.mock.calls.length, d.awayFor?.()]).toEqual([3, null]);
+    }
+  });
+
+  it('wait for the page on its way and look where it came', async () => {
+    const { d, state, script } = standing(url);
+    state.loading = true;
+    const asked = d.probe(['#q']);
+    await vi.advanceTimersByTimeAsync(1000);
+    state.url = SSO;
+    state.loading = false;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await asked).toBeNull();
+    expect(script).not.toHaveBeenCalled();
+  });
+
+  it('search once the page is back in the store', async () => {
+    const { d, state, script } = standing(SSO);
+    const started = d.start(form);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(script).not.toHaveBeenCalled();
+    state.url = url;
+    await vi.advanceTimersByTimeAsync(500);
+    await started;
+    expect(script.mock.calls.filter(([code]) => code.includes('"lcd"'))).toHaveLength(1);
+  });
+
+  it('are not sent when the page leaves just after the field was seen', async () => {
+    const { d, state, script } = standing(url);
+    script.mockImplementationOnce(async () => {
+      state.url = SSO;
+      return '#q';
+    });
+    const started = expect(d.start(form)).rejects.toThrow(LoginElsewhere);
+    await vi.advanceTimersByTimeAsync(4000);
+    await started;
+    expect(script).toHaveBeenCalledTimes(1);
+  });
+
+  it('tell how long the page has stood elsewhere, not counting the time it loads', async () => {
+    const { d, state } = standing(SSO);
+    expect(d.awayFor?.()).toBe(0);
+    await vi.advanceTimersByTimeAsync(700);
+    expect(d.awayFor?.()).toBe(700);
+    state.loading = true;
+    expect(d.awayFor?.()).toBeNull();
+    state.loading = false;
+    expect(d.awayFor?.()).toBe(0);
+    for (const nowhere of ['', 'about:blank', url]) {
+      state.url = nowhere;
+      expect(d.awayFor?.()).toBeNull();
+    }
   });
 });
 

@@ -3,6 +3,7 @@
 import { type BaseWindow, type BrowserWindow, dialog, shell, type WebContents } from 'electron';
 import { describeLoadError } from '../core/loadError';
 import { decideNavigation, movedMessage } from '../core/navPolicy';
+import { browserUrl, siteRoot } from '../core/storeUrl';
 
 export interface NavGuard {
   /**
@@ -218,7 +219,8 @@ export function foreignQuestion(win: BaseWindow, wc: WebContents, name: string):
         answered = true;
       }
       if (win.isDestroyed() || wc.isDestroyed()) return;
-      if (response === 1 && new URL(url).protocol === 'https:') await shell.openExternal(url);
+      // Without what the store hands over to a login: it is of use only in this window.
+      if (response === 1 && new URL(url).protocol === 'https:') await shell.openExternal(browserUrl(url, { login: true }) ?? siteRoot(url)!);
       else if (response === 2) allow();
     },
   };
