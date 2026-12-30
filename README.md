@@ -76,9 +76,7 @@ Tytuł okna hurtowni zaczyna się od adresu otwartej strony. Nie mówi jednak, s
 
 Program nie zna Twoich haseł — pamięta tylko sesję, tak jak przeglądarka. Logowanie w programie jest potrzebne tylko po to, żeby lista pokazywała Twoje ceny; kupować możesz w swojej przeglądarce. Wylogujesz się w ustawieniach, w dziale **Hurtownie i wysyłka**: kliknij przy hurtowni **Więcej** i **Wyloguj** albo pod listą **Wyloguj ze wszystkich**. To samo robi **Wyczyść sesję** w menu okna hurtowni. Samo odznaczenie hurtowni nie wylogowuje.
 
-Ciasteczka, w których sklepy zwykle trzymają sesję, są na dysku zaszyfrowane kluczem Twojego konta Windows, więc skopiowane na inny komputer są bezużyteczne. Wyjątkiem mogą być nieliczne nietypowe ciasteczka z wersji 1.0.1 i starszych, których nie da się zapisać ponownie bez zmian. Inne dane zapisane przez stronę sklepu (np. local storage) nie są szyfrowane. Samych stron i obrazków program nie przechowuje na dysku, a te z wersji 1.0.2 i starszych usuwa przy starcie. Nic z tego nie chroni przed złośliwym programem uruchomionym na Twoim koncie.
-
-Nie instaluj wersji 1.0.1 ani starszej na nowszą: starsze nie umieją odczytać zaszyfrowanych ciasteczek i kasują je, czyli wylogowują ze wszystkich hurtowni.
+Ciasteczka, w których sklepy zwykle trzymają sesję, są na dysku zaszyfrowane kluczem Twojego konta Windows, więc skopiowane na inny komputer są bezużyteczne. Inne dane zapisane przez stronę sklepu (np. local storage) nie są szyfrowane. Samych stron i obrazków program nie przechowuje na dysku. Nic z tego nie chroni przed złośliwym programem uruchomionym na Twoim koncie.
 
 Stany na pasku: `zaloguj` (sesja wygasła), `wymaga weryfikacji` (sklep pokazał captchę — kliknij i rozwiąż ją w oknie),
 `przekroczono czas` (wyniki nie przyszły w wyznaczonym czasie), `błąd: hurtownia nie odpowiedziała` (zapytanie o wyniki się nie udało — wyszukaj jeszcze raz),
@@ -142,8 +140,7 @@ każda strona w internecie. Ani licznik, ani zgłoszenia go nie zapisują.
 W oknie hurtowni wyszukaj cokolwiek ręcznie i wybierz **Zapisz stronę do diagnostyki**.
 Plik trafia do `Dokumenty\GSMRadar\diagnostyka` — na jego podstawie poprawia się wtyczkę.
 Zapis to opis budowy strony, bez jej treści, ale nazwy z kodu strony mogą zawierać np. Twoje nazwisko. Przed zapisem możesz
-obejrzeć go w całości (**Pokaż całość**) albo zapisać bez tych nazw (**Zapisz bez nazw**). Wersje do 1.0.2 zapisywały całe strony,
-z cenami i danymi konta; jeśli takie pliki zostały, program zapyta po starcie, czy je usunąć.
+obejrzeć go w całości (**Pokaż całość**) albo zapisać bez tych nazw (**Zapisz bez nazw**).
 
 Potem zgłoś błąd, jak opisano niżej, i zaznacz dołączenie tego zapisu. Nie udostępniaj zapisów publicznie.
 
@@ -183,8 +180,8 @@ Z tego samego powodu nie wyłączaj `enableCookieEncryption` w `package.json` �
 4. Obejrzyj szkic na GitHubie i kliknij **Publish release**. Dopiero wtedy programy użytkowników zobaczą nową wersję.
 
 Nie zmieniaj `name` ani `appId` w `package.json`: od nich zależy folder z ustawieniami i logowaniami użytkowników.
-Wersja 1.0.2 i starsze nie sprawdzają podpisu, więc przy przejściu z nich bezpieczeństwo zależy od konta na GitHubie — włącz
-w nim logowanie dwuskładnikowe. Aktualizacje działają tylko wtedy, gdy wydania są publiczne; nigdy nie wbudowuj w program tokenu GitHuba.
+Podpis chroni aktualizacje, ale pierwszy instalator użytkownik pobiera wprost ze strony wydań, więc włącz na koncie GitHuba
+logowanie dwuskładnikowe. Aktualizacje działają tylko wtedy, gdy wydania są publiczne; nigdy nie wbudowuj w program tokenu GitHuba.
 
 Ile osób używa programu: `npm run licznik`. Zgłoszenia błędów: `npm run zgloszenia` (opis obu w `licznik/README.md`).
 
