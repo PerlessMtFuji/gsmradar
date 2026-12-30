@@ -165,6 +165,26 @@ async function confirmAndClear(a: StoreAdapter, win: BrowserWindow): Promise<voi
   else await tellNotCleared();
 }
 
+const LOG_OUT = 'Wyloguj';
+
+/** Asks in the main window, then clears the sessions of the stores; `all` words the question for every store there is. */
+export async function logOut(win: BrowserWindow, stores: readonly { id: string; name: string }[], all: boolean): Promise<void> {
+  const buttons = [LOG_OUT, 'Anuluj'];
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'question',
+    buttons,
+    defaultId: 1,
+    cancelId: 1,
+    message: all ? 'Wylogować ze wszystkich hurtowni?' : `Wylogować z hurtowni ${stores.map((s) => s.name).join(', ')}?`,
+    detail:
+      'Program usunie zapisane logowanie i zamknie otwarte okna hurtowni. Na serwerze hurtowni sesja może trwać, dopóki nie wygaśnie. Żeby zakończyć ją od razu, najpierw użyj „Wyloguj” na stronie hurtowni.',
+  });
+  if (response !== buttons.indexOf(LOG_OUT)) return;
+  const cleared = await Promise.all(stores.map((s) => cleaner.clear(s.id)));
+  if (cleared.includes(false)) await tellNotCleared(win);
+  else await tell('info', all ? 'Wylogowano ze wszystkich hurtowni w programie.' : 'Wylogowano w programie.', win);
+}
+
 /** Describes the page for diagnostics, unless it is another site's: the user may be logging in there. */
 async function savePage(a: StoreAdapter, win: BrowserWindow): Promise<void> {
   const wc = win.webContents;

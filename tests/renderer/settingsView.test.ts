@@ -38,6 +38,14 @@ describe('renderSettings', () => {
     renderSettings(el, stores, { ...settings, enabledStores: ['gsmok', 'marcell'] });
     expect(el.querySelector('button.toggle-all-stores')?.textContent).toBe('Odznacz wszystkie');
   });
+  it('lets the user log out of every store, also one that is not ticked, and says that unticking does not', () => {
+    const el = panel();
+    expect([...el.querySelectorAll('button.log-out')].map((b) => b.getAttribute('aria-label'))).toEqual(['Wyloguj: GSMOK', 'Wyloguj: Mar-Cell']);
+    expect(el.querySelector('button.log-out-all')?.textContent).toBe('Wyloguj ze wszystkich');
+    expect(el.querySelector('.store-note')?.textContent).toBe('Odznaczenie hurtowni nie wylogowuje z niej.');
+    renderSettings(el, [], settings);
+    expect(el.querySelector('.log-out-all, .store-note')).toBeNull();
+  });
   it('ticks no store when the user has selected none', () => {
     const el = document.createElement('section');
     renderSettings(el, stores, DEFAULT_SETTINGS);
@@ -117,13 +125,13 @@ describe('renderSettings with a store added by the user', () => {
 
   it('keeps the buttons outside the checkbox label, so a click does not toggle it', () => {
     const el = ownPanel();
-    for (const b of el.querySelectorAll('button.reteach-store, button.remove-store')) expect(b.closest('label')).toBeNull();
+    for (const b of el.querySelectorAll('.store-entry button')) expect(b.closest('label')).toBeNull();
   });
 
-  it('gives built-in stores only the checkbox', () => {
+  it('gives built-in stores only the checkbox and the way to log out', () => {
     const el = ownPanel();
     for (const id of ['gsmok', 'marcell']) {
-      expect(el.querySelector(`[data-store-id="${id}"]`)).toBeNull();
+      expect([...el.querySelectorAll(`[data-store-id="${id}"]`)].map((b) => b.textContent)).toEqual(['Wyloguj']);
       expect(box(el, id)?.closest('label')?.querySelector('.own-store')).toBeNull();
     }
   });

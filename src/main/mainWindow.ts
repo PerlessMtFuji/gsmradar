@@ -18,7 +18,7 @@ import { removeStore } from './removeStore';
 import { createSearchSession, type SearchSession } from './searchSession';
 import { loadLexicon, loadSettings, resetLexicon, saveLexicon, saveSettings } from './settings';
 import type { StoreCleaner } from './storeCleaner';
-import { createSearchDriver, goingAway, onStoreWindowLeft, openLoginPage, openStoreWindow, revealSearchWindow, storeWindowOptions, tellNotCleared } from './storeWindows';
+import { createSearchDriver, goingAway, logOut, onStoreWindowLeft, openLoginPage, openStoreWindow, revealSearchWindow, storeWindowOptions, tellNotCleared } from './storeWindows';
 import { openTeachWindow } from './teachWindow';
 import { serveThumbnails } from './thumbnails';
 import { trustedHandle } from './trustedIpc';
@@ -143,9 +143,11 @@ export function registerIpc(
   handle(CHANNELS.getLexicon, () => loadLexicon());
   handle(CHANNELS.setLexicon, (l: unknown) => saveLexicon(l));
   handle(CHANNELS.resetLexicon, () => resetLexicon());
-  handle(CHANNELS.clearSession, (storeId: unknown) =>
-    typeof storeId === 'string' && registry.find(storeId) ? cleaner.clear(storeId) : false,
-  );
+  handle(CHANNELS.logOut, (storeId: unknown) => {
+    if (storeId === null) return logOut(mainWindow, registry.all(), true);
+    const store = typeof storeId === 'string' ? registry.find(storeId) : undefined;
+    return store && logOut(mainWindow, [store], false);
+  });
   handle(CHANNELS.openStore, (storeId: unknown, url: unknown) => {
     const adapter = typeof storeId === 'string' ? registry.find(storeId) : undefined;
     if (!adapter) return;

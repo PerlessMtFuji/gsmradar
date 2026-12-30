@@ -768,10 +768,10 @@ scenario(
   { from101: true },
 );
 
-/** Connects the main window as main.ts does it, with this one store in the program, and waits until its page shows the store. */
-async function connected(t: CheckTools, win: BrowserWindow, store: StoreAdapter): Promise<void> {
+/** Connects the main window as main.ts does it, with only these stores in the program, and waits until its page shows the first. */
+async function connected(t: CheckTools, win: BrowserWindow, store: StoreAdapter, ...others: StoreAdapter[]): Promise<void> {
   saveSettings({ ...DEFAULT_SETTINGS, enabledStores: [store.id], startDone: true });
-  const registry = createStoreRegistry({ builtIn: [store], load: () => [], save: () => undefined });
+  const registry = createStoreRegistry({ builtIn: [store, ...others], load: () => [], save: () => undefined });
   registerIpc(win, registry, createProgramCleaner(() => undefined), { smoke: false });
   startUpdates(win, noUpdates());
   await t.until('okno programu', async () => String(await textOf(win)).includes(store.name));
@@ -850,6 +850,40 @@ scenario('interfejs-app', async (t) => {
   // The pages' own policy holds at their new address.
   const inline = `const s = document.createElement('script'); s.textContent = 'window.wstrzyknieto = true'; document.body.append(s); window.wstrzyknieto ?? null`;
   t.equal('skrypt wpisany w stronę', [await run(win, inline), said.length], [null, 1]);
+});
+
+scenario('wylogowanie-w-ustawieniach', async (t) => {
+  const store = t.store();
+  // Not ticked: its login stays until the user logs out.
+  const other = otherStore(t);
+  for (const host of ['sklep.test', 'inna.test']) t.site(host, (url) => page(url.pathname === '/konto' ? keepLogin : 'sklep'));
+  const win = createMainWindow();
+  await connected(t, win, store, other);
+  const first = await logIn(t, store);
+  const second = await logIn(t, other, OTHER_TITLE);
+  await run(win, `document.querySelector('#settings-link').click()`);
+
+  const refused = t.questions.length;
+  await click(win, '#settings .log-out-all');
+  await t.until('pytanie', () => t.questions.length === refused + 1);
+  await sleep(SETTLE_MS);
+  t.equal('logowania po odmowie', [await loginSeen(first), await loginSeen(second)], [LOGGED_IN, LOGGED_IN]);
+
+  t.onQuestion((q) => (q.buttons.includes('Wyloguj') ? 'Wyloguj' : 'OK'));
+  const said = async (button: string): Promise<string | undefined> => {
+    const before = t.questions.length;
+    await click(win, button);
+    await t.until('komunikat o wylogowaniu', () => t.questions.length === before + 2);
+    return t.questions.at(-1)?.message;
+  };
+  t.equal('jedna hurtownia', await said('#settings .log-out[data-store-id="inna"]'), 'Wylogowano w programie.');
+  t.equal('okna', [first.isDestroyed(), second.isDestroyed()], [false, true]);
+  t.equal('logowania po jednej', [await loginSeen(first), await loginSeen(await opened(t, other, OTHER_TITLE))], [LOGGED_IN, LOGGED_OUT]);
+  await logIn(t, other, OTHER_TITLE);
+  t.equal('wszystkie hurtownie', await said('#settings .log-out-all'), 'Wylogowano ze wszystkich hurtowni w programie.');
+  t.equal('logowania po wszystkich', [await loginSeen(await opened(t)), await loginSeen(await opened(t, other, OTHER_TITLE))], [LOGGED_OUT, LOGGED_OUT]);
+  const cache = (id: string): boolean => existsSync(join(app.getPath('sessionData'), 'Partitions', `store-${id}`, 'Cache'));
+  t.equal('sesje i zapisane strony', [sessionFolder(store.id), cache(store.id), cache(other.id), pendingClears()], [true, false, false, []]);
 });
 
 scenario('obca-ramka-ipc', async (t) => {

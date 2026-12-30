@@ -563,6 +563,7 @@ settingsPanel.addEventListener('click', (event) => {
   if (edit) void editLexicon(edit);
   else if (target.closest<HTMLButtonElement>('.list-more')) toggleList(target.closest<HTMLButtonElement>('.list-more')!);
   else if (target.closest('.toggle-all-stores')) toggleAllStores();
+  else if (target.closest('.log-out-all')) void window.api.logOut(null);
   else if (target.closest('.close-settings')) closeSettings();
   else if (target.closest('.add-store')) void window.api.addStore();
   else if (target.closest('.check-updates')) void window.api.checkUpdates();
@@ -570,8 +571,10 @@ settingsPanel.addEventListener('click', (event) => {
   else {
     const reteach = target.closest<HTMLElement>('button.reteach-store')?.dataset['storeId'];
     const remove = target.closest<HTMLElement>('button.remove-store')?.dataset['storeId'];
+    const logOut = target.closest<HTMLElement>('button.log-out')?.dataset['storeId'];
     if (reteach) void window.api.reteachStore(reteach);
     else if (remove) void window.api.removeStore(remove);
+    else if (logOut) void window.api.logOut(logOut);
   }
 });
 

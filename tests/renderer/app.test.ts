@@ -42,7 +42,7 @@ async function start(delayed: Partial<Api> = {}): Promise<void> {
     getLexicon: vi.fn(async () => ({ synonyms: [], variants: [] })),
     openStore: vi.fn(async () => undefined),
     loginStore: vi.fn(async () => undefined),
-    clearSession: vi.fn(async () => true),
+    logOut: vi.fn(async () => undefined),
     setLexicon: vi.fn(async (l) => l),
     resetLexicon: vi.fn(async () => ({ synonyms: [], variants: [] })),
     addStore: vi.fn(async () => undefined),
@@ -606,8 +606,14 @@ describe('settings panel store management', () => {
     expect(api.reteachStore).not.toHaveBeenCalled();
   });
 
+  it('asks to log out of the clicked store, or of all of them', () => {
+    $('#settings button.log-out[data-store-id="gsmok"]').click();
+    $('#settings button.log-out-all').click();
+    expect(vi.mocked(api.logOut!).mock.calls).toEqual([['gsmok'], [null]]);
+  });
+
   it('does not save settings when a store button is clicked', async () => {
-    $('#settings button.remove-store').click();
+    for (const name of ['remove-store', 'log-out', 'log-out-all']) $(`#settings button.${name}`).click();
     await flush();
     expect(api.setSettings).not.toHaveBeenCalled();
   });

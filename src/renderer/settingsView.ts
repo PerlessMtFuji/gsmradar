@@ -37,24 +37,23 @@ function button(className: string, text: string, storeId?: string): HTMLButtonEl
   return node;
 }
 
-/** One store's entry: its checkbox; a store with a recipe also re-teach, and a store the user added the marker and remove. */
+/** One store's entry: its checkbox and log out; a store with a recipe also re-teach, and a store the user added the marker and remove. */
 function storeEntry(store: StoreInfo, checked: boolean): HTMLElement {
   const label = labelled(input('checkbox', { name: 'store', value: store.id, checked }), store.name);
-  if (store.supported) {
-    const entry = document.createElement('span');
-    entry.className = 'store-entry';
-    entry.append(label, button('reteach-store', 'Naucz od nowa', store.id));
-    return entry;
-  }
-  if (!store.userAdded) return label;
-  const marker = document.createElement('span');
-  marker.className = 'own-store';
-  marker.textContent = 'własna';
-  label.append(' ', marker);
+  const logOut = button('log-out', 'Wyloguj', store.id);
+  logOut.setAttribute('aria-label', `Wyloguj: ${store.name}`);
   // The buttons stay outside the label, so clicking them never toggles the checkbox.
   const entry = document.createElement('span');
   entry.className = 'store-entry';
-  entry.append(label, button('reteach-store', 'Naucz od nowa', store.id), button('remove-store', 'Usuń', store.id));
+  entry.append(label, logOut);
+  if (store.supported || store.userAdded) entry.append(button('reteach-store', 'Naucz od nowa', store.id));
+  if (store.userAdded) {
+    const marker = document.createElement('span');
+    marker.className = 'own-store';
+    marker.textContent = 'własna';
+    label.append(' ', marker);
+    entry.append(button('remove-store', 'Usuń', store.id));
+  }
   return entry;
 }
 
@@ -229,8 +228,14 @@ export function renderSettings(
   const head = document.createElement('div');
   head.className = 'store-head';
   head.append(count);
-  if (stores.length > 0) head.append(button('toggle-all-stores', all ? 'Odznacz wszystkie' : 'Zaznacz wszystkie'));
   storeSet.append(head);
+  if (stores.length > 0) {
+    head.append(button('toggle-all-stores', all ? 'Odznacz wszystkie' : 'Zaznacz wszystkie'), button('log-out-all', 'Wyloguj ze wszystkich'));
+    const note = document.createElement('p');
+    note.className = 'store-note';
+    note.textContent = 'Odznaczenie hurtowni nie wylogowuje z niej.';
+    storeSet.append(note);
+  }
   addList(storeSet, 'stores', stores.map((store) => storeEntry(store, selected.includes(store))), isOpen('stores'));
   storeSet.append(button('add-store', 'Dodaj hurtownię'));
 

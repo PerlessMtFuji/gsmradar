@@ -48,8 +48,8 @@ export interface Api {
   openStore(storeId: string, url?: string): Promise<void>;
   /** Opens the store's own window on its login page. */
   loginStore(storeId: string): Promise<void>;
-  /** Clears the store's session in the program; false when the rest is cleared at the next start, or there is no such store. */
-  clearSession(storeId: string): Promise<boolean>;
+  /** Asks for confirmation, then logs the program out of the store, or of all of them (`null`), and says how that ended. */
+  logOut(storeId: string | null): Promise<void>;
   /** Saves the user's synonyms and variants; resolves to what was saved (a malformed lexicon leaves the saved one). */
   setLexicon(l: Lexicon): Promise<Lexicon>;
   /** Puts back the synonyms and variants the program comes with. */
@@ -84,7 +84,7 @@ export const CHANNELS = {
   getLexicon: 'get-lexicon',
   openStore: 'open-store',
   loginStore: 'login-store',
-  clearSession: 'clear-session',
+  logOut: 'log-out',
   setLexicon: 'set-lexicon',
   resetLexicon: 'reset-lexicon',
   addStore: 'add-store',

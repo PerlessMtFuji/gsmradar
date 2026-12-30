@@ -32,7 +32,8 @@ const openExternal = vi.fn(async () => undefined);
 const openStoreWindow = vi.fn();
 /** Questions asked so far; every one is put off. */
 const questions: unknown[][] = [];
-const showMessageBox = async (...args: unknown[]): Promise<object> => ({ response: questions.push(args) && 2 });
+let answer = 2;
+const showMessageBox = async (...args: unknown[]): Promise<object> => ({ response: questions.push(args) && answer });
 
 /** The partitions whose data was cleared. */
 const wiped: string[] = [];
@@ -162,11 +163,26 @@ it('finishes at its start the clearing an earlier one did not', () => {
   expect(JSON.parse(readFileSync(join(profile, 'pending-clears.json'), 'utf8'))).toEqual([]);
 });
 
-it('answers whether a session was cleared, and clears only those of its stores', async () => {
-  expect(await ask(CHANNELS.clearSession, store.id)).toBe(true);
+it('logs out of a store, or of all of them, once the user agrees, and of nothing it does not know', async () => {
+  questions.length = 0;
+  answer = 1;
+  await ask(CHANNELS.logOut, store.id);
+  await ask(CHANNELS.logOut, null);
+  answer = 0;
+  for (const id of ['obca', 7, undefined]) await ask(CHANNELS.logOut, id);
+  expect(questions.map(([win, o]) => [win === windows[0], (o as { message: string }).message])).toEqual([
+    [true, `Wylogować z hurtowni ${store.name}?`],
+    [true, 'Wylogować ze wszystkich hurtowni?'],
+  ]);
+  expect(wiped).toEqual([]);
+
+  await ask(CHANNELS.logOut, store.id);
   expect(wiped).toEqual([`persist:store-${store.id}`]);
-  for (const id of ['obca', 7, undefined]) expect(await ask(CHANNELS.clearSession, id)).toBe(false);
-  expect(wiped).toHaveLength(1);
+  wiped.length = 0;
+  await ask(CHANNELS.logOut, null);
+  expect(wiped.sort()).toEqual((ask(CHANNELS.getStores) as { id: string }[]).map(({ id }) => `persist:store-${id}`).sort());
+  // No page of a store is kept on the disk.
+  expect([...new Set(cached.values())]).toEqual([false]);
 });
 
 it('ends the program when the main window closes, and not before', async () => {
