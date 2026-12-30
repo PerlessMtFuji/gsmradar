@@ -1,13 +1,14 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { adapters } from '../adapters';
+import { maskTokens } from '../core/maskTokens';
 import { createElectronDriver } from './electronDriver';
 import { RefusedError } from './navGuard';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Saves a store's results page to a file, for building adapters and their tests.
+ * Saves a store's results page to a file, for building adapters and their tests, without the tokens of this visit.
  * `storeId` is an adapter id, or an address without the scheme (`shop.pl/search?q=x`) for a
  * store that has no adapter yet. Electron refuses to start when a full URL is on its command line.
  */
@@ -32,7 +33,7 @@ export async function runCapture(storeId: string, query: string, outFile: string
     if (movedTo !== null) throw new RefusedError(movedTo);
     const { html, url } = await driver.snapshot();
     mkdirSync(dirname(outFile), { recursive: true });
-    writeFileSync(outFile, html, 'utf8');
+    writeFileSync(outFile, maskTokens(html), 'utf8');
     console.log(`capture: ${url} -> ${outFile} (${html.length} znaków)`);
   } finally {
     driver.dispose();
