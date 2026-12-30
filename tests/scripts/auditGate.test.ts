@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TREES, auditNotes, auditProblems } from '../../scripts/audit-gate.mjs';
+import { TREES, auditNotes, auditProblems, whyNoReport } from '../../scripts/audit-gate.mjs';
 
 const TODAY = '2026-12-29';
 const GHSA = 'GHSA-ghv9-86vm-4v8m';
@@ -52,6 +52,28 @@ describe('auditProblems', () => {
     expect(auditProblems(tree, [accepted], TODAY)).toEqual([]);
   });
 
+  it('takes the worst severity of an advisory named twice for one package', () => {
+    for (const severities of [['high', 'low'], ['low', 'high'], ['critical', 'high'], ['nowa', 'moderate']]) {
+      const problems = auditProblems(report(entry('tar', 'high', severities.map((s) => advisory('tar', s)))), [], TODAY);
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain(severities.includes('low') ? 'high' : severities[0]);
+    }
+  });
+
+  it('stops on a serious package whose causes are all lighter', () => {
+    const tree = report(entry('semver', 'moderate'), entry('app-builder-lib', 'high', ['semver']), entry('tar', 'critical', [advisory('tar', 'low')]));
+    const problems = auditProblems(tree, [accepted], TODAY);
+    expect(problems).toHaveLength(2);
+    expect(problems.join()).toContain('app-builder-lib');
+    expect(problems.join()).toContain('tar');
+  });
+
+  it('follows causes that lead back to each other', () => {
+    const tree = report(entry('a', 'high', ['b']), entry('b', 'high', ['a', advisory('b', 'high')]));
+    expect(auditProblems(tree, [], TODAY)).toHaveLength(1);
+    expect(auditProblems(report(entry('a', 'high', ['b']), entry('b', 'high', ['a'])), [], TODAY)).toHaveLength(2);
+  });
+
   describe('exceptions', () => {
     const tree = report(entry('cross-spawn', 'critical'));
     it.each([
@@ -96,6 +118,13 @@ describe('auditProblems', () => {
       expect(auditProblems(broken as object, [accepted], TODAY)).not.toEqual([]);
     });
   });
+});
+
+it('says why npm gave no report', () => {
+  expect(whyNoReport({ killed: true, code: null }, '')).toBe('npm nie odpowiedział w 120 s');
+  expect(whyNoReport({ killed: false, code: 1 }, `${'x'.repeat(2000)}\nnpm error code EAI_AGAIN\n`)).toMatch(/^npm skończył z kodem 1: .*npm error code EAI_AGAIN$/s);
+  expect(whyNoReport({ killed: false, code: 1 }, 'x'.repeat(5000)).length).toBeLessThan(600);
+  expect(whyNoReport(null, '')).toBe('npm skończył z kodem 0');
 });
 
 describe('auditNotes', () => {

@@ -7,6 +7,9 @@ import { fileURLToPath } from 'node:url';
 const LIMIT_MS = 120_000;
 /** Everything else stops the gate, a severity it has never heard of too. */
 const LET_THROUGH = new Set(['info', 'low', 'moderate']);
+const KNOWN = ['info', 'low', 'moderate', 'high', 'critical'];
+/** The higher the worse; one it has never heard of is the worst. */
+const rank = (severity) => (KNOWN.includes(severity) ? KNOWN.indexOf(severity) : KNOWN.length);
 
 /**
  * What npm is asked. The options that settings or the environment could change are spelled out: with `offline` npm
@@ -32,16 +35,31 @@ function unusable(report) {
   return null;
 }
 
-/** Each advisory once for the package it is about. Packages that only depend on that one are left out. */
+/** Each advisory once for the package it is about, with the worst severity given. Packages that only depend on that one are left out. */
 function findings(report) {
   const found = new Map();
   for (const [name, { via }] of Object.entries(report.vulnerabilities)) {
     for (const { url, severity } of via.filter((cause) => typeof cause !== 'string')) {
       const advisory = url.split('/').pop();
+      const before = found.get(`${name} ${advisory}`);
+      if (before && rank(before.severity) >= rank(severity)) continue;
       found.set(`${name} ${advisory}`, { advisory, severity, text: `${name}: ${severity}, ${advisory} (${url})` });
     }
   }
   return [...found.values()];
+}
+
+/** Packages npm calls serious although none of their causes is: something in the report is not as this script thinks. */
+function unexplained(report) {
+  const packages = report.vulnerabilities;
+  const explained = (name, seen = new Set()) => {
+    if (seen.has(name)) return false;
+    seen.add(name);
+    return packages[name].via.some((cause) => (typeof cause === 'string' ? explained(cause, seen) : !LET_THROUGH.has(cause.severity)));
+  };
+  return Object.entries(packages)
+    .filter(([name, { severity }]) => !LET_THROUGH.has(severity) && !explained(name))
+    .map(([name, { severity }]) => `${name}: ${severity}, ale raport npm nie podaje poważnego ostrzeżenia, z którego to wynika`);
 }
 
 const isDay = (text) => /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(Date.parse(text)) && new Date(text).toISOString().startsWith(text);
@@ -55,7 +73,7 @@ function refused(exception, today) {
 }
 
 function sorted(report, exceptions, today) {
-  const problems = [];
+  const problems = unexplained(report);
   const notes = [];
   for (const { advisory, severity, text } of findings(report)) {
     const exception = exceptions.find((e) => e.advisory === advisory);
@@ -78,14 +96,22 @@ export function auditNotes(report, exceptions, today) {
   return unusable(report) ? [] : sorted(report, exceptions, today).notes;
 }
 
-/** npm ends with an error code when it finds something, so only what it wrote counts; null when that is no JSON. */
+const STDERR_END = 500;
+/** What to say when npm wrote no JSON. */
+export function whyNoReport(error, stderr) {
+  const why = error?.killed && error.code === null ? `npm nie odpowiedział w ${LIMIT_MS / 1000} s` : `npm skończył z kodem ${error?.code ?? 0}`;
+  const end = stderr.trim().slice(-STDERR_END);
+  return end === '' ? why : `${why}: ${end}`;
+}
+
+/** npm ends with an error code when it finds something, so only what it wrote counts. */
 function ask(cwd, args) {
   return new Promise((done) => {
-    execFile(process.execPath, [process.env.npm_execpath, ...args], { cwd, timeout: LIMIT_MS, maxBuffer: 2 ** 26, windowsHide: true }, (_e, output) => {
+    execFile(process.execPath, [process.env.npm_execpath, ...args], { cwd, timeout: LIMIT_MS, maxBuffer: 2 ** 26, windowsHide: true }, (error, output, stderr) => {
       try {
         done(JSON.parse(output));
       } catch {
-        done(null);
+        done({ message: whyNoReport(error, stderr) });
       }
     });
   });
