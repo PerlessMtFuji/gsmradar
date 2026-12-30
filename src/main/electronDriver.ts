@@ -3,7 +3,7 @@ import { JSDOM, VirtualConsole } from 'jsdom';
 import type { SearchStart } from '../core/adapter';
 import { describeLoadError } from '../core/loadError';
 import { acceptLanguage, storeIdOfPartition, storePartition } from '../core/pageLang';
-import { type PageDriver, SearchFieldMissing } from '../core/runner';
+import { type PageDriver, type ResultsRequest, SearchFieldMissing } from '../core/runner';
 import type { PageLang } from '../shared/types';
 import { type GuardedStore, guardStoreWindow, type NavGuard, RefusedError } from './navGuard';
 
@@ -120,11 +120,36 @@ function firstPresent(selectors: string[]): string | null {
 }
 
 /**
+ * Follows the last request the page `wc` sent to an address fitting `pattern`. A session has room for one listener of a
+ * kind, so the newest page of a store takes the place of the one before it, whose search is over.
+ */
+export function watchRequest(wc: Electron.WebContents, pattern: string): () => ResultsRequest {
+  let state: ResultsRequest = 'none';
+  let last: number | undefined;
+  const page = wc.id;
+  const filter = { urls: [pattern] };
+  const { webRequest } = wc.session;
+  const ended = (d: { id: number; webContentsId?: number }, how: ResultsRequest): void => {
+    if (d.webContentsId === page && d.id === last) state = how;
+  };
+  webRequest.onBeforeRequest(filter, (d, callback) => {
+    if (d.webContentsId === page) {
+      last = d.id;
+      state = 'pending';
+    }
+    callback({});
+  });
+  webRequest.onCompleted(filter, (d) => ended(d, d.statusCode < 400 ? 'done' : 'failed'));
+  webRequest.onErrorOccurred(filter, (d) => ended(d, 'failed'));
+  return () => state;
+}
+
+/**
  * A hidden browser window in the store's own persistent session, or in `o.partition` when given
  * (a partition without `persist:` lives in memory only). It never leaves the store on its own; `o.approved` takes the
  * place of the sites the user let this store go to.
  */
-export function createElectronDriver(store: GuardedStore, o: { partition?: string; approved?: Set<string> } = {}): PageDriver & { window: BrowserWindow } {
+export function createElectronDriver(store: GuardedStore & { resultsRequest?: string }, o: { partition?: string; approved?: Set<string> } = {}): PageDriver & { window: BrowserWindow } {
   const partition = o.partition ?? storePartition(store.id);
   prepareSession(partition);
   const window = new BrowserWindow({
@@ -139,7 +164,8 @@ export function createElectronDriver(store: GuardedStore, o: { partition?: strin
     if (!window.isDestroyed()) window.destroy();
   };
   const driver = createPageDriver(wc, dispose, guardStoreWindow(window, store, o.approved));
-  return { ...driver, window };
+  const resultsRequest = store.resultsRequest === undefined ? undefined : watchRequest(wc, store.resultsRequest);
+  return { ...driver, ...(resultsRequest ? { resultsRequest } : {}), window };
 }
 
 /**

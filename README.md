@@ -67,6 +67,7 @@ Ciasteczka, w których sklepy zwykle trzymają sesję, są na dysku zaszyfrowane
 Nie instaluj wersji 1.0.1 ani starszej na nowszą: starsze nie umieją odczytać zaszyfrowanych ciasteczek i kasują je, czyli wylogowują ze wszystkich hurtowni.
 
 Stany na pasku: `zaloguj` (sesja wygasła), `wymaga weryfikacji` (sklep pokazał captchę — kliknij i rozwiąż ją w oknie),
+`przekroczono czas` (wyniki nie przyszły w wyznaczonym czasie), `błąd: hurtownia nie odpowiedziała` (zapytanie o wyniki się nie udało — wyszukaj jeszcze raz),
 `błąd: nie rozpoznano strony` (sklep zmienił wygląd, wtyczka wymaga poprawki).
 
 ## Jak dodać własną hurtownię

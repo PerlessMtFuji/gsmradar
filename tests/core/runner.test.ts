@@ -1,7 +1,7 @@
 import { JSDOM } from 'jsdom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SearchStart, StoreAdapter } from '../../src/core/adapter';
-import { type PageDriver, readingInDoubt, RETEACH_MESSAGE, runStoreSearch, statusLabel, type TimeoutReport } from '../../src/core/runner';
+import { type PageDriver, readingInDoubt, type ResultsRequest, RETEACH_MESSAGE, runStoreSearch, statusLabel, type TimeoutReport } from '../../src/core/runner';
 import { parsePrice } from '../../src/shared/price';
 
 const adapter: StoreAdapter = {
@@ -37,6 +37,8 @@ interface FakeOptions {
   lateHtml?: { afterMs: number; html: string };
   /** The host of another site the page wanted to go to. */
   refusedHost?: string;
+  /** What became of the request for the results on each successive poll; the last entry repeats. */
+  request?: ResultsRequest[];
 }
 
 class FakeDriver implements PageDriver {
@@ -62,6 +64,10 @@ class FakeDriver implements PageDriver {
   }
   refusedHost() {
     return this.o.refusedHost ?? null;
+  }
+  resultsRequest(): ResultsRequest {
+    const states = this.o.request ?? ['none'];
+    return states[Math.min(Math.max(this.poll - 1, 0), states.length - 1)] ?? 'none';
   }
   async snapshot(_atOnce?: boolean) {
     const late = this.o.lateHtml;
@@ -594,5 +600,44 @@ describe('statusLabel for a supported store', () => {
     expect(statusLabel({ kind: 'ok', count: 4, guest: false }, { supported: true })).toBe('✓ 4');
     expect(statusLabel({ kind: 'queued' }, { supported: true })).toBe('w kolejce');
     expect(statusLabel({ kind: 'ok', count: 4, guest: false, priceDoubt: true }, { supported: false })).toBe('✓ 4 · odczyt cen niepewny — naucz od nowa');
+  });
+});
+
+describe('a shop that fetches its results after the page has loaded', () => {
+  const NO_ANSWER = { kind: 'error', message: 'hurtownia nie odpowiedziała' };
+
+  it('has run out of time, not changed its page, when the results are still on their way', async () => {
+    const reports: TimeoutReport[] = [];
+    const d = new FakeDriver({ request: ['pending'] });
+    const out = await settle(
+      runStoreSearch(adapter, 'lcd', d, { timeoutMs: 15000, signal: new AbortController().signal, parse, onTimeout: (r) => reports.push(r) }),
+    );
+    expect(out?.status).toEqual({ kind: 'timeout' });
+    expect(reports).toMatchObject([{ stage: 'waiting' }]);
+  });
+
+  it('did not answer when the request failed, although the page says there is nothing', async () => {
+    const out = await settle(run(new FakeDriver({ hits: ['.none'], request: ['failed'] })));
+    expect(out?.status).toEqual(NO_ANSWER);
+    expect(readingInDoubt(out?.status)).toBe(false);
+  });
+
+  it('did not answer when the request failed and the page shows nothing at all', async () => {
+    expect((await settle(run(new FakeDriver({ request: ['failed'] }))))?.status).toEqual(NO_ANSWER);
+  });
+
+  it('is not believed to have nothing before the answer has come', async () => {
+    const early = new FakeDriver({ hits: ['.none', '.none', '.p'], request: ['pending', 'pending', 'done'], html: '<a class="p">LCD</a>' });
+    expect((await settle(run(early)))?.status).toMatchObject({ kind: 'ok', count: 1 });
+    const never = new FakeDriver({ hits: ['.none'], request: ['pending'] });
+    expect((await settle(run(never)))?.status).toEqual({ kind: 'timeout' });
+  });
+
+  it('has nothing when the answer came and the page says so', async () => {
+    expect((await settle(run(new FakeDriver({ hits: ['.none'], request: ['done'] }))))?.status).toEqual({ kind: 'empty' });
+  });
+
+  it('has changed its page when the answer came and nothing on it is known', async () => {
+    expect((await settle(run(new FakeDriver({ request: ['done'] }))))?.status).toEqual({ kind: 'error', message: 'nie rozpoznano strony' });
   });
 });

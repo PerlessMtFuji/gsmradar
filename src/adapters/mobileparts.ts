@@ -58,6 +58,8 @@ export const mobileparts: StoreAdapter = {
   requiresLogin: false,
   guestPrices: false,
   queryLang: 'en',
+  // When it fails the page says "Nie znaleziono żadnych artykułów.", the same as when there are none.
+  resultsRequest: 'https://www.mobileparts.shop/api/catalog/*/articles/fulltext*',
   selectors: {
     results: CARD,
     // "Nie znaleziono żadnych artykułów." sits in the only class-less child of the results box.

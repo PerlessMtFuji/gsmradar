@@ -3,7 +3,7 @@ import type { NavGuard } from '../../src/main/navGuard';
 
 vi.mock('electron', () => ({}));
 
-const { createPageDriver, parseHtml } = await import('../../src/main/electronDriver');
+const { createPageDriver, parseHtml, watchRequest } = await import('../../src/main/electronDriver');
 const { RefusedError } = await import('../../src/main/navGuard');
 
 const url = 'https://sklep.pl/s?q=lcd';
@@ -125,5 +125,66 @@ describe('a page that is slow to answer', () => {
     const d = createPageDriver(wc as unknown as Electron.WebContents, () => undefined, undefined, execute);
     expect(await d.probe(['.p'], true)).toBe('.p');
     expect([execute.mock.calls.length, direct.mock.calls.length]).toEqual([1, 0]);
+  });
+});
+
+describe('the request that brings the results', () => {
+  type Details = { id: number; webContentsId?: number; statusCode?: number };
+  function watched() {
+    const listeners: Record<string, (d: Details, cb?: (r: object) => void) => void> = {};
+    const filters: unknown[] = [];
+    const on = (name: string) => (filter: unknown, listener: (d: Details) => void) => {
+      filters.push(filter);
+      listeners[name] = listener;
+    };
+    const webRequest = { onBeforeRequest: on('sent'), onCompleted: on('completed'), onErrorOccurred: on('failed') };
+    const wc = { id: 7, session: { webRequest } } as unknown as Electron.WebContents;
+    const state = watchRequest(wc, 'https://sklep.pl/api/szukaj*');
+    const passed = vi.fn();
+    return {
+      state, filters, passed,
+      sent: (id: number, webContentsId = 7) => listeners.sent?.({ id, webContentsId }, passed),
+      completed: (id: number, statusCode = 200, webContentsId = 7) => listeners.completed?.({ id, webContentsId, statusCode }),
+      failed: (id: number, webContentsId = 7) => listeners.failed?.({ id, webContentsId }),
+    };
+  }
+
+  it('is followed from being sent to its answer, and never held back', () => {
+    const w = watched();
+    expect(w.state()).toBe('none');
+    w.sent(1);
+    expect(w.passed).toHaveBeenCalledExactlyOnceWith({});
+    expect(w.state()).toBe('pending');
+    w.completed(1);
+    expect(w.state()).toBe('done');
+    expect(w.filters).toEqual(Array(3).fill({ urls: ['https://sklep.pl/api/szukaj*'] }));
+  });
+
+  it('has failed when it was cut off or the shop answered with an error', () => {
+    const cut = watched();
+    cut.sent(1);
+    cut.failed(1);
+    expect(cut.state()).toBe('failed');
+    const broken = watched();
+    broken.sent(1);
+    broken.completed(1, 503);
+    expect(broken.state()).toBe('failed');
+  });
+
+  it('is the last one sent: what became of those before it no longer matters', () => {
+    const w = watched();
+    w.sent(1);
+    w.sent(2);
+    w.failed(1);
+    expect(w.state()).toBe('pending');
+    w.completed(2);
+    expect(w.state()).toBe('done');
+  });
+
+  it('is only the one of this page, not of another window of the shop', () => {
+    const w = watched();
+    w.sent(1, 8);
+    expect(w.passed).toHaveBeenCalledOnce();
+    expect(w.state()).toBe('none');
   });
 });

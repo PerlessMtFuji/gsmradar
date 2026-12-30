@@ -44,6 +44,11 @@ export interface StoreAdapter {
   needsReteach?: true;
   /** Set: page loaded and this many ms without cards or anything recognised = "nothing found or the page changed". */
   emptyUnsureAfterMs?: number;
+  /**
+   * For a shop whose page loads first and only then asks for the results: the address of that request, as a pattern for
+   * Electron's webRequest. Without it such a page passes for a loaded one with nothing on it, or for "no results".
+   */
+  resultsRequest?: string;
   /** Share of cards with an amount, measured when the store was taught. */
   expectedPriceRate?: number;
   /** What the store charges for delivery, as last checked. */

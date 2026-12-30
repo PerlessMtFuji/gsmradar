@@ -7,6 +7,9 @@ import { movedMessage } from './navPolicy';
 /** The page opened, but the field to search with is not on it. */
 export class SearchFieldMissing extends Error {}
 
+/** What became of the request for the results, in a shop that sends one once its page has loaded (`resultsRequest`). */
+export type ResultsRequest = 'none' | 'pending' | 'done' | 'failed';
+
 /** One browser page working for one store. Implemented on Electron in main, faked in tests. */
 export interface PageDriver {
   /** Rejects with SearchFieldMissing when the page opened without the field. */
@@ -22,6 +25,8 @@ export interface PageDriver {
   snapshot(atOnce?: boolean): Promise<{ html: string; url: string }>;
   /** The host of another site the page wanted to go to and was not let through, or null. */
   refusedHost?(): string | null;
+  /** Absent, or always 'none', for a shop whose results come with the page. */
+  resultsRequest?(): ResultsRequest;
   dispose(): void;
 }
 
@@ -64,6 +69,9 @@ export interface RunOptions {
 
 const UNRECOGNIZED_MESSAGE = 'nie rozpoznano strony';
 const UNRECOGNIZED: StoreStatus = { kind: 'error', message: UNRECOGNIZED_MESSAGE };
+
+/** The request for the results failed: what the page shows then says nothing about what the shop has. */
+const NO_ANSWER: StoreStatus = { kind: 'error', message: 'hurtownia nie odpowiedziała' };
 
 /** What a store says when its saved search could not be kept and has to be taught again. */
 export const RETEACH_MESSAGE = 'naucz tę hurtownię od nowa';
@@ -188,6 +196,11 @@ export async function runStoreSearch(
         if (o.signal.aborted) return null;
       }
 
+      const request = d.resultsRequest?.() ?? 'none';
+      if (hit === a.selectors.empty && request === 'failed') return end(NO_ANSWER);
+      // The page cannot know yet that there is nothing.
+      if (hit === a.selectors.empty && request === 'pending') hit = null;
+
       if (hit !== null && hit !== LATE) {
         if (challenges.includes(hit)) {
           keepPage = true;
@@ -258,6 +271,8 @@ export async function runStoreSearch(
       }
 
       if (Date.now() >= deadline) {
+        if (request === 'failed') return end(NO_ANSWER);
+        if (request === 'pending') return await timedOut('waiting');
         return hit !== LATE && (await d.loaded()) ? end(UNRECOGNIZED) : await timedOut('waiting');
       }
       await sleep(pollMs, o.signal);
