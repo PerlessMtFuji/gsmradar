@@ -1,6 +1,6 @@
 import type { Api, StoreInfo, UpdateState } from '../shared/api';
 import { arrangeResults, NO_FILTERS, type Filters, type ResultSection } from '../shared/arrange';
-import { clampScale, dropStore, enableStore, selectedStores } from '../shared/settings';
+import { clampScale, dropStore, enableStore, selectedStores, toggleFavorite } from '../shared/settings';
 import { effectiveShipping } from '../shared/shipping';
 import { DEFAULT_SETTINGS, type Lexicon, type Product, type Quality, type ResultView, type Settings, type SortKey, type StoreStatus } from '../shared/types';
 import { renderBanner } from './bannerView';
@@ -109,11 +109,11 @@ function focusedTarget(): (() => HTMLElement | undefined) | null {
         .find((tr) => tr.dataset['url'] === url && tr.dataset['storeId'] === storeId)
         ?.querySelector<HTMLElement>('button.offer') ?? undefined;
   }
-  if (active.matches('button.store, button.store-open') && storesColumn.contains(active)) {
+  if (active.matches('button.store, button.store-open, button.store-favorite') && storesColumn.contains(active)) {
     const storeId = active.dataset['storeId'];
     const within = active.closest('.notices') ? '.notices' : '.store-list';
-    // In the list a store has two buttons: the row that narrows the results and the one that opens its window.
-    const kind = active.matches('button.store-filter') ? 'button.store-filter' : 'button.store-open';
+    // In the list a store has three buttons: its star, the row that narrows the results and the one that opens its window.
+    const kind = ['button.store-filter', 'button.store-favorite'].find((k) => active.matches(k)) ?? 'button.store-open';
     return () => [...storesColumn.querySelectorAll<HTMLElement>(`${within} ${kind}`)].find((b) => b.dataset['storeId'] === storeId);
   }
   if (active.matches('button.start-login-open, button.start-hide') && startCard.contains(active)) {
@@ -157,7 +157,8 @@ function render(): void {
     if (currentQuery !== '') resetResults('');
   } else asking = false;
   const cardStores = renderCard(selected);
-  renderStores(storesColumn, selected, statuses, storeFilter, cardStores);
+  const favorites = new Set(settings.favoriteStores);
+  renderStores(storesColumn, selected, statuses, storeFilter, cardStores, favorites);
   $('answered').textContent = answeredText(selected, statuses);
   const shown = storeFilter === null ? [...productsByStore.values()].flat() : (productsByStore.get(storeFilter) ?? []);
   const arranged = arrangeResults(shown, {
@@ -193,7 +194,7 @@ function render(): void {
   // Where the offers are now, so they can move to their new places instead of jumping.
   const before = snapshot(results);
   applyLook();
-  renderResults(results, arranged, storeNames, settings.compareVat, ownStores, shippingByStore, toggled);
+  renderResults(results, arranged, storeNames, settings.compareVat, ownStores, shippingByStore, toggled, favorites);
   observeThumbs(results);
   // A price is converted when the store gave it in the other VAT mode than the one compared; "≈" marks it.
   const legend = anyConverted ? ` · ≈ przeliczone z ${settings.compareVat === 'brutto' ? 'netto' : 'brutto'}` : '';
@@ -511,6 +512,12 @@ storesColumn.addEventListener('click', (event) => {
   const open = target.closest<HTMLElement>('button.store-open')?.dataset['storeId'];
   if (open) {
     void window.api.openStore(open);
+    return;
+  }
+  const favorite = target.closest<HTMLElement>('button.store-favorite')?.dataset['storeId'];
+  if (favorite) {
+    save(toggleFavorite(settings, favorite));
+    render();
     return;
   }
   // The row of a store with results narrows the list to it; the same row again shows every store.

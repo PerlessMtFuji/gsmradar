@@ -48,6 +48,8 @@ export type ResultView = 'list' | 'grid';
 export interface Settings {
   /** The stores the user chose to search. A store is never searched unless it is here: nothing is selected for the user. */
   enabledStores: string[];
+  /** The stores whose offers stand out in the results. A store taken out of the selection keeps its mark for when it comes back. */
+  favoriteStores: string[];
   timeoutMs: number;
   compareVat: 'netto' | 'brutto';
   sort: SortKey;
@@ -76,6 +78,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   enabledStores: [],
+  favoriteStores: [],
   timeoutMs: 15000,
   compareVat: 'brutto',
   sort: 'price-asc',

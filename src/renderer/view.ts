@@ -27,6 +27,20 @@ function priceParts(row: Row, groupKey: string, compareVat: 'netto' | 'brutto'):
 /** The quiet marker of a store the user added themselves. */
 export const ownStoreMarker = (): HTMLSpanElement => el('span', 'own-store', 'własna');
 
+const SVG = 'http://www.w3.org/2000/svg';
+
+/** The star of a favourite store, drawn in the colour of the text around it; whether it is filled is up to the stylesheet. */
+export function star(): SVGSVGElement {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('class', 'star');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(SVG, 'path');
+  path.setAttribute('d', 'M12 2.6l2.9 6.2 6.8.8-5 4.6 1.3 6.7-6-3.3-6 3.3 1.3-6.7-5-4.6 6.8-.8z');
+  svg.append(path);
+  return svg;
+}
+
 /** Availability as one of five levels (plus the count, when the shop gives it); the shop's own wording goes to the tooltip. */
 function availability(row: Row): HTMLSpanElement {
   const { level, count, wait } = stockLevel(row.inStock, row.availabilityText);
@@ -85,6 +99,7 @@ function renderRow(
   compareVat: 'netto' | 'brutto',
   ownStores: ReadonlySet<string>,
   shippingByStore: ReadonlyMap<string, ShippingInfo | null>,
+  favorites: ReadonlySet<string>,
 ): HTMLTableRowElement {
   const tr = el('tr', 'result');
   tr.dataset['storeId'] = row.storeId;
@@ -128,7 +143,13 @@ function renderRow(
   }
 
   const store = el('td', 'store');
-  store.append(el('span', 'store-name', storeNames.get(row.storeId) ?? row.storeId));
+  const name = el('span', 'store-name', storeNames.get(row.storeId) ?? row.storeId);
+  if (favorites.has(row.storeId)) {
+    tr.classList.add('favorite');
+    name.prepend(star());
+    name.title = 'Ulubiona hurtownia';
+  }
+  store.append(name);
   if (ownStores.has(row.storeId)) store.append(' ', ownStoreMarker());
 
   // The title is the row's keyboard handle: a real button, so Enter and Space open the offer like a click on the row.
@@ -151,6 +172,7 @@ function renderTable(
   ownStores: ReadonlySet<string>,
   shippingByStore: ReadonlyMap<string, ShippingInfo | null>,
   inPlace: Map<string, HTMLTableRowElement[]>,
+  favorites: ReadonlySet<string>,
 ): HTMLTableElement {
   const table = el('table', 'sheet');
   const head = el('tr');
@@ -168,7 +190,7 @@ function renderTable(
       tbody.append(heading);
     }
     for (const row of group.rows) {
-      const fresh = renderRow(row, group, section, storeNames, compareVat, ownStores, shippingByStore);
+      const fresh = renderRow(row, group, section, storeNames, compareVat, ownStores, shippingByStore, favorites);
       const drawn = fresh.outerHTML;
       // The same offer drawn the same way keeps its row: its picture stays loaded and it can move instead of blinking.
       const candidates = inPlace.get(rowKey(row.storeId, row.url));
@@ -193,6 +215,8 @@ export function renderResults(
   shippingByStore: ReadonlyMap<string, ShippingInfo | null> = new Map(),
   /** The user's own open/closed choice per section for this search. */
   toggled: ReadonlyMap<Quality, boolean> = new Map(),
+  /** Ids of the user's favourite stores; their offers stand out, in the place the sort order gives them. */
+  favorites: ReadonlySet<string> = new Set(),
 ): void {
   const inPlace = rowsInPlace(container);
   container.replaceChildren();
@@ -217,7 +241,7 @@ export function renderResults(
     }
     sec.append(head);
 
-    if (open) sec.append(renderTable(section, storeNames, compareVat, ownStores, shippingByStore, inPlace));
+    if (open) sec.append(renderTable(section, storeNames, compareVat, ownStores, shippingByStore, inPlace, favorites));
     container.append(sec);
   }
 

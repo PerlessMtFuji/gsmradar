@@ -1,6 +1,6 @@
 import { statusLabel } from '../core/runner';
 import type { StoreStatus } from '../shared/types';
-import { el, ownStoreMarker } from './view';
+import { el, ownStoreMarker, star } from './view';
 
 // Store names and error messages are only ever written through textContent / dataset — never as markup.
 
@@ -71,6 +71,7 @@ export function renderStores(
   activeFilter: string | null = null,
   /** Stores that have a row on the login card; the slip leaves their login to it. */
   inCard: ReadonlySet<string> = new Set(),
+  favorites: ReadonlySet<string> = new Set(),
 ): void {
   const title = el('h2', 'stores-title', 'Twoje hurtownie');
 
@@ -116,8 +117,15 @@ export function renderStores(
     open.type = 'button';
     open.dataset['storeId'] = store.id;
     open.setAttribute('aria-label', `Otwórz okno: ${store.name}`);
+    const favorite = el('button', 'store-favorite');
+    favorite.type = 'button';
+    favorite.dataset['storeId'] = store.id;
+    favorite.setAttribute('aria-pressed', String(favorites.has(store.id)));
+    favorite.setAttribute('aria-label', `Ulubiona: ${store.name}`);
+    favorite.title = favorites.has(store.id) ? 'Usuń z ulubionych' : 'Dodaj do ulubionych — jej oferty wyróżnią się na liście';
+    favorite.append(star());
     const item = el('li');
-    item.append(button, open);
+    item.append(favorite, button, open);
     list.append(item);
   }
 

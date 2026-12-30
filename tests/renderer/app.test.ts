@@ -99,6 +99,27 @@ describe('main window', () => {
     expect(document.querySelector('#stores h2.stores-title')?.textContent).toBe('Twoje hurtownie');
   });
 
+  it('marks the offers of a favourite store in place, saves the choice and takes it back', async () => {
+    await searchFor('lcd', [product()]);
+    push({ searchId, storeId: 'u-nowa-pl', status: { kind: 'ok', count: 1, guest: false }, products: [product({ storeId: 'u-nowa-pl', title: 'LCD iPhone 13 biały' })] });
+    const star = () => $('#stores button.store-favorite[data-store-id="gsmok"]');
+    const order = () => [...document.querySelectorAll<HTMLElement>('table.sheet:not(.ghost) tr.result')].map((tr) => tr.dataset['storeId']);
+    const marked = () => [...document.querySelectorAll<HTMLElement>('table.sheet:not(.ghost) tr.favorite')].map((tr) => tr.dataset['storeId']);
+    const before = order();
+    expect(marked()).toEqual([]);
+    star().focus();
+    star().click();
+    await flush();
+    expect(api.setSettings).toHaveBeenLastCalledWith({ ...settings, favoriteStores: ['gsmok'] });
+    expect([marked(), order()]).toEqual([['gsmok'], before]);
+    expect(star().getAttribute('aria-pressed')).toBe('true');
+    expect(document.activeElement).toBe(star());
+    star().click();
+    await flush();
+    expect(api.setSettings).toHaveBeenLastCalledWith({ ...settings, favoriteStores: [] });
+    expect(marked()).toEqual([]);
+  });
+
   it('filters the results by a pressed toggle', async () => {
     await searchFor('lcd', [product(), product({ title: 'LCD iPhone 13 biały' })]);
     expect(document.querySelectorAll('tr.result').length).toBe(2);

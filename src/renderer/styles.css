@@ -695,6 +695,32 @@ td.availability {
   white-space: nowrap;
 }
 
+.star {
+  width: 1em;
+  height: 1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+/* An offer of a favourite store: its name filled with ink, so the eye finds it running down the column. */
+tr.favorite td.store .store-name {
+  display: inline-block;
+  max-width: 100%;
+  padding: calc(3px * var(--k)) calc(8px * var(--k));
+  border-radius: var(--r-sm);
+  background: var(--text);
+  font-weight: 700;
+  color: #fff;
+}
+
+tr.favorite .star {
+  margin-right: 0.4em;
+  vertical-align: -0.12em;
+  fill: currentColor;
+}
+
 /* Availability: one of five levels, told apart by ink and weight (green and red keep their single meanings). */
 .stock {
   color: var(--text);
@@ -1204,6 +1230,28 @@ button.start-hide,
   background: #fff;
 }
 
+/* The star of a favourite store: outlined, or filled when it is on. */
+.store-list button.store-favorite {
+  flex: none;
+  padding: 7px 5px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  font-size: 16px;
+  line-height: 0;
+  color: var(--muted);
+  transition: color 0.12s;
+}
+
+.store-list button.store-favorite:hover,
+.store-list button.store-favorite[aria-pressed='true'] {
+  color: var(--text);
+}
+
+.store-list button.store-favorite[aria-pressed='true'] .star {
+  fill: currentColor;
+}
+
 /* Opens the store's own window: always there, quieter than the row. */
 .store-list button.store-open {
   flex: none;
@@ -1670,7 +1718,8 @@ table.sheet.ghost {
 
 #results[data-view='list'][data-stack] tr.result {
   display: grid;
-  grid-template-columns: auto auto auto minmax(0, 1fr) auto;
+  /* A long store name wraps before it takes the availability's place. */
+  grid-template-columns: auto auto auto minmax(min-content, 1fr) auto;
   grid-template-areas:
     'q thumb title title price'
     'q thumb store stock price';
@@ -2010,6 +2059,11 @@ table.sheet.ghost {
     max-width: 100%;
     gap: 6px;
     padding: 2px 4px;
+  }
+
+  .store-list button.store-favorite {
+    align-self: flex-start;
+    padding: 4px 3px;
   }
 
   /* A row is as wide as its content here: room kept for the square would break a name that has no status after it. */

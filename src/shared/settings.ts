@@ -42,6 +42,7 @@ export function sanitizeSettings(raw: unknown): Settings {
   const flag = (key: Flag): boolean => (typeof r[key] === 'boolean' ? r[key] : DEFAULT_SETTINGS[key]);
   return {
     enabledStores,
+    favoriteStores: isStringArray(r['favoriteStores']) ? [...new Set(r['favoriteStores'])] : DEFAULT_SETTINGS.favoriteStores,
     timeoutMs: Math.min(MAX_TIMEOUT_MS, Math.max(MIN_TIMEOUT_MS, timeout)),
     compareVat: r['compareVat'] === 'netto' || r['compareVat'] === 'brutto' ? r['compareVat'] : DEFAULT_SETTINGS.compareVat,
     sort: SORT_KEYS.includes(r['sort'] as SortKey) ? (r['sort'] as SortKey) : DEFAULT_SETTINGS.sort,
@@ -74,6 +75,12 @@ export function enableStore(settings: Settings, id: string): Settings {
 export function dropStore(settings: Settings, id: string): Settings {
   if (!settings.enabledStores.includes(id)) return settings;
   return { ...settings, enabledStores: settings.enabledStores.filter((s) => s !== id) };
+}
+
+/** The settings with the store marked as a favourite, or without the mark when it had one. */
+export function toggleFavorite(settings: Settings, id: string): Settings {
+  const marked = settings.favoriteStores.includes(id);
+  return { ...settings, favoriteStores: marked ? settings.favoriteStores.filter((s) => s !== id) : [...settings.favoriteStores, id] };
 }
 
 /**

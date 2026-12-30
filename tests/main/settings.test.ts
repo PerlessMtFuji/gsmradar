@@ -211,9 +211,14 @@ describe('sanitizeSettings', () => {
     // The counter quotes customers brutto, so that is what a fresh install compares.
     expect(DEFAULT_SETTINGS.compareVat).toBe('brutto');
   });
+  it('keeps the favourite stores, each once, and drops a malformed list', () => {
+    expect(sanitizeSettings({ favoriteStores: ['a', 'a', 'b'] }).favoriteStores).toEqual(['a', 'b']);
+    expect(sanitizeSettings({ favoriteStores: ['a', 1] }).favoriteStores).toEqual([]);
+  });
   it('keeps valid settings as they are', () => {
     expect(sanitizeSettings({ enabledStores: ['gsmok'], timeoutMs: 20000, compareVat: 'brutto' })).toEqual({
       enabledStores: ['gsmok'],
+      favoriteStores: [],
       timeoutMs: 20000,
       compareVat: 'brutto',
       sort: 'price-asc',
