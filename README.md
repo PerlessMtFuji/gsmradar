@@ -61,6 +61,7 @@ rozmiar i położenie okna. Kolor, zakres ceny i tekst w wynikach dotyczą jedne
 
 Ceny w złotówkach są przeliczane do jednego trybu (netto albo brutto, do wyboru w ustawieniach ⚙, w dziale **Ceny i wyniki**), żeby dało się je porównać.
 Cena ze znakiem `≈` została przeliczona; oryginał ze sklepu widać po najechaniu myszką.
+Pomarańczowy pasek po lewej ma najtańsza oferta w sekcji, a przy równych cenach każda z nich.
 Ceny w euro i ceny, których nie dało się pewnie odczytać, są w osobnych grupach pod listą.
 
 Sklepy zagraniczne (mobilesentrix, mobileparts) szukają po angielsku — dla nich lepiej działa `display iphone 13` niż `wyświetlacz`.

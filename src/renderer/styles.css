@@ -405,6 +405,21 @@ header {
   text-align: right;
 }
 
+/* The bar of the cheapest offer, small, before the words that explain it. */
+.bar-legend {
+  white-space: nowrap;
+}
+
+.bar-legend::before {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 14px;
+  margin-right: 5px;
+  background: var(--accent);
+  vertical-align: -2px;
+}
+
 #toolbar button,
 #toolbar .options label:has(input[type='checkbox']),
 #settings button,

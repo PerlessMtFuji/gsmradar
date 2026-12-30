@@ -343,6 +343,8 @@ describe('renderResults sections', () => {
   it('marks the row whose price is the "from" price of its section, whatever the sort order', () => {
     const el = draw([section('oryginal', [pln([priced(512), priced(489), priced(529)])], 489)]);
     expect(cheapest(el)).toEqual([false, true, false]);
+    // The bar says what it means when pointed at.
+    expect([...el.querySelectorAll<HTMLElement>('td.q')].map((q) => q.title)).toEqual(['', 'Najtańsza w sekcji', '']);
   });
 
   it('marks every row that ties on the lowest price', () => {

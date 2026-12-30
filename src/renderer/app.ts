@@ -204,6 +204,13 @@ function render(): void {
     currentQuery === ''
       ? ''
       : `${offersText(sections.reduce((sum, s) => sum + s.count, 0))} · ceny ${settings.compareVat}${legend}${settings.rawResults ? ' · bez filtrowania' : ''}`;
+  // The orange bar is explained only while an offer on screen carries it.
+  if (summary.textContent !== '' && results.querySelector('tr.cheapest')) {
+    const bar = document.createElement('span');
+    bar.className = 'bar-legend';
+    bar.textContent = 'najtańsza w sekcji';
+    summary.append(' · ', bar);
+  }
   if (sections.length === 0 && arranged.hidden.notMatching === 0 && arranged.hidden.unavailable === 0 && arranged.hidden.filtered === 0) {
     const note = emptyNote(selected);
     if (note) results.replaceChildren(note);

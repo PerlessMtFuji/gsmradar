@@ -239,20 +239,20 @@ describe('main window layout', () => {
   it('explains "≈" in the summary only while a shown price is converted', async () => {
     // The stores give netto and the comparison is brutto: every price is converted.
     await searchFor('lcd', twoOffers);
-    expect($('#summary').textContent).toBe('2 oferty · ceny brutto · ≈ przeliczone z netto');
+    expect($('#summary').textContent).toBe('2 oferty · ceny brutto · ≈ przeliczone z netto · najtańsza w sekcji');
     $<HTMLInputElement>('#settings-link').click();
     $<HTMLInputElement>('#settings input[name=compareVat][value=netto]').click();
     await flush();
     $('#settings .close-settings').click();
-    expect($('#summary').textContent).toBe('2 oferty · ceny netto');
+    expect($('#summary').textContent).toBe('2 oferty · ceny netto · najtańsza w sekcji');
   });
 
   it('summarises the offer count and VAT mode', async () => {
     expect($('#summary').textContent).toBe('');
     await searchFor('lcd', [product()]);
-    expect($('#summary').textContent).toBe('1 oferta · ceny brutto · ≈ przeliczone z netto');
+    expect($('#summary').textContent).toBe('1 oferta · ceny brutto · ≈ przeliczone z netto · najtańsza w sekcji');
     push({ searchId, storeId: 'gsmok', status: { kind: 'ok', count: 2, guest: false }, products: twoOffers });
-    expect($('#summary').textContent).toBe('2 oferty · ceny brutto · ≈ przeliczone z netto');
+    expect($('#summary').textContent).toBe('2 oferty · ceny brutto · ≈ przeliczone z netto · najtańsza w sekcji');
   });
 
   it('opens settings in place of the results and brings them back on Escape', async () => {

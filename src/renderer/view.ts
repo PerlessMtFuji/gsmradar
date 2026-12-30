@@ -115,6 +115,11 @@ function renderRow(
   tag.title = QUALITY_NAMES[section.quality];
   const quality = el('td', 'q');
   quality.append(tag);
+  // The bar stands at this cell's edge, so this is where the pointer asks about it.
+  if (tr.classList.contains('cheapest')) {
+    quality.title = 'Najtańsza w sekcji';
+    tag.title += ' · najtańsza w sekcji';
+  }
 
   // <span class="amount">489,00 zł <span class="vat">brutto</span></span>; shop text shown in place of an amount is "unread".
   const parts = priceParts(row, group.key, compareVat);
