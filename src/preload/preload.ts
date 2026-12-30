@@ -28,6 +28,8 @@ const api: Api = {
   checkUpdates: () => ipcRenderer.invoke(CHANNELS.checkUpdates),
   restartToUpdate: () => ipcRenderer.invoke(CHANNELS.restartToUpdate),
   openRelease: () => ipcRenderer.invoke(CHANNELS.openRelease),
+  lastDiagnostics: () => ipcRenderer.invoke(CHANNELS.lastDiagnostics),
+  sendReport: (r) => ipcRenderer.invoke(CHANNELS.sendReport, r),
   countDiagnostics: () => ipcRenderer.invoke(CHANNELS.countDiagnostics),
   clearDiagnostics: () => ipcRenderer.invoke(CHANNELS.clearDiagnostics),
 };

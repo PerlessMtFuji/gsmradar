@@ -1,3 +1,4 @@
+import type { SavedReport } from '../shared/report';
 import type { TimeoutReport } from './runner';
 
 export const TIMEOUT_LOG = 'przekroczenia-czasu.log';
@@ -23,6 +24,14 @@ export const isReport = (name: string): boolean => REPORT.test(name);
 
 /** Whether it is a whole page saved by a version up to 1.0.2; newer ones save only descriptions. */
 export const isOldPage = (name: string): boolean => isReport(name) && name.endsWith('.html');
+
+/** The newest report among the files; whole pages of older versions do not count. */
+export function newestReport(names: string[]): SavedReport | null {
+  const [file] = spareReports(names.filter((name) => !isOldPage(name)), 0);
+  if (file === undefined) return null;
+  const time = REPORT.exec(file)![1]!.replace(/^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)\d\d$/, '$1-$2-$3 $4:$5');
+  return { file, storeId: file.replace(/-\d{8}-\d{6}\.json$/, ''), time };
+}
 
 /** Which of the files are reports beyond the newest `keep`. */
 export function spareReports(names: string[], keep: number): string[] {

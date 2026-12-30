@@ -53,6 +53,8 @@ async function start(delayed: Partial<Api> = {}): Promise<void> {
     checkUpdates: vi.fn(async () => undefined),
     restartToUpdate: vi.fn(async () => undefined),
     openRelease: vi.fn(async () => undefined),
+    lastDiagnostics: vi.fn(async () => null),
+    sendReport: vi.fn(async () => 'sent'),
     countDiagnostics: vi.fn(async () => 0),
     clearDiagnostics: vi.fn(async () => 0),
   };
@@ -1515,6 +1517,19 @@ describe('the banner: a ready update and the notice about the counter', () => {
     expect(api.checkUpdates).not.toHaveBeenCalled();
     press('Sprawdź aktualizacje');
     expect(api.checkUpdates).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the window for reporting a mistake from the settings', async () => {
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+    await open({ countNoticeSeen: true });
+    $('#settings-link').click();
+    expect(document.querySelector('dialog')).toBeNull();
+    press('Zgłoś błąd');
+    await flush();
+    expect($<HTMLDialogElement>('dialog.report').open).toBe(true);
+    expect($('#settings').hidden).toBe(false);
   });
 
   it('counts the diagnostic files whenever the settings open, and again once they were removed', async () => {

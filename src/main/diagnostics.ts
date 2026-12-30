@@ -4,10 +4,11 @@
 import { app, BrowserWindow, dialog, session, shell } from 'electron';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { diagnosticsPath, isOldPage, isReport, keptLog, MAX_REPORTS, spareReports, TIMEOUT_LOG, timeoutLogLine } from '../core/diagnostics';
+import { diagnosticsPath, isOldPage, isReport, keptLog, MAX_REPORTS, newestReport, spareReports, TIMEOUT_LOG, timeoutLogLine } from '../core/diagnostics';
 import { pageReport, withoutNames } from '../core/pageReport';
 import type { TimeoutReport } from '../core/runner';
 import { MSG_DIAGNOSTICS_WARNING } from '../core/teachFlow';
+import type { SavedReport } from '../shared/report';
 import { parseHtml } from './electronDriver';
 import { dataFile, readJson, writeJson } from './settings';
 
@@ -54,6 +55,17 @@ function removeFiles(names: string[]): number {
 
 export const countDiagnostics = (): number => savedFiles().length;
 export const clearDiagnostics = (): number => removeFiles(savedFiles());
+export const lastDiagnostics = (): SavedReport | null => newestReport(savedFiles());
+
+/** What a saved report says; null for any other file, whole pages of older versions included, and when it is gone. */
+export function readReport(name: string): string | null {
+  if (!isReport(name) || isOldPage(name)) return null;
+  try {
+    return readFileSync(join(diagnosticsDir(), name), 'utf8');
+  } catch {
+    return null;
+  }
+}
 
 function readLog(): string {
   try {

@@ -391,6 +391,9 @@ describe('the program itself in the settings', () => {
     expect(set.querySelector('button.check-updates')?.textContent).toBe('Sprawdź aktualizacje');
     expect(set.querySelector('[role=status]')?.textContent).toBe('Masz najnowszą wersję.');
   });
+  it('has a button to report a mistake', () => {
+    expect(group(withApp())!.querySelector('button.report-bug')?.textContent).toBe('Zgłoś błąd');
+  });
   it('shows how many diagnostic files there are, next to the button that removes them', () => {
     const el = withApp({}, 3);
     const line = el.querySelector('.diagnostics-line')!;

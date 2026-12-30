@@ -2301,3 +2301,114 @@ body.teach-panel {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+/* ---- The window for reporting a mistake ---- */
+
+dialog.report {
+  width: min(560px, calc(100vw - 2 * var(--pad)));
+  max-height: calc(100vh - 2 * var(--pad));
+  padding: 0;
+  border: var(--frame);
+  border-radius: var(--r);
+  background: var(--panel);
+  color: var(--text);
+}
+
+dialog.report::backdrop {
+  background: rgb(17 19 21 / 45%);
+}
+
+.report h2 {
+  margin: 0;
+  padding: 9px 16px 8px;
+  border-bottom: 1px solid var(--text);
+  font: 800 20px/1.1 var(--font-head);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.report form,
+.report-thanks {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px 16px;
+}
+
+.report p {
+  margin: 0;
+}
+
+.report-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.report textarea,
+.report-field input {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--text);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+}
+
+.report textarea {
+  min-height: 90px;
+  resize: vertical;
+}
+
+.report-file {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.report-note {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.report-status {
+  font-weight: 700;
+}
+
+.report-status:empty {
+  display: none;
+}
+
+.report-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.report button {
+  align-self: flex-start;
+  padding: 7px 16px;
+  border: 1px solid var(--text);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  transition: background-color 0.12s;
+}
+
+.report button:hover {
+  background: var(--hover);
+}
+
+.report .report-send {
+  background: var(--accent);
+  font-weight: 700;
+}
+
+.report .report-send:hover {
+  background: #d95c12;
+}
+
+.report button:disabled {
+  background: var(--hover);
+  color: var(--faint);
+  cursor: default;
+}

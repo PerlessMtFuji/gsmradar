@@ -172,7 +172,7 @@ export interface ProgramInfo {
 
 const diagnosticsText = (n: number | undefined): string => `Zapisy diagnostyczne: ${n ?? '…'}`;
 
-/** The program itself: its version, its updates, its diagnostic files and the counter it reports to. */
+/** The program itself: its version, its updates, where to report a mistake, its diagnostic files and the counter it reports to. */
 function programFieldset(app: ProgramInfo, settings: Settings): HTMLFieldSetElement {
   const set = fieldset('Program');
   const row = document.createElement('div');
@@ -191,8 +191,13 @@ function programFieldset(app: ProgramInfo, settings: Settings): HTMLFieldSetElem
   saved.setAttribute('role', 'status');
   saved.textContent = diagnosticsText(app.diagnostics);
   files.append(saved, button('clear-diagnostics', 'Usuń zapisy'));
+  const bug = document.createElement('div');
+  bug.className = 'app-entry';
+  const said = document.createElement('span');
+  said.textContent = 'Coś nie działa?';
+  bug.append(said, button('report-bug', 'Zgłoś błąd'));
   const count = input('checkbox', { name: 'countUse', checked: settings.countUse });
-  set.append(row, files, labelled(count, 'Wysyłaj anonimową informację, że program jest używany'));
+  set.append(row, bug, files, labelled(count, 'Wysyłaj anonimową informację, że program jest używany'));
   return set;
 }
 

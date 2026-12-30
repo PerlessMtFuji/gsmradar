@@ -267,6 +267,8 @@ const api: Api = {
   checkUpdates: done,
   restartToUpdate: done,
   openRelease: done,
+  lastDiagnostics: () => Promise.resolve({ file: 'gsmok-20261230-210500.json', storeId: 'gsmok', time: '2026-12-30 21:05' }),
+  sendReport: () => new Promise((resolve) => setTimeout(() => resolve('sent'), 800)),
   countDiagnostics: () => Promise.resolve(savedReports),
   clearDiagnostics() {
     const removed = savedReports;

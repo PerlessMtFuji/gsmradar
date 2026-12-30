@@ -10,11 +10,12 @@ import { CHANNELS, type StoreInfo } from '../shared/api';
 import { dropStore, enableStore, sanitizeSettings } from '../shared/settings';
 import type { Settings, StoreStatus } from '../shared/types';
 import { ownAddress, showOwnPage } from './appPages';
-import { clearDiagnostics, countDiagnostics, logTimeout } from './diagnostics';
+import { clearDiagnostics, countDiagnostics, lastDiagnostics, logTimeout } from './diagnostics';
 import { parseHtml } from './electronDriver';
 import { openOffer } from './openOffer';
 import { closeStorePages } from './programCleaner';
 import { removeStore } from './removeStore';
+import { sendReport } from './report';
 import { createSearchSession, type SearchSession } from './searchSession';
 import { loadLexicon, loadSettings, resetLexicon, saveLexicon, saveSettings } from './settings';
 import type { StoreCleaner } from './storeCleaner';
@@ -227,6 +228,8 @@ export function registerIpc(
 
   handle(CHANNELS.countDiagnostics, () => countDiagnostics());
   handle(CHANNELS.clearDiagnostics, () => clearDiagnostics());
+  handle(CHANNELS.lastDiagnostics, () => lastDiagnostics());
+  handle(CHANNELS.sendReport, (report) => sendReport(report));
 
   return { getSettings: () => settings, search: session };
 }

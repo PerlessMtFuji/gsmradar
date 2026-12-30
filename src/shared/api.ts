@@ -1,4 +1,5 @@
 import type { FixTarget, TeachEvent, TeachState } from '../core/teachFlow';
+import type { BugReport, ReportOutcome, SavedReport } from './report';
 import type { ShippingInfo } from './shipping';
 import type { Currency, Lexicon, Settings, StoreUpdate, VatMode } from './types';
 
@@ -68,6 +69,10 @@ export interface Api {
   restartToUpdate(): Promise<void>;
   /** Opens the release page of an `available` version in the browser; does nothing in any other state. */
   openRelease(): Promise<void>;
+  /** The newest diagnostic file that may go with a report of a mistake. */
+  lastDiagnostics(): Promise<SavedReport | null>;
+  /** Sends a report of a mistake to the author. */
+  sendReport(r: BugReport): Promise<ReportOutcome>;
   /** How many files `clearDiagnostics` would remove. */
   countDiagnostics(): Promise<number>;
   /** Removes the reports of store pages and the timeout log; resolves to how many files are gone. */
@@ -95,6 +100,8 @@ export const CHANNELS = {
   checkUpdates: 'check-updates',
   restartToUpdate: 'restart-to-update',
   openRelease: 'open-release',
+  lastDiagnostics: 'last-diagnostics',
+  sendReport: 'send-report',
   countDiagnostics: 'count-diagnostics',
   clearDiagnostics: 'clear-diagnostics',
   teachState: 'teach-state',

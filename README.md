@@ -132,8 +132,11 @@ i nic nie wysyła, zanim tego nie pokaże. Wyłączysz go przyciskiem **Nie wysy
 **Sprawdzanie aktualizacji** — pyta GitHuba o najnowsze wydanie. Identyfikator, który używana do tego biblioteka zwykle losuje
 dla każdej instalacji, jest zastąpiony samymi zerami.
 
-GitHub i Cloudflare (tam działa licznik) technicznie widzą adres IP, z którego przychodzi połączenie, jak każda strona w internecie.
-Licznik go nie zapisuje.
+**Zgłoszenie błędu** — tylko wtedy, gdy sam klikniesz **Wyślij**: opis, kontakt, jeśli go podasz, wersję programu i, jeśli to
+zaznaczysz, ostatni zapis diagnostyczny. Serwer dopisuje dzień i przechowuje zgłoszenie, dopóki autor go nie usunie.
+
+GitHub i Cloudflare (tam trafiają zgłoszenia i tam działa licznik) technicznie widzą adres IP, z którego przychodzi połączenie, jak
+każda strona w internecie. Ani licznik, ani zgłoszenia go nie zapisują.
 
 ## Gdy hurtownia przestaje działać
 
@@ -141,7 +144,14 @@ W oknie hurtowni wyszukaj cokolwiek ręcznie i wybierz **Zapisz stronę do diagn
 Plik trafia do `Dokumenty\GSMRadar\diagnostyka` — na jego podstawie poprawia się wtyczkę.
 Zapis to opis budowy strony, bez jej treści, ale nazwy z kodu strony mogą zawierać np. Twoje nazwisko. Przed zapisem możesz
 obejrzeć go w całości (**Pokaż całość**) albo zapisać bez tych nazw (**Zapisz bez nazw**). Wersje do 1.0.2 zapisywały całe strony,
-z cenami i danymi konta; jeśli takie pliki zostały, program zapyta po starcie, czy je usunąć. Nie udostępniaj zapisów publicznie.
+z cenami i danymi konta; jeśli takie pliki zostały, program zapyta po starcie, czy je usunąć.
+
+Potem zgłoś błąd, jak opisano niżej, i zaznacz dołączenie tego zapisu. Nie udostępniaj zapisów publicznie.
+
+## Zgłaszanie błędów
+
+W ustawieniach, w grupie **Program**, kliknij **Zgłoś błąd**, napisz, co się stało, i kliknij **Wyślij**. Nie potrzebujesz do tego
+żadnego konta. Zgłoszenie dostaje tylko autor programu. Jeśli chcesz odpowiedzi, podaj e-mail.
 
 ## Dla programisty
 
@@ -177,7 +187,7 @@ Nie zmieniaj `name` ani `appId` w `package.json`: od nich zależy folder z ustaw
 Wersja 1.0.2 i starsze nie sprawdzają podpisu, więc przy przejściu z nich bezpieczeństwo zależy od konta na GitHubie — włącz
 w nim logowanie dwuskładnikowe. Aktualizacje działają tylko wtedy, gdy wydania są publiczne; nigdy nie wbudowuj w program tokenu GitHuba.
 
-Ile osób używa programu: `npm run licznik` (opis w `licznik/README.md`).
+Ile osób używa programu: `npm run licznik`. Zgłoszenia błędów: `npm run zgloszenia` (opis obu w `licznik/README.md`).
 
 ### Dodanie hurtowni
 

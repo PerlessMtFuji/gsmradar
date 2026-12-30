@@ -9,6 +9,7 @@ import { play, snapshot } from './motion';
 import { addGroup, addSynonym, addVariant, removeGroup, removeSynonym, removeVariant } from '../shared/lexicon';
 import { lexiconAdd, lexiconClick, type LexiconEdit } from './lexiconView';
 import { openList, type ProgramInfo, readSettings, renderDiagnosticsLine, renderSettings, renderUpdateLine, toggleList } from './settingsView';
+import { createReportDialog } from './reportView';
 import { loginRowsAfter, startEnds } from './startState';
 import { firstSearchHint, renderLoginCard, renderPicker } from './startView';
 import { observeThumbs, resetThumbCache } from './thumbs';
@@ -42,6 +43,7 @@ const startCard = $('start-card');
 const settingsPanel = $('settings');
 const banner = $('banner');
 const settingsToggles = [$('settings-link')];
+const reportDialog = createReportDialog(window.api, (id) => storeNames.get(id));
 
 let stores: StoreInfo[] = [];
 let storeNames = new Map<string, string>();
@@ -567,6 +569,7 @@ settingsPanel.addEventListener('click', (event) => {
   else if (target.closest('.close-settings')) closeSettings();
   else if (target.closest('.add-store')) void window.api.addStore();
   else if (target.closest('.check-updates')) void window.api.checkUpdates();
+  else if (target.closest('.report-bug')) void reportDialog.open();
   else if (target.closest('.clear-diagnostics')) void window.api.clearDiagnostics().then(countDiagnostics);
   else {
     const reteach = target.closest<HTMLElement>('button.reteach-store')?.dataset['storeId'];
