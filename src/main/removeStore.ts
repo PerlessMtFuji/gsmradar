@@ -18,6 +18,8 @@ export interface RemoveStoreDeps {
   /** While the store is on its way off the list, no window of it may take the place of a closed one. */
   goingAway(id: string, going: boolean): void;
   tellNotCleared(): void;
+  /** The list could not be saved, so the store is still on it. */
+  tellNotRemoved(name: string): void;
 }
 
 /**
@@ -40,12 +42,23 @@ export async function removeStore(deps: RemoveStoreDeps, storeId: unknown): Prom
   const gone = (): boolean => deps.nameOf(storeId) === undefined || deps.source(storeId) !== source;
   if (gone()) return;
 
+  /** False, with the user told, when the list could not be saved. */
+  const removed = (): boolean => {
+    try {
+      deps.remove(storeId);
+      return true;
+    } catch {
+      deps.tellNotRemoved(name);
+      return false;
+    }
+  };
+
   if (restore) {
     // The supported version takes over with the login the program already has.
     deps.cancelSearch(storeId);
     deps.closeWindows(storeId);
     deps.forgetStatus(storeId);
-    deps.remove(storeId);
+    removed();
     return;
   }
   deps.goingAway(storeId, true);
@@ -53,8 +66,7 @@ export async function removeStore(deps: RemoveStoreDeps, storeId: unknown): Prom
     const cleared = await deps.clearSession(storeId);
     if (gone()) return;
     deps.forgetStatus(storeId);
-    deps.remove(storeId);
-    deps.dropFromEnabled(storeId);
+    if (removed()) deps.dropFromEnabled(storeId);
     if (!cleared) deps.tellNotCleared();
   } finally {
     deps.goingAway(storeId, false);

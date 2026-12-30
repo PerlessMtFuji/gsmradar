@@ -5,15 +5,20 @@ import { normalizeAddress } from '../../src/core/teachFlow';
 import { supportedRaw } from '../../src/stores/supported';
 import { createStoreCleaner, isStoreId, type StoreCleanerDeps } from '../../src/main/storeCleaner';
 
-/** The cleaner on made-up pages and sessions; `file` is what pending-clears.json holds, `calls` what was done. */
-function setup(over: Partial<StoreCleanerDeps> = {}, file: string[] = []) {
+/** The cleaner on made-up pages and sessions; `file` is what pending-clears.json holds, `reserved` the wizard's list, `calls` what was done. */
+function setup(over: Partial<StoreCleanerDeps> = {}, file: string[] = [], reserved: string[] = []) {
   const calls: string[] = [];
-  const disk = { file };
+  const disk = { file, reserved };
   const deps: StoreCleanerDeps = {
     readPending: () => disk.file,
     savePending: (ids) => {
       disk.file = ids;
       calls.push(`save ${ids.join(',')}`);
+    },
+    readReserved: () => disk.reserved,
+    saveReserved: (ids) => {
+      disk.reserved = ids;
+      calls.push(`reserve ${ids.join(',')}`);
     },
     closeStore: async (id) => void calls.push(`close ${id}`),
     wipe: async (id) => void calls.push(`wipe ${id}`),
@@ -107,6 +112,136 @@ describe('clear', () => {
     disk.length = 0;
     expect(await setup({ savePending, wipe: () => Promise.reject(new Error('zajęte')) }).cleaner.clear('a')).toBe(false);
     expect(disk).toEqual([['a']]);
+  });
+});
+
+describe('a session neither cleared nor written down', () => {
+  const full = (): never => {
+    throw new Error('dysk pełny');
+  };
+
+  it('is told apart from one that the next start will clear', async () => {
+    const failing = { wipe: async () => Promise.reject(new Error('zajęte')) };
+    const listed = setup(failing).cleaner;
+    expect([await listed.clear('a'), listed.busy('a'), listed.unsaved()]).toEqual([false, true, []]);
+    const lost = setup({ ...failing, savePending: full }).cleaner;
+    expect([await lost.clear('a'), lost.busy('a'), lost.unsaved()]).toEqual([false, true, ['a']]);
+  });
+
+  it('can be cleared again without a restart once its pages are gone', async () => {
+    let broken = true;
+    const { cleaner, calls } = setup({
+      savePending: full,
+      wipe: async (id) => {
+        if (broken) throw new Error('zajęte');
+        calls.push(`wipe ${id}`);
+      },
+    });
+    expect(await cleaner.clear('a')).toBe(false);
+    broken = false;
+    const again = cleaner.clear('a');
+    expect(cleaner.busy('a')).toBe(true);
+    expect(await again).toBe(true);
+    expect([cleaner.busy('a'), cleaner.unsaved()]).toEqual([false, []]);
+    expect(calls).toEqual(['close a', 'close a', 'wipe a']);
+  });
+
+  it.each(['closeStore', 'wipe'] as const)('is only written down on another try when %s never answered: a page may still be there', async (step) => {
+    vi.useFakeTimers();
+    let refuses = true;
+    const file: string[][] = [];
+    const { cleaner, calls } = setup({ [step]: never, savePending: (ids) => (refuses ? full() : void file.push(ids)) });
+    const first = cleaner.clear('a');
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect([await first, cleaner.unsaved()]).toEqual([false, ['a']]);
+    const done = calls.length;
+    expect([await cleaner.clear('a'), cleaner.unsaved()]).toEqual([false, ['a']]);
+    refuses = false;
+    // Still not clean, but now the next start knows.
+    expect([await cleaner.clear('a'), cleaner.unsaved(), cleaner.busy('a')]).toEqual([false, [], true]);
+    expect([file, calls.length]).toEqual([[['a']], done]);
+  });
+
+  it('is removed on another try when it was never used in this run', async () => {
+    let locked = true;
+    const { cleaner, calls } = setup({
+      savePending: full,
+      removeFolder: () => {
+        if (locked) throw new Error('EBUSY');
+      },
+    });
+    expect([cleaner.removeUnused(['a']), cleaner.unsaved()]).toEqual([false, ['a']]);
+    locked = false;
+    expect([await cleaner.clear('a'), cleaner.unsaved(), cleaner.busy('a')]).toEqual([true, [], false]);
+    // Nothing was opened to do it.
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('the sessions of a wizard', () => {
+  const known = (...ids: string[]) => (id: string): boolean => ids.includes(id);
+
+  it('are written down before use and crossed off by hand or by a clearing', async () => {
+    const { cleaner, calls, disk } = setup();
+    expect(cleaner.reserve('a')).toBe(true);
+    expect(cleaner.reserve('a')).toBe(true);
+    expect(cleaner.reserve('b')).toBe(true);
+    expect(calls).toEqual(['reserve a', 'reserve a,b']);
+    expect(cleaner.busy('a')).toBe(false);
+    cleaner.release('a');
+    cleaner.release('nie-ma');
+    expect(disk.reserved).toEqual(['b']);
+    expect(await cleaner.clear('b')).toBe(true);
+    expect(disk.reserved).toEqual([]);
+  });
+
+  it('are not given out when they cannot be written down', () => {
+    const { cleaner } = setup({
+      saveReserved: () => {
+        throw new Error('dysk pełny');
+      },
+    });
+    expect(cleaner.reserve('a')).toBe(false);
+  });
+
+  it('go at the next start, except those of stores on the list', () => {
+    const { cleaner, calls, disk } = setup({}, [], ['a', 'zapisana', '..', 'b']);
+    expect(cleaner.finishPending(known('zapisana'))).toEqual([]);
+    expect(calls).toEqual(['folder a', 'folder b', 'reserve ']);
+    expect(disk.reserved).toEqual([]);
+  });
+
+  it('stay on their list as long as the folder does not go', () => {
+    const removeFolder = (id: string): void => {
+      if (id === 'a') throw new Error('EBUSY');
+    };
+    const { cleaner, disk } = setup({ removeFolder }, [], ['a', 'b']);
+    expect(cleaner.finishPending(known())).toEqual(['a']);
+    expect([disk.reserved, cleaner.busy('a')]).toEqual([['a'], true]);
+  });
+
+  it('are left alone when nobody says which stores are on the list', () => {
+    const { cleaner, calls } = setup({}, [], ['a']);
+    expect(cleaner.finishPending()).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  it('do not stand in the way of a store on the list that waits to be cleared', () => {
+    const { cleaner, calls, disk } = setup({}, ['a'], ['a']);
+    expect(cleaner.finishPending(known('a'))).toEqual([]);
+    expect(calls).toEqual(['folder a', 'save ', 'reserve ']);
+    expect([disk.file, disk.reserved]).toEqual([[], []]);
+  });
+
+  it('are finished also when the other list cannot be read or written, and never stop the program', () => {
+    const fail = (): never => {
+      throw new Error('dysk');
+    };
+    const { cleaner, calls } = setup({ readPending: fail }, [], ['a']);
+    expect(cleaner.finishPending(known())).toEqual([]);
+    expect(calls).toEqual(['folder a', 'reserve ']);
+    expect(setup({ readReserved: fail }).cleaner.finishPending(known())).toEqual([]);
+    expect(setup({ saveReserved: fail }, [], ['a']).cleaner.finishPending(known())).toEqual([]);
   });
 });
 

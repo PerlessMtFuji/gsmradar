@@ -327,6 +327,35 @@ describe('createStoreRegistry', () => {
     expect(save).toHaveBeenLastCalledWith([taught, recipe()]);
     expect(registry.find('u-inny-pl')).not.toHaveProperty('needsReteach');
   });
+  it('keeps the list as it was when it cannot be saved', () => {
+    const save = vi.fn(() => {
+      throw new Error('dysk pełny');
+    });
+    const registry = createStoreRegistry({ builtIn, load: () => [recipe()], save });
+    const cb = vi.fn();
+    registry.onChange(cb);
+    expect(() => registry.upsert(recipe({ name: 'Nowa nazwa' }))).toThrow('dysk pełny');
+    expect(registry.recipe('u-sklep-gsm-pl')?.name).toBe(recipe().name);
+    expect(() => registry.remove('u-sklep-gsm-pl')).toThrow('dysk pełny');
+    expect(registry.find('u-sklep-gsm-pl')).toBeDefined();
+    expect(cb).not.toHaveBeenCalled();
+  });
+  it('never lets a store take the place of another one whose address makes the same id', () => {
+    const at = (host: string, name: string) =>
+      recipe({ name, homeUrl: `https://${host}/`, loginUrl: `https://${host}/`, search: { kind: 'url', template: `https://${host}/?q={query}` } });
+    // `www.sklep-gsm.pl` and `sklep.gsm.pl` are both u-sklep-gsm-pl.
+    const { registry, save } = make([at('www.sklep-gsm.pl', 'Pierwsza')]);
+    expect(registry.takenBy('https://sklep.gsm.pl/')).toBe('Pierwsza');
+    expect(registry.hasHost('https://sklep.gsm.pl/')).toBe(false);
+    expect(registry.upsert(at('sklep.gsm.pl', 'Druga'))).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+    // The same store, with www or without it, is no other store.
+    expect(registry.takenBy('https://sklep-gsm.pl/')).toBeUndefined();
+    expect(registry.upsert(at('sklep-gsm.pl', 'Od nowa'))).toBe(true);
+    expect(registry.recipe('u-sklep-gsm-pl')?.name).toBe('Od nowa');
+    expect(registry.takenBy('https://calkiem-inny.pl/')).toBeUndefined();
+    expect(registry.takenBy('to nie adres')).toBeUndefined();
+  });
   it('upsert replaces the entry with the same id', () => {
     const { registry, save } = make([recipe()]);
     registry.upsert(recipe({ name: 'Nowa nazwa' }));

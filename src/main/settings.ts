@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import defaultLexicon from '../../resources/lexicon.default.json';
 import { JSDOM } from 'jsdom';
 import { sanitizeRecipes } from '../core/recipeStore';
+import { cleanPageUrl, cleanTemplate, siteRoot } from '../core/storeUrl';
 import type { StoreRecipe } from '../shared/recipe';
 import { sanitizeLexicon, sanitizeSettings } from '../shared/settings';
 import type { Lexicon, Settings } from '../shared/types';
@@ -58,17 +59,48 @@ export function isSelector(s: string): boolean {
   }
 }
 
+/** A web address without what identifies a login or a visit; the same text when there is nothing of that in it. */
+function cleanAddress(address: string): string {
+  const root = siteRoot(address);
+  // Nobody can tell what is in it.
+  if (root === null) return '';
+  const secure = address.replace(/^http:/i, 'https:');
+  if (address.includes('{query}')) {
+    const template = cleanTemplate(root, secure);
+    return template === secure ? address : (template ?? root);
+  }
+  const page = cleanPageUrl(root, address);
+  return page === new URL(secure).href ? address : page;
+}
+
+/** An entry this version cannot read, with clean addresses wherever it has them. */
+function cleanEntry(value: unknown): unknown {
+  if (typeof value === 'string') return /^\s*https?:/i.test(value) ? cleanAddress(value) : value;
+  if (Array.isArray(value)) return value.map(cleanEntry);
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, cleanEntry(v)]));
+}
+
 /**
- * Stores the user taught the program; invalid entries are skipped so the program still starts. Older versions
- * saved addresses with login and session data: when a store comes out cleaner than it was, the file is replaced.
+ * Stores the user taught the program; invalid entries are skipped so the program still starts, and stay in the file. Older
+ * versions saved addresses with login and session data: when an entry comes out cleaner than it was, the file is replaced.
  */
 export function loadRecipes(): StoreRecipe[] {
   const raw = readJson(dataFile('stores.json'));
   const recipes = sanitizeRecipes(raw, isSelector);
-  const saved = Array.isArray(raw) ? (raw as Array<{ id?: unknown } | null>) : [];
-  if (recipes.some((r) => !isDeepStrictEqual(saved.find((s) => s?.id === r.id), r))) {
+  const saved: unknown[] = Array.isArray(raw) ? raw : [];
+  const taken = new Set<string>();
+  const cleaned = saved.flatMap((entry) => {
+    const [r] = sanitizeRecipes([entry], isSelector);
+    if (!r) return [cleanEntry(entry)];
+    // Of two entries of one store only the first counts.
+    if (taken.has(r.id)) return [];
+    taken.add(r.id);
+    return [r];
+  });
+  if (cleaned.length > 0 && !isDeepStrictEqual(cleaned, saved)) {
     try {
-      saveRecipes(recipes);
+      writeJson(dataFile('stores.json'), cleaned);
     } catch {
       // The error may quote what was being written, so it is not logged.
       console.error('nie zapisano oczyszczonej listy hurtowni');

@@ -38,12 +38,24 @@ function setup(over: Partial<RemoveStoreDeps> = {}) {
     },
     goingAway: (id, going) => void calls.push(`${going ? 'going' : 'gone'} ${id}`),
     tellNotCleared: () => void calls.push('tell'),
+    tellNotRemoved: (name) => void calls.push(`not removed ${name}`),
     ...over,
   };
   return { deps, calls };
 }
 
 describe('removeStore', () => {
+  it.each(['u-nowa-pl', 'u-wspierana-pl'])('says so when the list cannot be saved, and leaves %s in the selection', async (id) => {
+    const { deps, calls } = setup({
+      remove: () => {
+        throw new Error('ENOSPC');
+      },
+    });
+    await expect(removeStore(deps, id)).resolves.toBeUndefined();
+    expect(calls).toContain(`not removed ${id === 'u-nowa-pl' ? 'Nowa' : 'Wspierana'}`);
+    expect(calls).not.toContain(`drop ${id}`);
+  });
+
   it('asks, then clears the session, which stops everything of the store, before removing it', async () => {
     const { deps, calls } = setup();
     await removeStore(deps, 'u-nowa-pl');

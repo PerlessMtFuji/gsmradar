@@ -25,6 +25,8 @@ import {
   MSG_PICK_AGAIN,
   MSG_PICK_PRICE,
   MSG_POPULAR_PHRASE,
+  MSG_SAVE_FAILED,
+  takenMessage,
   type TeachState,
 } from '../../src/core/teachFlow';
 import type { StoreRecipe } from '../../src/shared/recipe';
@@ -177,7 +179,7 @@ function setup(o: FakeOptions, extra: Partial<TeachDeps> = {}) {
     guestSearch,
     parse,
     isSelector,
-    registry: { hasHost: () => false, upsert },
+    registry: { hasHost: () => false, takenBy: () => undefined, upsert },
     preferVat: 'brutto',
     now: () => new Date('2026-12-09T10:00:00Z'),
     onState: (s) => states.push(s),
@@ -375,7 +377,7 @@ describe('createTeachController — Mar-Cell', { timeout: SLOW }, () => {
   });
 
   it('refuses a store that is already known', async () => {
-    const t = setup(marcellOptions(), { registry: { hasHost: () => true, upsert: vi.fn() } });
+    const t = setup(marcellOptions(), { registry: { hasHost: () => true, takenBy: () => undefined, upsert: vi.fn() } });
     const c = createTeachController(t.deps, { kind: 'new' });
     await c.send({ type: 'address', text: 'mar-cell.pl' });
     expect(t.last().step).toBe('address');
@@ -1223,7 +1225,7 @@ describe('createTeachController — what a saved store may hold', { timeout: SLO
     expect(t.upsert).not.toHaveBeenCalled();
   });
 
-  it('cleans up instead of claiming a save the registry refused', async () => {
+  it('claims no save the registry refused, and cleans up at the end', async () => {
     const t = setup(shopOptions());
     t.upsert.mockImplementation(() => false);
     const c = createTeachController(t.deps, { kind: 'new' });
@@ -1231,6 +1233,44 @@ describe('createTeachController — what a saved store may hold', { timeout: SLO
     await toSummary(c.send);
     await c.send({ type: 'save' });
     expect(t.upsert).toHaveBeenCalledTimes(1);
+    expect(t.last()).toMatchObject({ step: 'failed', busy: false });
+    expect(t.onDiscard).not.toHaveBeenCalled();
+    await c.send({ type: 'cancel' });
+    expect(t.onDiscard).toHaveBeenCalledWith('u-sklep-test-pl', false);
+  });
+
+  it('stays at the summary while the disk refuses, and saves on another try', async () => {
+    const t = setup(shopOptions());
+    let refusals = 1;
+    t.upsert.mockImplementation(() => {
+      if (refusals-- > 0) throw new Error('dysk pełny');
+      return true;
+    });
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await toShopConfirm(t, c.send);
+    await toSummary(c.send);
+    await c.send({ type: 'save' });
+    expect(t.last()).toMatchObject({ step: 'summary', busy: false, message: MSG_SAVE_FAILED });
+    expect(t.states.some((s) => s.step === 'done')).toBe(false);
+    // Two clicks in a row are one save.
+    await Promise.all([c.send({ type: 'save' }), c.send({ type: 'save' })]);
+    expect(t.upsert).toHaveBeenCalledTimes(2);
+    expect(t.last().step).toBe('done');
+    await c.send({ type: 'closed' });
+    expect(t.onDiscard).not.toHaveBeenCalled();
+  });
+
+  it('cleans up when it is given up after a save that failed', async () => {
+    const t = setup(shopOptions());
+    t.upsert.mockImplementation(() => {
+      throw new Error('dysk pełny');
+    });
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await toShopConfirm(t, c.send);
+    await toSummary(c.send);
+    await c.send({ type: 'save' });
+    await c.send({ type: 'cancel' });
+    expect(t.onDiscard).toHaveBeenCalledTimes(1);
     expect(t.onDiscard).toHaveBeenCalledWith('u-sklep-test-pl', false);
   });
 });
@@ -1269,11 +1309,23 @@ describe('createTeachController — a store that moves to another address', { ti
 
   it('refuses when the new address is a store already on the list', async () => {
     const t = setup(shopOptions({ redirect: moved }), {
-      registry: { hasHost: (url) => url.includes('sklep-test.com.pl'), upsert: vi.fn(() => true) },
+      registry: { hasHost: (url) => url.includes('sklep-test.com.pl'), takenBy: () => undefined, upsert: vi.fn(() => true) },
     });
     const c = createTeachController(t.deps, { kind: 'new' });
     await c.send({ type: 'address', text: 'sklep-test.pl' });
     expect(t.last()).toMatchObject({ step: 'address', busy: false, message: MSG_ALREADY_KNOWN });
+  });
+
+  it('opens no page of a store that would take the place of another one, also after a move', async () => {
+    const takenBy = (url: string): string | undefined => (url.includes('sklep.test.pl') ? 'Pierwsza' : undefined);
+    const t = setup(shopOptions({ movedTo: chain({ 'stary.pl': 'sklep.test.pl' }) }), { registry: { hasHost: () => false, takenBy, upsert: vi.fn(() => true) } });
+    const c = createTeachController(t.deps, { kind: 'new' });
+    await c.send({ type: 'address', text: 'sklep.test.pl' });
+    expect(t.last()).toMatchObject({ step: 'address', busy: false, message: takenMessage('Pierwsza') });
+    expect(loads(t)).toEqual([]);
+    await c.send({ type: 'address', text: 'stary.pl' });
+    expect(t.last()).toMatchObject({ step: 'address', busy: false, message: takenMessage('Pierwsza') });
+    expect(loads(t)).toEqual(['load https://stary.pl/']);
   });
 
   it('refuses a store that moves to a page without https', async () => {
@@ -1344,7 +1396,7 @@ describe('createTeachController — a store that moves to another address', { ti
 
   it('refuses a known store after a move without opening it', async () => {
     const t = setup(shopOptions({ movedTo: chain({ 'sklep.pl': 'sklep.com.pl' }) }), {
-      registry: { hasHost: (url) => url.includes('sklep.com.pl'), upsert: vi.fn(() => true) },
+      registry: { hasHost: (url) => url.includes('sklep.com.pl'), takenBy: () => undefined, upsert: vi.fn(() => true) },
     });
     await createTeachController(t.deps, { kind: 'new' }).send({ type: 'address', text: 'sklep.pl' });
     expect(loads(t)).toEqual(['load https://sklep.pl/']);

@@ -16,7 +16,9 @@ import {
   MSG_PICK_PRICE_TOO,
   MSG_POINT_AGAIN,
   MSG_POPULAR_PHRASE,
+  MSG_SAVE_FAILED,
   normalizeAddress,
+  takenMessage,
   teachReduce,
   type Reading,
   type TeachEffect,
@@ -163,9 +165,11 @@ describe('teachReduce — happy path', () => {
     expect(s.notes).toEqual(['Uwaga 1']);
     expect(s.busy).toBe(false);
     expect(go({ type: 'save' })).toEqual([{ do: 'save' }]);
-    expect(s.step).toBe('done');
+    expect(s).toMatchObject({ step: 'summary', busy: true });
+    expect(go({ type: 'saved', outcome: 'ok' })).toEqual([]);
+    expect(s).toMatchObject({ step: 'done', busy: false });
 
-    expect(steps.map(([, n]) => n)).toEqual([1, 2, 3, 3, 3, 3, 4, 5, 6, 6, 6, 7, 7, 7]);
+    expect(steps.map(([, n]) => n)).toEqual([1, 2, 3, 3, 3, 3, 4, 5, 6, 6, 6, 7, 7, 7, 7]);
     const nos = steps.map(([, n]) => n);
     for (let i = 1; i < nos.length; i++) expect(nos[i]!).toBeGreaterThanOrEqual(nos[i - 1]!);
     expect(all).not.toContainEqual({ do: 'discard' });
@@ -709,8 +713,41 @@ describe('teachReduce — store verification', () => {
     expect(s.summary).toBeUndefined();
     s = teachReduce(s, { type: 'challenge', on: false }).state;
     const r = teachReduce(s, { type: 'save' });
-    expect(r.state.step).toBe('done');
+    expect(r.state).toMatchObject({ step: 'summary', busy: true });
     expect(r.effects).toEqual([{ do: 'save' }]);
+  });
+});
+
+describe('teachReduce — saving', () => {
+  const saving = (): TeachState => drive(atConfirm2(), { type: 'yes' }, { type: 'checked', notes: ['Uwaga'] }, { type: 'save' }).state;
+
+  it('saves once however often the button is clicked', () => {
+    expect(teachReduce(saving(), { type: 'save' }).effects).toEqual([]);
+  });
+
+  it('stays at the summary when the disk refused, and may be tried again', () => {
+    const { state } = teachReduce(saving(), { type: 'saved', outcome: 'error' });
+    expect(state).toMatchObject({ step: 'summary', busy: false, message: MSG_SAVE_FAILED, notes: ['Uwaga'] });
+    const again = teachReduce(state, { type: 'save' });
+    expect(again.effects).toEqual([{ do: 'save' }]);
+    expect(again.state.message).toBeUndefined();
+    expect(teachReduce(state, { type: 'cancel' }).effects).toEqual([{ do: 'discard' }]);
+  });
+
+  it('fails for a store the list does not take', () => {
+    expect(teachReduce(saving(), { type: 'saved', outcome: 'refused' }).state).toMatchObject({ step: 'failed', busy: false, message: MSG_FAILED });
+  });
+
+  it('hears of no save it did not ask for', () => {
+    const summary = drive(atConfirm2(), { type: 'yes' }, { type: 'checked', notes: [] }).state;
+    expect(teachReduce(summary, { type: 'saved', outcome: 'ok' }).state).toBe(summary);
+    expect(teachReduce(atConfirm1(), { type: 'saved', outcome: 'ok' }).state.step).toBe('confirm');
+  });
+
+  it('says whose place an address would take, at the address step', () => {
+    const s = drive(initialTeachState('new'), { type: 'address', text: 'a.b.pl' }, { type: 'loaded', ok: false, refused: takenMessage('Pierwsza') }).state;
+    expect(s).toMatchObject({ step: 'address', busy: false });
+    expect(s.message).toContain('Pierwsza');
   });
 });
 

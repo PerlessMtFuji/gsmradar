@@ -29,6 +29,9 @@ const GUEST_TIMEOUT_MS = 15_000;
 /** What the guest search gets on top of that to read the page, before it is given up. */
 const GUEST_GRACE_MS = 5_000;
 const GUEST_WIPE_MS = 5_000;
+const MSG_NOT_CLEARED_YET = 'Nie udało się wyczyścić poprzedniej sesji tej hurtowni. Sprawdź, czy na dysku jest wolne miejsce, i spróbuj jeszcze raz.';
+/** The session of a store being added is written down before it is used; without that it could stay on the disk for good. */
+const MSG_NOT_RESERVED = 'Nie udało się zapisać danych programu, więc nie otwieram tej strony. Sprawdź, czy na dysku jest wolne miejsce, i spróbuj jeszcze raz.';
 /** Guest sessions that have been wiped and are free to use again. Without `persist:` they live in memory only. */
 const cleanGuests: string[] = [];
 let guestsMade = 0;
@@ -115,7 +118,7 @@ function panelView(): WebContentsView {
 }
 
 export function openTeachWindow(
-  deps: { registry: StoreRegistry; cleaner: Pick<StoreCleaner, 'busy' | 'clear'>; getSettings: () => Settings },
+  deps: { registry: StoreRegistry; cleaner: Pick<StoreCleaner, 'busy' | 'clear' | 'unsaved' | 'reserve' | 'release'>; getSettings: () => Settings },
   mode: TeachMode,
 ): void {
   if (current && !current.isDestroyed()) {
@@ -169,8 +172,9 @@ export function openTeachWindow(
     closePage(s.view);
   };
   const clearSessions = (ids: string[]): void => {
-    // Two addresses may share an id (a-b.pl and a.b.pl): a store on the list keeps its login.
+    // A store on the list keeps its login.
     const mine = ids.filter((id) => !deps.registry.find(id));
+    for (const id of ids) if (!mine.includes(id)) deps.cleaner.release(id);
     void Promise.all(mine.map((id) => deps.cleaner.clear(id))).then((clean) => {
       if (clean.includes(false)) void tellNotCleared();
     });
@@ -185,12 +189,12 @@ export function openTeachWindow(
   };
   /**
    * Opens the page of a new store in the store's own session, unless it is there; waits while that session is being cleared
-   * after an earlier try. False when it can be used only after a restart.
+   * after an earlier try. Gives the reason, for the user, when that session cannot be used now, and null once the page is there.
    */
-  const openNewStore = async (homeUrl: string): Promise<boolean> => {
+  const openNewStore = async (homeUrl: string): Promise<string | null> => {
     const id = recipeIdForHost(homeUrl);
     // Stores that share an id do not share the page: that one is kept to its own site.
-    if (store?.id === id && isStoreUrl(store.homeUrl, homeUrl)) return true;
+    if (store?.id === id && isStoreUrl(store.homeUrl, homeUrl)) return null;
     const before = store?.id;
     // Another address after a failed one: the first page is of no use any more.
     leaveStore();
@@ -198,13 +202,17 @@ export function openTeachWindow(
       used.delete(before);
       clearSessions([before]);
     }
-    if (deps.cleaner.busy(id) && !(await deps.cleaner.clear(id))) return false;
+    if (deps.cleaner.busy(id) && !(await deps.cleaner.clear(id))) {
+      return deps.cleaner.unsaved().includes(id) ? MSG_NOT_CLEARED_YET : MSG_SESSION_BUSY;
+    }
     if (abandoned || win.isDestroyed() || last.step === 'done') throw new Error('the wizard has ended');
+    // Before the page opens: the program may end at any moment from then on.
+    if (!deps.cleaner.reserve(id)) return MSG_NOT_RESERVED;
     used.add(id);
     // What was allowed for another store with this id does not count for this one.
     approvedOrigins(id).clear();
     openStore(id, homeUrl);
-    return true;
+    return null;
   };
   const openStore = (id: string, homeUrl: string): void => {
     const view = storeView(id);
@@ -227,7 +235,8 @@ export function openTeachWindow(
   };
   const lazyPage: TeachPage = {
     load: async (url) => {
-      if (!recipe && !(await openNewStore(url))) return { ok: false, title: '', refused: MSG_SESSION_BUSY };
+      const refused = recipe ? null : await openNewStore(url);
+      if (refused !== null) return { ok: false, title: '', refused };
       return page().load(url);
     },
     snapshot: () => page().snapshot(),
@@ -258,7 +267,12 @@ export function openTeachWindow(
       // A store removed while being taught again stays removed.
       registry: {
         hasHost: (url) => deps.registry.hasHost(url),
-        upsert: (r) => !abandoned && deps.registry.upsert(r),
+        takenBy: (url) => deps.registry.takenBy(url),
+        upsert: (r) => {
+          if (abandoned || !deps.registry.upsert(r)) return false;
+          deps.cleaner.release(r.id);
+          return true;
+        },
       },
       preferVat: deps.getSettings().compareVat,
       now: () => new Date(),

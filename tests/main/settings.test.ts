@@ -104,8 +104,42 @@ describe('loadRecipes: addresses saved by an older version', () => {
     expect(log.mock.calls.flat().map(String).join(' ')).not.toMatch(/DEMO|https?:|sklep/);
   });
 
+  /** From a version the program does not know: it cannot be read, but it may be one day. */
+  const unreadable = { ...sample, id: 'u-inny-pl', version: 2, homeUrl: 'https://inny.pl/', loginUrl: 'https://jan:DEMO@inny.pl/login?code=DEMO&lang=pl#DEMO' };
+
+  it('takes the login out of the addresses of an entry it cannot read, and keeps the entry', () => {
+    const nested = { search: { kind: 'url', template: 'https://inny.pl/szukaj?q={query}&sid=DEMO' }, more: ['https://inny.pl/a#DEMO', 'https://[DEMO?sid=DEMO', 'zwykły tekst', 7, null] };
+    put([{ ...unreadable, ...nested }, 'nie wpis', dirty[0]]);
+    expect(loadRecipes()).toEqual([sample]);
+    expect(onDisk()).not.toContain('DEMO');
+    expect(JSON.parse(onDisk())).toEqual([
+      {
+        ...unreadable,
+        loginUrl: 'https://inny.pl/login?lang=pl',
+        search: { kind: 'url', template: 'https://inny.pl/szukaj?q={query}' },
+        more: ['https://inny.pl/a', '', 'zwykły tekst', 7, null],
+      },
+      'nie wpis',
+      sample,
+    ]);
+    // Once clean, it is left alone.
+    const text = onDisk();
+    loadRecipes();
+    expect(onDisk()).toBe(text);
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it('starts when such an entry cannot be written, and logs no address', () => {
+    const before = put([unreadable, sample]);
+    disk.refuses = true;
+    expect(loadRecipes()).toEqual([sample]);
+    expect(onDisk()).toBe(before);
+    expect(log.mock.calls.flat().map(String).join(' ')).not.toMatch(/DEMO|https?:|sklep|inny/);
+  });
+
   it.each<[string, unknown]>([
     ['clean stores', [sample]],
+    ['an entry it cannot read with ordinary addresses', [{ ...unreadable, loginUrl: 'http://inny.pl/logowanie?lang=pl', search: { kind: 'x', url: 'https://inny.pl/szukaj?q={query}' } }, sample]],
     ['stores written by hand in another key order', [Object.fromEntries(Object.entries(sample).reverse())]],
     ['an entry it cannot read beside a clean one', [{ ...sample, id: 'u-inny-pl', version: 2 }, sample]],
     ['damaged text', '[{ "loginUrl": "https://www.sklep-gsm.pl/?code=1"'],

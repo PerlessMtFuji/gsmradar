@@ -9,6 +9,8 @@ import { closeTeachWindowFor } from './teachWindow';
 import { stopThumbnails } from './thumbnails';
 
 const PENDING = 'pending-clears.json';
+/** The sessions of stores that are being added and are not saved yet. */
+const RESERVED = 'wizard-sessions.json';
 /** What the list says about a store whose search was running. */
 const MSG_SEARCH_STOPPED = 'szukanie przerwane przez czyszczenie sesji';
 
@@ -17,14 +19,18 @@ export async function closeStorePages(id: string): Promise<void> {
   await Promise.all([closeStoreWindows(id), closeTeachWindowFor(id)]);
 }
 
+function readIds(name: string): string[] {
+  const saved = readJson(dataFile(name));
+  return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : [];
+}
+
 /** Also tells the windows of the stores which sessions they must leave alone. */
 export function createProgramCleaner(cancelSearch: (id: string, reason: string) => void): StoreCleaner {
   const cleaner = createStoreCleaner({
-    readPending: () => {
-      const saved = readJson(dataFile(PENDING));
-      return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : [];
-    },
+    readPending: () => readIds(PENDING),
     savePending: (ids) => writeJson(dataFile(PENDING), ids),
+    readReserved: () => readIds(RESERVED),
+    saveReserved: (ids) => writeJson(dataFile(RESERVED), ids),
     closeStore: (id) => {
       cancelSearch(id, MSG_SEARCH_STOPPED);
       stopThumbnails(id);

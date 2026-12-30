@@ -200,9 +200,20 @@ export interface StoreRegistry {
   source(id: string): StoreSource | undefined;
   /** Whether a store with this address (ignoring `www.`) is already known, built-in and supported ones included. */
   hasHost(url: string): boolean;
-  /** Adds or replaces a store, with its addresses cleaned; false (nothing saved) for a recipe that could not be searched after the next start. */
+  /**
+   * The name of another store whose id this address would get too (`a-b.pl` and `a.b.pl`). The two would share a session and
+   * a place on the list, so only the first can be there.
+   */
+  takenBy(url: string): string | undefined;
+  /**
+   * Adds or replaces a store, with its addresses cleaned; false (nothing saved) for a recipe that could not be searched after
+   * the next start or would take the place of another store. Throws, with the list as it was, when it cannot be saved.
+   */
   upsert(r: StoreRecipe): boolean;
-  /** Removes the user's recipe (a replaced supported store comes back); nothing for a store that is not the user's. */
+  /**
+   * Removes the user's recipe (a replaced supported store comes back); nothing for a store that is not the user's. Throws as
+   * `upsert` does.
+   */
   remove(id: string): void;
   /** Called with the id of the store that was added, replaced or removed. */
   onChange(cb: (id: string) => void): void;
@@ -221,8 +232,9 @@ export function createStoreRegistry(deps: {
   const isSelector = deps.isSelector ?? (() => true);
   const listeners: Array<(id: string) => void> = [];
   const commit = (next: StoreRecipe[], id: string): void => {
+    // Saved first: the program must not go on with a list that the next start will not have.
+    deps.save(next);
     recipes = next;
-    deps.save(recipes);
     for (const cb of listeners) cb(id);
   };
   const builtInIds = new Set(deps.builtIn.map((a) => a.id));
@@ -255,8 +267,16 @@ export function createStoreRegistry(deps: {
     }
   };
 
+  const takenBy = (url: string): string | undefined => {
+    const h = host(url);
+    if (h === null) return undefined;
+    const id = recipeIdForHost(url);
+    return all().find((a) => a.id === id && host(a.homeUrl) !== h)?.name;
+  };
+
   return {
     all,
+    takenBy,
     find: (id) => all().find((a) => a.id === id),
     recipe: (id) => userRecipe(id) ?? supportedRecipe(id),
     source: (id) => {
@@ -272,7 +292,7 @@ export function createStoreRegistry(deps: {
       // Saving what loading would drop loses the store on the next start, and the save after that
       // removes it from disk too.
       const [clean] = sanitizeRecipes([r], isSelector);
-      if (!clean || clean.search.kind === 'relearn') return false;
+      if (!clean || clean.search.kind === 'relearn' || takenBy(clean.homeUrl) !== undefined) return false;
       commit(recipes.some((o) => o.id === clean.id) ? recipes.map((o) => (o.id === clean.id ? clean : o)) : [...recipes, clean], clean.id);
       return true;
     },

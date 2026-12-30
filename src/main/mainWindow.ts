@@ -209,6 +209,12 @@ export function registerIpc(
         clearSession: cleaner.clear,
         goingAway,
         tellNotCleared: () => void tellNotCleared(mainWindow),
+        tellNotRemoved: (name) =>
+          void dialog.showMessageBox(mainWindow, {
+            type: 'warning',
+            buttons: ['OK'],
+            message: `Nie udało się zapisać listy hurtowni, więc ${name} na niej zostaje. Sprawdź, czy na dysku jest wolne miejsce, i spróbuj jeszcze raz.`,
+          }),
       },
       storeId,
     ),

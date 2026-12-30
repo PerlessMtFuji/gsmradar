@@ -36,7 +36,7 @@ import {
   readingOf,
   sameElements,
 } from './teachDraft';
-import { type FixTarget, type SearchPart, type TeachEffect, type TeachEvent, type TeachState, initialTeachState, normalizeAddress, teachReduce } from './teachFlow';
+import { type FixTarget, type SearchPart, type TeachEffect, type TeachEvent, type TeachState, initialTeachState, normalizeAddress, takenMessage, teachReduce } from './teachFlow';
 import { labelledVat, parsePrice } from '../shared/price';
 import type { RecipeFields, RecipeLogin, RecipeSearch, StoreRecipe } from '../shared/recipe';
 import type { Currency, VatMode } from '../shared/types';
@@ -96,7 +96,7 @@ export interface TeachDeps {
   parse: (html: string, url: string) => Document;
   /** Whether a selector can be used at all; the same check that loading stores.json makes. */
   isSelector: (s: string) => boolean;
-  registry: Pick<StoreRegistry, 'hasHost' | 'upsert'>;
+  registry: Pick<StoreRegistry, 'hasHost' | 'takenBy' | 'upsert'>;
   preferVat: 'netto' | 'brutto';
   now: () => Date;
   onState: (s: TeachState) => void;
@@ -244,6 +244,8 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
     let url = address;
     for (let moves = 0; moves <= MAX_MOVES; moves++) {
       if (deps.registry.hasHost(url)) return send({ type: 'loaded', ok: true, alreadyKnown: true });
+      const taken = deps.registry.takenBy(url);
+      if (taken !== undefined) return send({ type: 'loaded', ok: false, refused: takenMessage(taken) });
       const loaded = await loadHome(url);
       if (finished()) return; // cancelled meanwhile: nothing may be opened any more
       if (!loaded) break;
@@ -621,15 +623,19 @@ export function createTeachController(deps: TeachDeps, mode: Mode): { send(e: Te
   }
 
   async function onSave(): Promise<void> {
-    await quietly(() => page.highlight(null));
     const recipe = recipeToSave();
-    // Nothing to save, or a recipe the registry refused (neither can happen through the flow, the checks
-    // refuse such a store first): at least let the caller clean up.
-    if (!recipe || !deps.registry.upsert(recipe)) {
-      deps.onDiscard(storeId, reteach !== null);
-      return;
+    // Nothing is waited for before the save: the user cannot give up in the middle of it.
+    let outcome: 'ok' | 'refused' | 'error';
+    try {
+      // Nothing to save, or a recipe the registry refused: neither can happen through the flow, the checks refuse
+      // such a store first.
+      outcome = recipe && deps.registry.upsert(recipe) ? 'ok' : 'refused';
+    } catch {
+      outcome = 'error';
     }
-    saved = true;
+    saved = outcome === 'ok';
+    if (saved) await quietly(() => page.highlight(null));
+    await send({ type: 'saved', outcome });
   }
 
   async function onDiscard(): Promise<void> {

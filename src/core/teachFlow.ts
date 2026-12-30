@@ -63,6 +63,8 @@ export type TeachEvent =
   | { type: 'away'; host: string | null }
   /** The user's click gave nothing usable; `target` switches what to point at next. */
   | { type: 'pick-missed'; target?: FixTarget }
+  /** How the save asked for ended: `refused` = the list does not take this store, `error` = it could not be written. */
+  | { type: 'saved'; outcome: 'ok' | 'refused' | 'error' }
   | { type: 'save' } | { type: 'cancel' } | { type: 'closed' } | { type: 'challenge'; on: boolean };
 export type TeachEffect =
   | { do: 'load'; url: string } | { do: 'point-search'; part: SearchPart } | { do: 'guess' }
@@ -79,6 +81,10 @@ const MIN_PHRASE = 2;
 export const MSG_NOT_HTTPS = 'Ta hurtownia nie ma bezpiecznego połączenia (https). Nie mogę jej dodać.';
 export const MSG_NOT_ADDRESS = 'To nie wygląda na adres hurtowni.';
 export const MSG_ALREADY_KNOWN = 'Ta hurtownia już jest na liście.';
+/** The address would get the same id as the store `name`. */
+export const takenMessage = (name: string): string =>
+  `Ten adres jest zbyt podobny do adresu hurtowni ${name}, która już jest na liście. Program by je pomylił, więc nie mogę go dodać.`;
+export const MSG_SAVE_FAILED = 'Nie udało się zapisać hurtowni. Sprawdź, czy na dysku jest wolne miejsce, i spróbuj jeszcze raz.';
 export const MSG_LOAD_FAILED = 'Nie udało się otworzyć tej strony. Sprawdź adres i spróbuj jeszcze raz.';
 export const MSG_POPULAR_PHRASE = 'Na liście jest mniej niż 3 produkty. Wpisz inną, popularniejszą część, np. baterię.';
 export const MSG_NO_RESULTS_SEARCH = 'Nie widzę listy wyników. Wpisz inną część, np. baterię.';
@@ -184,7 +190,7 @@ const USER_ANSWERS = new Set<TeachEvent['type']>([
 ]);
 
 /** Events the controller sends in answer to an effect. */
-const CONTROLLER_ANSWERS = new Set<TeachEvent['type']>(['loaded', 'search-pointed', 'read', 'checked', 'pick-missed', 'away']);
+const CONTROLLER_ANSWERS = new Set<TeachEvent['type']>(['loaded', 'search-pointed', 'read', 'checked', 'pick-missed', 'away', 'saved']);
 
 export function teachReduce(s: TeachState, e: TeachEvent): Result {
   if (s.step === 'done') return ignore(s);
@@ -319,7 +325,13 @@ export function teachReduce(s: TeachState, e: TeachEvent): Result {
     }
     case 'save': {
       if (s.step !== 'summary') return ignore(s);
-      return to(s, { step: 'done' }, [{ do: 'save' }]);
+      return to(s, { busy: true }, [{ do: 'save' }]);
+    }
+    case 'saved': {
+      if (s.step !== 'summary' || !s.busy) return ignore(s);
+      if (e.outcome === 'ok') return to(s, { step: 'done', busy: false });
+      if (e.outcome === 'refused') return to(s, { step: 'failed', busy: false, message: MSG_FAILED });
+      return to(s, { busy: false, message: MSG_SAVE_FAILED });
     }
     case 'save-diagnostics': {
       if (s.step !== 'failed') return ignore(s);

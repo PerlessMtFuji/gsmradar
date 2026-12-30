@@ -5,7 +5,7 @@ import { BaseWindow, type BrowserWindow, session, type WebContents, type WebCont
 import { createStoreRegistry, recipeIdForHost } from '../core/recipeStore';
 import { NONSENSE_QUERY } from '../core/teachChecks';
 import { NOTE_NO_LOGIN_MARKER } from '../core/teachController';
-import { awayMessage, MSG_ALREADY_KNOWN, MSG_FAILED, MSG_LOAD_FAILED, MSG_NO_RESULTS_SEARCH, MSG_POINT_AGAIN, MSG_POINT_FAILED } from '../core/teachFlow';
+import { awayMessage, MSG_ALREADY_KNOWN, MSG_FAILED, MSG_LOAD_FAILED, MSG_NO_RESULTS_SEARCH, MSG_POINT_AGAIN, MSG_POINT_FAILED, MSG_SAVE_FAILED, takenMessage } from '../core/teachFlow';
 import type { StoreRecipe } from '../shared/recipe';
 import { DEFAULT_SETTINGS } from '../shared/types';
 import { storePartition } from './electronDriver';
@@ -16,7 +16,7 @@ import {
 } from './securityScenarios';
 import { approvedOrigins } from './navGuard';
 import { createProgramCleaner } from './programCleaner';
-import { dataFile, isSelector, loadRecipes, saveRecipes } from './settings';
+import { dataFile, isSelector, loadRecipes, readJson, saveRecipes } from './settings';
 import { MSG_SESSION_BUSY, type StoreCleaner } from './storeCleaner';
 import { openStoreWindow } from './storeWindows';
 import type { TeachMode } from './teachTarget';
@@ -40,11 +40,11 @@ let ownCleaner: StoreCleaner | undefined;
 let clicks = 0;
 
 /** The real wizard with an empty list of stores, except `known` and `taught`. What it saves goes to the profile. */
-async function wizard(t: CheckTools, o: { mode?: TeachMode; known?: string; taught?: StoreRecipe; cleaner?: StoreCleaner } = {}): Promise<Wizard> {
+async function wizard(t: CheckTools, o: { mode?: TeachMode; known?: string; taught?: StoreRecipe; cleaner?: StoreCleaner; save?: typeof saveRecipes } = {}): Promise<Wizard> {
   const registry = createStoreRegistry({
     builtIn: o.known ? [t.store({ homeUrl: o.known })] : [],
     load: () => (o.taught ? [o.taught] : []),
-    save: saveRecipes,
+    save: o.save ?? saveRecipes,
   });
   const before = BaseWindow.getAllWindows();
   const cleaner = o.cleaner ?? (ownCleaner ??= createProgramCleaner(() => undefined));
@@ -734,7 +734,7 @@ scenario('kreator-porzucony', async (t) => {
   }
 
   t.equal('po restarcie', [pendingClears(), sessionFolder(ID)], [[ID], true]);
-  t.equal('niedokończone', [cleaner.finishPending(), pendingClears(), sessionFolder(ID)], [[], [], false]);
+  t.equal('niedokończone', [cleaner.finishPending(() => false), pendingClears(), sessionFolder(ID)], [[], [], false]);
   const again = await loggedIn();
   if (t.start === 2) {
     // The program dies the moment the wizard is closed: what is to be cleared is on the disk already.
@@ -754,6 +754,76 @@ scenario('kreator-porzucony', async (t) => {
   t.equal('wyczyszczone', await clearing, true);
   await sleep(SETTLE_MS);
   t.equal('po czyszczeniu', [webContents.isDestroyed(), await cookiesOf(ID)], [true, 0]);
+});
+
+scenario('kreator-przerwany', async (t) => {
+  const ID = 'u-sklep-test';
+  const reserved = (): unknown => readJson(dataFile('wizard-sessions.json'));
+  const cleaner = createProgramCleaner(() => undefined);
+  let atFirstRequest: unknown;
+  t.site('sklep.test', (url) => {
+    atFirstRequest ??= reserved();
+    if (url.pathname === '/konto') return page(keepLogin);
+    return page(searchForm + (url.pathname === '/szukaj' ? results(url.searchParams.get('q') ?? '') : ''), 'Sklep');
+  });
+  const address = async (o: Parameters<typeof wizard>[1] = {}): Promise<Wizard> => {
+    const w = await wizard(t, { cleaner, ...o });
+    await w.says('Wklej adres hurtowni.');
+    await w.answer('Dalej', 'sklep.test');
+    return w;
+  };
+
+  if (t.start === 1) {
+    const w = await address();
+    await w.says('Zaloguj się po lewej');
+    t.equal('zapisane przed pierwszym żądaniem', atFirstRequest, [ID]);
+    goTo(w.store(), `${HOME}konto`);
+    await t.until('zalogowanie', async () => w.store().webContents.getURL() === `${HOME}konto` && (await loginSeen(w.store())) === LOGGED_IN);
+    await w.store().webContents.session.cookies.flushStore();
+    // With the wizard still open: nothing had the time to clear anything.
+    t.crash();
+    await sleep(SETTLE_MS);
+  }
+
+  if (t.start === 2) {
+    t.equal('po przerwaniu', [reserved(), sessionFolder(ID)], [[ID], true]);
+    t.equal('sprzątanie', [cleaner.finishPending(() => false), reserved(), sessionFolder(ID)], [[], [], false]);
+
+    // An address that would share the session of a store on the list opens nothing.
+    const taken = await wizard(t, { cleaner, taught: recipeOf('a-b.test', 'Pierwsza') });
+    await taken.says('Wklej adres hurtowni.');
+    await taken.answer('Dalej', 'a.b.test');
+    await taken.says(takenMessage('Pierwsza'));
+    t.equal('żądania do podobnego adresu', t.requestsTo('a.b.test'), []);
+    await taken.cancel();
+
+    // The disk refuses the list once: the wizard stays, says so, and saves on the second try.
+    let refusals = 1;
+    const w = await address({
+      save: (list) => {
+        if (refusals-- > 0) throw new Error('dysk pełny');
+        saveRecipes(list);
+      },
+    });
+    await w.says('Zaloguj się po lewej');
+    await w.answer('Ta hurtownia nie wymaga logowania');
+    await w.answer('Dalej', 'bateria');
+    await pointAt(t, w.store(), '[name=q]');
+    await w.answer('Widzę wyniki');
+    await confirmAll(w);
+    await w.answer('Dodaj hurtownię');
+    await w.says(MSG_SAVE_FAILED);
+    t.equal('po nieudanym zapisie', [w.win.isDestroyed(), loadRecipes(), reserved()], [false, [], [ID]]);
+    await w.answer('Dodaj hurtownię');
+    await t.until('zapis hurtowni', () => w.win.isDestroyed());
+    t.equal('po zapisie', [loadRecipes().map((r) => r.id), reserved(), cleaner.busy(ID)], [[ID], [], false]);
+    // As if the program had ended right after the save, before it crossed the session off.
+    t.equal('ponowny wpis', cleaner.reserve(ID), true);
+    t.startAgain();
+    return;
+  }
+
+  t.equal('sesja zapisanej hurtowni', [cleaner.finishPending((id) => loadRecipes().some((r) => r.id === id)), reserved(), sessionFolder(ID)], [[], [], true]);
 });
 
 scenario('druga-hurtownia-nietknieta', async (t) => {

@@ -3,11 +3,16 @@ import type { StoreAdapter } from '../core/adapter';
 import { notSaved, saveForDiagnostics } from './diagnostics';
 import { createElectronDriver, prepareStoreSession, storePartition } from './electronDriver';
 import { approvedOrigins, guardOf, guardStoreWindow, showAddress } from './navGuard';
-import { MSG_CLEARING, MSG_SESSION_BUSY, type StoreCleaner } from './storeCleaner';
+import { MSG_CLEARING, MSG_SESSION_BUSY, MSG_SESSION_UNSAVED, type StoreCleaner } from './storeCleaner';
+import { onlyInStore } from './teachPage';
 
 const MSG_CLEARED =
   'Wyczyszczono logowanie w programie. Na serwerze hurtowni sesja może trwać, dopóki nie wygaśnie. Żeby zakończyć ją od razu, użyj „Wyloguj” na stronie hurtowni.';
 const MSG_NOT_CLEARED = 'Nie udało się wyczyścić wszystkiego. Program dokończy to przy następnym uruchomieniu.';
+const MSG_NOT_WRITTEN =
+  'Nie udało się wyczyścić logowania ani zapisać, że trzeba to dokończyć. Po zamknięciu programu logowanie może zostać na dysku. Sprawdź, czy na dysku jest wolne miejsce, i spróbuj jeszcze raz.';
+const MSG_CLEARED_AFTER_ALL = 'Wyczyszczono.';
+const MSG_NOT_A_STORE_PAGE = 'To nie jest strona tej hurtowni, więc program jej nie zapisze. Wróć na stronę hurtowni i spróbuj jeszcze raz.';
 
 const windows = new Map<string, BrowserWindow>();
 
@@ -40,7 +45,7 @@ export function setStoreWindowOptions(options: Electron.BaseWindowConstructorOpt
   windowOptions = options;
 }
 
-let cleaner: Pick<StoreCleaner, 'busy' | 'clearing' | 'clear'> = { busy: () => false, clearing: () => false, clear: async () => false };
+let cleaner: Pick<StoreCleaner, 'busy' | 'clearing' | 'clear'> & Partial<Pick<StoreCleaner, 'unsaved'>> = { busy: () => false, clearing: () => false, clear: async () => false };
 
 /** Sets what clears the sessions; nothing opens in one that is busy. */
 export function setStoreCleaner(next: typeof cleaner): void {
@@ -72,8 +77,14 @@ export async function closeStoreWindows(storeId: string): Promise<void> {
   );
 }
 
-/** Why nothing opens in the store's busy session: a restart is needed only when the clearing has failed. */
-const busyMessage = (storeId: string): string => (cleaner.clearing(storeId) ? MSG_CLEARING : MSG_SESSION_BUSY);
+/** Stores neither cleared nor written down for the next start. */
+const unsaved = (): string[] => cleaner.unsaved?.() ?? [];
+
+/** Why nothing opens in the store's busy session: a restart helps only when the clearing has failed and is written down. */
+function busyMessage(storeId: string): string {
+  if (cleaner.clearing(storeId)) return MSG_CLEARING;
+  return unsaved().includes(storeId) ? MSG_SESSION_UNSAVED : MSG_SESSION_BUSY;
+}
 
 /** A hidden page for a search; throws, with words for the user, while the store's session waits to be cleared. */
 export function createSearchDriver(store: StoreAdapter): ReturnType<typeof createElectronDriver> {
@@ -93,7 +104,8 @@ export function refusedAsBusy(store: { id: string; name: string }): boolean {
   if (!cleaner.busy(store.id)) return false;
   if (!tellingBusy) {
     tellingBusy = true;
-    void tell('info', `${store.name}: ${busyMessage(store.id)}`).finally(() => (tellingBusy = false));
+    const lost = !cleaner.clearing(store.id) && unsaved().includes(store.id);
+    void (lost ? tellNotCleared() : tell('info', `${store.name}: ${busyMessage(store.id)}`)).finally(() => (tellingBusy = false));
   }
   return true;
 }
@@ -107,8 +119,22 @@ export function goingAway(storeId: string, going: boolean): void {
   else removing.delete(storeId);
 }
 
-/** Tells the user that a session is not clean yet. */
-export const tellNotCleared = (win?: BrowserWindow): Promise<void> => tell('warning', MSG_NOT_CLEARED, win);
+/**
+ * Tells the user that a session is not clean yet. The next start finishes it only when it is written down; otherwise the
+ * user may try again here, as many times as they like.
+ */
+export async function tellNotCleared(win?: BrowserWindow): Promise<void> {
+  while (true) {
+    const lost = unsaved();
+    if (lost.length === 0) return tell('warning', MSG_NOT_CLEARED, win);
+    const options = { type: 'warning' as const, buttons: ['Spróbuj jeszcze raz', 'Zamknij'], defaultId: 0, cancelId: 1, message: MSG_NOT_WRITTEN };
+    const asked = win && !win.isDestroyed() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options);
+    const { response } = await asked.catch(() => ({ response: 1 }));
+    if (response !== 0) return;
+    const clean = await Promise.all(lost.map((id) => cleaner.clear(id)));
+    if (!clean.includes(false)) return tell('info', MSG_CLEARED_AFTER_ALL, win);
+  }
+}
 
 /** Takes a store's window to an address, as far as its guard lets it. */
 function go(win: BrowserWindow, url: string): void {
@@ -139,6 +165,21 @@ async function confirmAndClear(a: StoreAdapter, win: BrowserWindow): Promise<voi
   else await tellNotCleared();
 }
 
+/** Describes the page for diagnostics, unless it is another site's: the user may be logging in there. */
+async function savePage(a: StoreAdapter, win: BrowserWindow): Promise<void> {
+  const wc = win.webContents;
+  let inStore = false;
+  try {
+    await onlyInStore(wc, a.homeUrl)(() => {
+      inStore = true;
+      return saveForDiagnostics(win, a.id, wc);
+    });
+  } catch {
+    if (inStore) notSaved();
+    else if (!win.isDestroyed()) await tell('info', MSG_NOT_A_STORE_PAGE, win);
+  }
+}
+
 function storeMenu(a: StoreAdapter, win: BrowserWindow): Menu {
   const wc = win.webContents;
   const back = (): void => {
@@ -154,7 +195,7 @@ function storeMenu(a: StoreAdapter, win: BrowserWindow): Menu {
     { label: 'Wstecz', click: back },
     { label: 'Odśwież', accelerator: 'F5', click: refresh },
     { label: 'Strona logowania', click: () => go(win, a.loginUrl) },
-    { label: 'Zapisz stronę do diagnostyki', click: () => void saveForDiagnostics(win, a.id, wc).catch(notSaved) },
+    { label: 'Zapisz stronę do diagnostyki', click: () => void savePage(a, win) },
     { label: 'Wyczyść sesję', click: () => void confirmAndClear(a, win) },
   ]);
 }

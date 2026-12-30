@@ -55,6 +55,7 @@ const fake = vi.hoisted(() => {
       },
       getURL: (): string => this.loaded.at(-1) ?? '',
       isDestroyed: (): boolean => this.destroyed,
+      isLoadingMainFrame: (): boolean => false,
       mainFrame: { executeJavaScript: (): Promise<void> => Promise.resolve() },
     });
     /** Set: its page takes a while to go once the window is closed. */
@@ -96,6 +97,9 @@ interface Item {
 const menu = vi.hoisted(() => ({ items: [] as unknown[] }));
 const choose = (label: string): void => (menu.items as Item[]).find((i) => i.label === label)!.click();
 
+const saveForDiagnostics = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => undefined));
+vi.mock('../../src/main/diagnostics', () => ({ saveForDiagnostics, notSaved: () => undefined }));
+
 vi.mock('electron', () => ({
   app: {},
   dialog: { showMessageBox: ask },
@@ -112,7 +116,7 @@ vi.mock('electron', () => ({
   session: { fromPartition: fake.sessionOf },
 }));
 
-const { closeStoreWindows, createSearchDriver, goingAway, onStoreWindowLeft, openLoginPage, openStoreWindow, revealSearchWindow, setStoreCleaner, wipeStoreSession } = await import(
+const { closeStoreWindows, createSearchDriver, goingAway, onStoreWindowLeft, openLoginPage, openStoreWindow, revealSearchWindow, setStoreCleaner, tellNotCleared, wipeStoreSession } = await import(
   '../../src/main/storeWindows'
 );
 const { approvedOrigins } = await import('../../src/main/navGuard');
@@ -195,6 +199,35 @@ describe('the windows of a store', () => {
     expect(newest().loaded).toEqual([]);
     openStoreWindow(store, 'http://a.test/p/1');
     expect(newest().loaded).toEqual([product]);
+  });
+});
+
+describe('saving a page for diagnostics', () => {
+  const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+  it('is for pages of the store only, not for a login elsewhere', async () => {
+    openStoreWindow(store, product);
+    const win = newest();
+    saveForDiagnostics.mockClear();
+    choose('Zapisz stronę do diagnostyki');
+    await settled();
+    expect(saveForDiagnostics.mock.calls).toEqual([[win, store.id, win.webContents]]);
+    expect(ask).not.toHaveBeenCalled();
+
+    win.loaded.push('https://konto.test/login');
+    choose('Zapisz stronę do diagnostyki');
+    await settled();
+    expect(saveForDiagnostics).toHaveBeenCalledOnce();
+    expect(ask).toHaveBeenCalledOnce();
+    expect((ask.mock.calls[0]!.at(-1) as { message: string }).message).toBe('To nie jest strona tej hurtowni, więc program jej nie zapisze. Wróć na stronę hurtowni i spróbuj jeszcze raz.');
+  });
+
+  it('says nothing more when saving a page of the store fails', async () => {
+    openStoreWindow(store);
+    saveForDiagnostics.mockRejectedValueOnce(new Error('x'));
+    choose('Zapisz stronę do diagnostyki');
+    await settled();
+    expect(ask).not.toHaveBeenCalled();
   });
 });
 
@@ -302,7 +335,7 @@ describe('clearing a session', () => {
 
   it('says why nothing opens, once however often it is asked, in the windows and in the wizard', async () => {
     let running = false;
-    const cleaner = { busy: (id: string) => id === store.id, clearing: () => running, clear: async () => false };
+    const cleaner = { busy: (id: string) => id === store.id, clearing: () => running, clear: async () => false, unsaved: () => [], reserve: () => true, release: () => undefined };
     setStoreCleaner(cleaner);
     let close = (): void => undefined;
     ask.mockClear();
@@ -328,6 +361,8 @@ describe('clearing a session', () => {
     const cleaner = createStoreCleaner({
       readPending: () => [],
       savePending: () => undefined,
+      readReserved: () => [],
+      saveReserved: () => undefined,
       closeStore: closeStoreWindows,
       wipe: () => new Promise((resolve) => (wiped = resolve)),
       removeFolder: () => undefined,
@@ -351,6 +386,7 @@ describe('clearing a session', () => {
         clearSession: cleaner.clear,
         goingAway,
         tellNotCleared: () => undefined,
+        tellNotRemoved: () => undefined,
       },
       store.id,
     );
@@ -395,6 +431,49 @@ describe('clearing a session', () => {
     const said = await cleared(async (id) => (await closeStoreWindows(id), false));
     expect(newest().destroyed).toBe(true);
     expect(said).toEqual(['Nie udało się wyczyścić wszystkiego. Program dokończy to przy następnym uruchomieniu.']);
+  });
+
+  describe('that was neither done nor written down', () => {
+    const LOST =
+      'Nie udało się wyczyścić logowania ani zapisać, że trzeba to dokończyć. Po zamknięciu programu logowanie może zostać na dysku. Sprawdź, czy na dysku jest wolne miejsce, i spróbuj jeszcze raz.';
+    const last = (): { message: string; buttons: string[] } => ask.mock.calls.at(-1)!.at(-1) as never;
+
+    it('promises nothing after a restart and offers another try, as long as the user wants one', async () => {
+      let tries = 0;
+      const clear = vi.fn(async () => (tries += 1) === 3);
+      setStoreCleaner({ busy: () => tries < 3, clearing: () => false, clear, unsaved: () => (tries < 3 ? [store.id] : []) });
+      ask.mockResolvedValue({ response: 0 });
+      await tellNotCleared();
+      expect(clear.mock.calls).toEqual(Array(3).fill([store.id]));
+      expect(ask.mock.calls.map((args) => (args.at(-1) as { message: string }).message)).toEqual([LOST, LOST, LOST, 'Wyczyszczono.']);
+      expect((ask.mock.calls[0]!.at(-1) as { buttons: string[] }).buttons).toEqual(['Spróbuj jeszcze raz', 'Zamknij']);
+    });
+
+    it('ends when the user closes the message, or once the next start knows', async () => {
+      const clear = vi.fn(async () => false);
+      let lost = [store.id];
+      setStoreCleaner({ busy: () => true, clearing: () => false, clear, unsaved: () => lost });
+      ask.mockResolvedValueOnce({ response: 1 });
+      await tellNotCleared();
+      expect(clear).not.toHaveBeenCalled();
+      ask.mockResolvedValue({ response: 0 });
+      clear.mockImplementation(async () => ((lost = []), false));
+      await tellNotCleared();
+      expect(clear).toHaveBeenCalledOnce();
+      expect(last().message).toBe('Nie udało się wyczyścić wszystkiego. Program dokończy to przy następnym uruchomieniu.');
+    });
+
+    it('is offered again by whatever wants to open the store', async () => {
+      const clear = vi.fn(async () => false);
+      setStoreCleaner({ busy: () => true, clearing: () => false, clear, unsaved: () => [store.id] });
+      ask.mockResolvedValue({ response: 1 });
+      expect(openStoreWindow(store)).toBeNull();
+      openLoginPage(store);
+      await settled();
+      expect(ask).toHaveBeenCalledOnce();
+      expect(last().message).toBe(LOST);
+      expect(() => createSearchDriver(store)).toThrow('sesji nie udało się wyczyścić — kliknij „otwórz”, żeby spróbować jeszcze raz');
+    });
   });
 
   it('is not started for a window that went while the question was open', async () => {
