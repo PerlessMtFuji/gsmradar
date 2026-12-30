@@ -306,6 +306,17 @@ describe('with a profile on disk', () => {
     expect(memory.file.now?.kept).toEqual(['a', 'b', 'nowa']);
   });
 
+  it('tries a store again when the user wants to be asked later, and writes down no consent', async () => {
+    for (const id of ['a', 'nowa']) database(id, ['plain']);
+    const memory = memoryOf({ tried: ['a'], kept: [] });
+    const { opened, open } = opening();
+    const keep = vi.fn(async () => 'later' as const);
+    expect(await encryptSavedCookies(profile, open, memory, { keep })).toEqual({ stuck: ['a'] });
+    expect([opened.sort(), memory.file.now]).toEqual([['a', 'nowa'], { tried: ['a', 'nowa'], kept: [] }]);
+    await encryptSavedCookies(profile, open, memory, { keep });
+    expect(keep.mock.calls).toHaveLength(2);
+  });
+
   it('forgets a kept store that got encrypted after all', async () => {
     leftBy101('a');
     const memory = memoryOf({ tried: [], kept: ['a'] });

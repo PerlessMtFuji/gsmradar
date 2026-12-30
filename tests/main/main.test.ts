@@ -30,6 +30,9 @@ const app = Object.assign(new EventEmitter(), {
 });
 const openExternal = vi.fn(async () => undefined);
 const openStoreWindow = vi.fn();
+/** Questions asked so far; every one is put off. */
+const questions: unknown[][] = [];
+const showMessageBox = async (...args: unknown[]): Promise<object> => ({ response: questions.push(args) && 2 });
 
 /** The partitions whose data was cleared. */
 const wiped: string[] = [];
@@ -70,7 +73,7 @@ vi.mock('electron', () => ({
   protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
   session: { defaultSession: { clearCache: async () => undefined, protocol: { handle: vi.fn() } }, fromPartition },
   shell: { openExternal },
-  dialog: {},
+  dialog: { showMessageBox },
   Menu: {},
   BaseWindow: class {},
   WebContentsView: class {},
@@ -95,6 +98,7 @@ beforeAll(async () => {
   writeFileSync(join(profile, 'pending-clears.json'), JSON.stringify(['gsmok', 7, '../store-magboss', 'u-porzucona-pl']));
   mkdirSync(diagnostics, { recursive: true });
   writeFileSync(join(diagnostics, 'przekroczenia-czasu.log'), 'gsmok | wysłano: https://gsmok.pl/?q=lcd\n');
+  writeFileSync(join(diagnostics, 'gsmok-20261126-090506.html'), 'x');
   await import('../../src/main/main');
   await vi.waitFor(() => expect(handlers.has(CHANNELS.openRelease)).toBe(true), 10_000);
 }, 30_000);
@@ -128,6 +132,12 @@ it('opens a clicked offer only when it is an address of its store, where the use
   ask(CHANNELS.openStore, store.id, offer);
   expect(openExternal.mock.calls).toEqual([[offer]]);
   expect(openStoreWindow).toHaveBeenCalledTimes(1);
+});
+
+it('asks in its window what to do with whole pages saved by an older version', () => {
+  expect(questions).toEqual([[windows[0], expect.objectContaining({ buttons: ['Usuń', 'Zostaw', 'Zapytaj później'] })]]);
+  expect(existsSync(join(diagnostics, 'gsmok-20261126-090506.html'))).toBe(true);
+  rmSync(join(diagnostics, 'gsmok-20261126-090506.html'));
 });
 
 it('starts without the phrases an older version logged, and lets the window count and remove what is left', () => {

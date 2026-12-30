@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diagnosticsPath, isReport, isStoreUrl, keptLog, spareReports, timeoutLogLine } from '../../src/core/diagnostics';
+import { diagnosticsPath, isOldPage, isReport, isStoreUrl, keptLog, spareReports, timeoutLogLine } from '../../src/core/diagnostics';
 
 describe('diagnosticsPath', () => {
   it('names the file after the store and the local time', () => {
@@ -7,6 +7,13 @@ describe('diagnosticsPath', () => {
   });
   it('does not double the separator when the folder ends with one', () => {
     expect(diagnosticsPath('C:\\d\\', 'gsmok', new Date(2026, 0, 2, 3, 4, 5))).toBe('C:\\d\\gsmok-20260102-030405.json');
+  });
+});
+
+describe('isOldPage', () => {
+  it('knows whole pages the program saved up to 1.0.2, and takes no other file for one', () => {
+    expect(['gsmok-20261126-090507.html', 'u-a-parts-shop-20261126-090507.html'].every(isOldPage)).toBe(true);
+    expect(['gsmok-20261126-090507.json', 'faktura.html', 'Gsmok-20261126-090507.html', '../gsmok-20261126-090507.html', 'przekroczenia-czasu.log'].some(isOldPage)).toBe(false);
   });
 });
 

@@ -117,8 +117,11 @@ export interface MigrationFile {
 export interface MigrationHelp {
   /** Its session waits to be cleared: not to be touched. */
   busy?(storeId: string): boolean;
-  /** Asks the user about the stuck stores before any session is opened; false once their sessions are given up. */
-  keep?(stuck: StuckStores): Promise<boolean>;
+  /**
+   * Asks the user about the stuck stores before any session is opened; false once their sessions are given up, `later` when
+   * the user has not decided: the stores are tried again and asked about at the next start.
+   */
+  keep?(stuck: StuckStores): Promise<boolean | 'later'>;
 }
 
 const databaseOf = (partitions: string, storeId: string): string => join(partitions, STORE_DIR + storeId, 'Network', 'Cookies');
@@ -187,7 +190,8 @@ export async function encryptSavedCookies(
     if (allStuck().length > 0 && keep) {
       try {
         const keeps = await keep(stuck);
-        for (const id of allStuck()) {
+        if (keeps === 'later') toOpen.push(...allStuck());
+        else for (const id of allStuck()) {
           forget(id);
           if (keeps) kept.add(id);
         }

@@ -65,6 +65,13 @@ function hostOf(url: string): string {
   }
 }
 
+/** The report without the names a store gave its elements: less help with a repair, but nothing of the user can be in it. */
+export function withoutNames(report: PageReport): PageReport {
+  const bare = ({ id: _id, classes: _classes, children, ...rest }: PageElement): PageElement =>
+    ({ ...rest, ...(children ? { children: children.map(bare) } : {}) });
+  return { ...report, tree: bare(report.tree) };
+}
+
 export function pageReport(doc: Document, o: { storeId: string; url: string; now: Date }): PageReport {
   let elements = 0;
   let cut = false;

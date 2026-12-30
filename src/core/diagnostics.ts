@@ -21,6 +21,9 @@ export function diagnosticsPath(dir: string, storeId: string, now: Date): string
 /** Whether a file in the diagnostics folder is one the program saved there from a page. */
 export const isReport = (name: string): boolean => REPORT.test(name);
 
+/** Whether it is a whole page saved by a version up to 1.0.2; newer ones save only descriptions. */
+export const isOldPage = (name: string): boolean => isReport(name) && name.endsWith('.html');
+
 /** Which of the files are reports beyond the newest `keep`. */
 export function spareReports(names: string[], keep: number): string[] {
   const stamp = (name: string): string => REPORT.exec(name)![1]!;

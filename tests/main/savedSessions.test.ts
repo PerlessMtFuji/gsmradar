@@ -69,7 +69,7 @@ it('only finishes the clearing when the cookies are not to be encrypted', async 
   expect(withCookieTools).not.toHaveBeenCalled();
 });
 
-it('asks one question about all stuck stores, and by default nothing is lost', async () => {
+it('asks one question about all stuck stores, and no more once they are to be left', async () => {
   const ids = ['gsmok', 'u-elgar-pl', 'u-dawna-pl'];
   ids.forEach(plain);
   write(MEMORY, { tried: ids, kept: [] });
@@ -77,9 +77,9 @@ it('asks one question about all stuck stores, and by default nothing is lost', a
   expect(showMessageBox.mock.calls).toEqual([[
     {
       type: 'warning',
-      buttons: ['Usuń te logowania', 'Zostaw'],
-      defaultId: 1,
-      cancelId: 1,
+      buttons: ['Usuń te logowania', 'Zostaw', 'Zapytaj później'],
+      defaultId: 2,
+      cancelId: 2,
       message: 'Logowania do GSMOK, dawna-pl, Elgar są zapisane na dysku bez szyfrowania i nie udało się tego naprawić.',
     },
   ]]);
@@ -89,13 +89,32 @@ it('asks one question about all stuck stores, and by default nothing is lost', a
   expect(showMessageBox).toHaveBeenCalledTimes(1);
 });
 
+it('takes a closed question for no decision: nothing is lost, and it asks at every start until the cookies are encrypted', async () => {
+  plain('gsmok');
+  write(MEMORY, { tried: ['gsmok'], kept: [] });
+  showMessageBox.mockImplementation(async ({ cancelId }: { cancelId: number }) => ({ response: cancelId }));
+  for (const times of [1, 2]) {
+    await start();
+    expect(showMessageBox).toHaveBeenCalledTimes(times);
+    expect([existsSync(folder('gsmok')), saved(MEMORY)]).toEqual([true, { tried: ['gsmok'], kept: [] }]);
+    // Tried again meanwhile, or the question would never end.
+    expect(withCookieTools).toHaveBeenCalledTimes(times);
+  }
+  const db = new DatabaseSync(join(folder('gsmok'), 'Network', 'Cookies'));
+  db.exec("UPDATE cookies SET value = ''");
+  db.close();
+  await start();
+  expect(showMessageBox).toHaveBeenCalledTimes(2);
+  expect(saved(MEMORY)).toEqual({ tried: [], kept: [] });
+});
+
 it('says of a database it could not read only that, in the same question', async () => {
   for (const id of ['gsmok', 'u-elgar-pl', 'u-dawna-pl']) plain(id);
   for (const id of ['gsmok', 'u-dawna-pl']) writeFileSync(join(folder(id), 'Network', 'Cookies'), 'nie baza '.repeat(200));
   write(MEMORY, { tried: ['gsmok', 'u-dawna-pl'], kept: [] });
   await start();
   const unknown = 'Nie udało się sprawdzić, czy logowania do GSMOK, dawna-pl są zapisane na dysku z szyfrowaniem.';
-  expect(showMessageBox.mock.calls.map(([o]) => o)).toEqual([{ type: 'warning', buttons: ['Usuń te logowania', 'Zostaw'], defaultId: 1, cancelId: 1, message: unknown }]);
+  expect(showMessageBox.mock.calls.map(([o]) => o)).toEqual([{ type: 'warning', buttons: ['Usuń te logowania', 'Zostaw', 'Zapytaj później'], defaultId: 2, cancelId: 2, message: unknown }]);
 
   write(MEMORY, { tried: ['gsmok', 'u-dawna-pl', 'u-elgar-pl'], kept: [] });
   await start();

@@ -1,6 +1,6 @@
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
-import { maskText, pageReport, type PageElement } from '../../src/core/pageReport';
+import { maskText, pageReport, type PageElement, withoutNames } from '../../src/core/pageReport';
 
 const parse = (html: string): Document => new JSDOM(html, { url: 'https://sklep.pl/' }).window.document;
 const now = new Date(2026, 11, 29, 9, 5, 7);
@@ -67,6 +67,16 @@ describe('pageReport', () => {
         ],
       },
     ]);
+  });
+
+  it('can do without the names: only what a page is built of stays', () => {
+    const report = reportOf('<div id="jan-kowalski" class="produkt"><p class="cena" itemprop="price">1 zł</p></div>');
+    const bare = withoutNames(report);
+    expect(JSON.stringify(bare)).not.toMatch(/jan-kowalski|produkt|cena|"id"|"classes"/);
+    expect(bare).toMatchObject({ storeId: 'u-sklep-pl', host: 'sklep.pl', elements: report.elements });
+    expect(bare.tree.children?.[1]?.children).toEqual([{ tag: 'div', children: [{ tag: 'p', itemprop: 'price', text: '0 zł' }] }]);
+    // The report itself is as it was: the user may still choose to save it whole.
+    expect(JSON.stringify(report)).toContain('jan-kowalski');
   });
 
   it('hides the digits of a name with three or more of them', () => {

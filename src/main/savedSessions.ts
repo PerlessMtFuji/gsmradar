@@ -9,6 +9,7 @@ import { tellNotCleared } from './storeWindows';
 const MEMORY = 'cookie-migration.json';
 const REMOVE = 'Usuń te logowania';
 const KEEP = 'Zostaw';
+const LATER = 'Zapytaj później';
 
 const strings = (list: unknown): string[] => (Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string') : []);
 const memory: MigrationFile = {
@@ -26,23 +27,25 @@ const memory: MigrationFile = {
  * program can). Call before any store session is used. `nameOf` knows the stores on the list. Never throws.
  */
 export async function prepareSavedSessions(cleaner: StoreCleaner, nameOf: (id: string) => string | undefined, encrypt: boolean): Promise<void> {
-  cleaner.finishPending();
+  cleaner.finishPending((id) => nameOf(id) !== undefined);
   if (!encrypt) return;
-  const keep = async ({ plain, unreadable }: StuckStores): Promise<boolean> => {
+  const keep = async ({ plain, unreadable }: StuckStores): Promise<boolean | 'later'> => {
     // A store no longer on the list still has an id made of its address.
     const names = (ids: string[]): string => ids.map((id) => nameOf(id) ?? id.replace(/^u-/, '')).join(', ');
     const said: string[] = [];
     if (plain.length > 0) said.push(`Logowania do ${names(plain)} są zapisane na dysku bez szyfrowania i nie udało się tego naprawić.`);
     if (unreadable.length > 0) said.push(`Nie udało się sprawdzić, czy logowania do ${names(unreadable)} są zapisane na dysku z szyfrowaniem.`);
-    const buttons = [REMOVE, KEEP];
+    const buttons = [REMOVE, KEEP, LATER];
     const { response } = await dialog.showMessageBox({
       type: 'warning',
       buttons,
-      defaultId: buttons.indexOf(KEEP),
-      cancelId: buttons.indexOf(KEEP),
+      defaultId: buttons.indexOf(LATER),
+      // Closing the question decides nothing.
+      cancelId: buttons.indexOf(LATER),
       message: said.join(' '),
     });
-    if (response !== buttons.indexOf(REMOVE)) return true;
+    if (response === buttons.indexOf(KEEP)) return true;
+    if (response !== buttons.indexOf(REMOVE)) return 'later';
     if (!cleaner.removeUnused([...plain, ...unreadable])) await tellNotCleared();
     return false;
   };

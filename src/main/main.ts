@@ -11,7 +11,7 @@ import type { Settings } from '../shared/types';
 import { supportedRaw } from '../stores/supported';
 import { RENDERER, registerSchemes, serveAppPages } from './appPages';
 import { runCapture } from './capture';
-import { dropOldLogLines } from './diagnostics';
+import { askAboutOldPages, dropOldLogLines } from './diagnostics';
 import { setPageLangResolver } from './electronDriver';
 import { createMainWindow, registerIpc, startUpdates } from './mainWindow';
 import { runOnboard } from './onboardRun';
@@ -187,6 +187,7 @@ async function main(): Promise<void> {
     mainWindow.focus();
   });
   quitWhenClosed(app, mainWindow, updates);
+  void askAboutOldPages(mainWindow);
 
   if (app.isPackaged) startUsageReports(ipc.getSettings);
 }

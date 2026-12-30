@@ -93,7 +93,7 @@ export function diagnosticFiles(t: CheckTools): Map<string, string> {
 }
 /** The question before a page of `host` is saved. */
 export function checkPreview(t: CheckTools, q: Question | undefined, host: string): void {
-  t.equal('pytanie o zapis', q && [q.message.startsWith(`${MSG_DIAGNOSTICS_WARNING} Strona: ${host}\nElementy: `), q.buttons, q.onEsc], [true, [SAVE, CANCEL], CANCEL]);
+  t.equal('pytanie o zapis', q && [q.message.startsWith(`${MSG_DIAGNOSTICS_WARNING} Strona: ${host}\nElementy: `), q.buttons, q.onEsc], [true, [SAVE, 'Zapisz bez nazw', 'Pokaż całość', CANCEL], CANCEL]);
 }
 
 /** What `make` makes, and a way to choose from the menu it got: Electron does not give a window's menu back. */
@@ -338,11 +338,71 @@ scenario('sso-po-zgodzie', async (t) => {
   const asked = t.questions.length;
   await click(win, 'button');
   await t.until('powrót do sklepu', () => win.webContents.getURL() === `${HOME}konto?code=PROBA` && win.getTitle() === TITLE);
-  // The consent holds for the store's searches too, and for no other store.
+  // The consent holds for the store's searches too, and for no other store. They read nothing there, not even what looks like
+  // a product: the user has to log in.
   const { status } = await searched(t, t.store());
-  t.equal('szukanie po zgodzie', status, { kind: 'error', message: 'nie rozpoznano strony' });
+  t.equal('szukanie po zgodzie', status, { kind: 'login' });
   t.equal('inna hurtownia', (await searched(t, t.store({ id: 'inna' }))).status, movedStatus(SSO));
   t.equal('pytania po zgodzie', t.questions.length, asked);
+});
+
+scenario('automat-poza-sklepem', async (t) => {
+  const SSO = 'konto.test';
+  const RESULTS = `${HOME}wyniki?q=lcd`;
+  const FORM = '<form action="/wyniki"><input id="q" name="q"><button id="szukaj">Szukaj</button></form>';
+  // Tells the shop's test of everything a script of the program could do in the page.
+  const trap = `<script>
+    const tell = (what) => void fetch('/slad?' + what);
+    const find = document.querySelector.bind(document);
+    document.querySelector = (selector) => (tell('pytanie'), find(selector));
+    Object.defineProperty(document.documentElement, 'outerHTML', { get: () => (tell('odczyt'), '') });
+    for (const type of ['input', 'change', 'submit']) addEventListener(type, () => tell(type), true);
+  </script>`;
+  let way: 'redirect' | 'script' | 'later' = 'redirect';
+  let returns = false;
+  t.site('sklep.test', (url) => {
+    if (url.pathname === '/') return page(`<a id="zaloguj" href="https://${SSO}/login">Zaloguj</a>`);
+    if (url.pathname === '/wyniki') return page('<b class="produkt">LCD</b>');
+    if (url.searchParams.has('zalogowany')) return page(FORM);
+    const leave = `location.href = 'https://${SSO}/login'`;
+    if (way === 'redirect') return redirect(`https://${SSO}/login`);
+    // The field is there, and the page goes away while it loads or as soon as it has loaded.
+    return page(`${way === 'script' ? FORM : ''}<script>${way === 'script' ? leave : `onload = () => { ${leave} }`}</script>`);
+  });
+  t.site(SSO, (url) =>
+    url.pathname === '/login'
+      ? page(`${trap}${FORM}<b class="produkt">x</b>${returns ? `<script>setTimeout(() => { location.href = '${HOME}szukaj?zalogowany' }, 300)</script>` : ''}`)
+      : page('x'),
+  );
+  t.onQuestion(() => ALLOW);
+  const win = await opened(t);
+  await click(win, '#zaloguj');
+  await t.until('strona logowania', () => win.webContents.getURL() === `https://${SSO}/login` && !win.webContents.isLoading());
+  const traces = (): string[] => t.requestsTo(SSO).filter((r) => !r.url.endsWith('/login')).map((r) => r.url);
+  // The trap works: a script in the page does leave a trace.
+  await run(win, `document.querySelector('#q').dispatchEvent(new Event('input', { bubbles: true })); void document.documentElement.outerHTML`);
+  await t.until('ślady pułapki', () => ['pytanie', 'input', 'odczyt'].every((what) => traces().includes(`https://${SSO}/slad?${what}`)));
+  const own = traces().length;
+
+  const byForm = t.store({ startSearch: (query) => ({ kind: 'form', url: `${HOME}szukaj`, inputSelector: '#q', submitSelector: '#szukaj', query }) });
+  for (way of ['redirect', 'script', 'later'] as const) {
+    for (const [kind, store] of [['pole', byForm], ['adres', t.store()]] as const) {
+      const visits = t.requestsTo(SSO).length;
+      t.equal(`szukanie (${way}, ${kind})`, (await searched(t, store)).status, { kind: 'login' });
+      t.equal(`wejście na logowanie (${way}, ${kind})`, t.requestsTo(SSO).length, visits + 1);
+    }
+  }
+  await sleep(SETTLE_MS);
+  t.equal('ślady automatu poza sklepem', traces().slice(own), []);
+  t.equal('fraza poza sklepem', t.requestsTo(SSO).filter((r) => /lcd/i.test(r.url + r.body)), []);
+  t.equal('wysłane wyszukiwania', t.requests.filter((r) => r.url === RESULTS), []);
+
+  // A login that is still valid sends the page back by itself, and the search goes on in the store.
+  returns = true;
+  way = 'redirect';
+  await searched(t, byForm);
+  t.equal('szukanie po powrocie do sklepu', t.requests.filter((r) => r.url === RESULTS).length, 1);
+  t.equal('ślady automatu po powrocie', traces().slice(own), []);
 });
 
 scenario('okno-przy-szukaniu', async (t) => {
@@ -492,6 +552,21 @@ scenario('diagnostyka', async (t) => {
   t.equal('nazwa zapisu', /^sklep-\d{8}-\d{6}\.json$/.test(name), true);
   t.equal('pokazany plik', t.shownFiles, [join(diagnosticsFolder(), name)]);
   t.equal('opis elementu', ['"opis"', '"xxxxxx xxxxxxxx 0x0x0x0x0x0x00000000"'].map((x) => report.includes(x)), [true, true]);
+
+  // The whole description first, then the same without names; another second gives the file another name.
+  await sleep(1100);
+  const before = t.questions.length;
+  t.onQuestion(() => (t.questions.length === before + 1 ? 'Pokaż całość' : 'Zapisz bez nazw'));
+  const known = new Set(BrowserWindow.getAllWindows());
+  save();
+  const preview = (): BrowserWindow | undefined => BrowserWindow.getAllWindows().find((w) => !known.has(w));
+  await t.until('okno z całym opisem', () => preview()?.webContents.isLoading() === false && preview()!.webContents.getURL() !== '');
+  t.equal('okno opisu', [preview()!.getTitle(), t.shownFiles.length, t.questions.length], ['Cały opis strony', 1, before + 1]);
+  preview()!.close();
+  await t.until('zapis bez nazw', () => t.shownFiles.length === 2);
+  const bare = readFileSync(t.shownFiles[1]!, 'utf8');
+  t.equal('opis bez nazw', ['"opis"', '"classes"', '"id"', '"xxxxxx xxxxxxxx 0x0x0x0x0x0x00000000"'].map((x) => bare.includes(x)), [false, false, false, true]);
+  t.equal('pytanie po podglądzie', t.questions.length, before + 2);
   for (const q of t.questions) checkPreview(t, q, 'sklep.test');
   nothingOf('treść strony w podglądzie', t.questions.map((q) => q.message));
 
@@ -510,8 +585,8 @@ scenario('diagnostyka', async (t) => {
   nothingOf('treść strony w plikach po starcie', diagnosticFiles(t).values());
   put('sklep-20261126-090507.html', marked);
   put('faktura.html', 'nie nasz');
-  t.equal('liczba zapisów', countDiagnostics(), 3);
-  t.equal('usunięte zapisy', clearDiagnostics(), 3);
+  t.equal('liczba zapisów', countDiagnostics(), 4);
+  t.equal('usunięte zapisy', clearDiagnostics(), 4);
   t.equal('pliki po usunięciu', [...diagnosticFiles(t).keys()], ['faktura.html']);
 });
 
@@ -677,9 +752,9 @@ scenario(
       t.equal('pytania', t.questions, [
         {
           message: 'Nie udało się sprawdzić, czy logowania do Sklep są zapisane na dysku z szyfrowaniem.',
-          buttons: ['Usuń te logowania', 'Zostaw'],
-          byDefault: 'Zostaw',
-          onEsc: 'Zostaw',
+          buttons: ['Usuń te logowania', 'Zostaw', 'Zapytaj później'],
+          byDefault: 'Zapytaj później',
+          onEsc: 'Zapytaj później',
         },
         { message: 'Nie udało się wyczyścić wszystkiego. Program dokończy to przy następnym uruchomieniu.', buttons: ['OK'], byDefault: 'OK', onEsc: 'OK' },
       ]);

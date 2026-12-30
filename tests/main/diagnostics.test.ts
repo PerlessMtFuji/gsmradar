@@ -2,21 +2,42 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 let documents = '';
+let userData = '';
 const showItemInFolder = vi.fn();
 const showMessageBox = vi.fn(async (..._args: unknown[]) => ({ response: 0 }));
+type Serve = (request: { url: string }) => Response;
+let serve: Serve | undefined;
+const partitions: string[] = [];
+/** Windows that show a whole report. */
+const previews: Preview[] = [];
+class Preview extends EventEmitter {
+  address = '';
+  webContents = { loadURL: async (url: string): Promise<void> => void (this.address = url) };
+  constructor(readonly options: Electron.BrowserWindowConstructorOptions) {
+    super();
+    previews.push(this);
+  }
+  setMenu(): void {}
+}
 vi.mock('electron', () => ({
-  app: { getPath: (name: string) => (name === 'documents' ? documents : '') },
+  app: { getPath: (name: string) => (name === 'documents' ? documents : userData) },
   dialog: { showMessageBox },
   shell: { showItemInFolder },
-  BrowserWindow: class {},
+  BrowserWindow: Preview,
   WebContentsView: class {},
-  session: {},
+  session: {
+    fromPartition: (name: string) => {
+      partitions.push(name);
+      return { protocol: { isProtocolHandled: () => false, handle: (_scheme: string, answer: Serve) => void (serve = answer) } };
+    },
+  },
 }));
 
-const { clearDiagnostics, countDiagnostics, dropOldLogLines, logTimeout, saveForDiagnostics } = await import('../../src/main/diagnostics');
+const { askAboutOldPages, clearDiagnostics, countDiagnostics, dropOldLogLines, logTimeout, saveForDiagnostics } = await import('../../src/main/diagnostics');
 
 const LOG = 'przekroczenia-czasu.log';
 const OLD_LINE = '2026-12-11 10:54:01 | gsmok | „s23” | strona nie otworzyła się w 15 s | wysłano: https://gsmok.pl/?q=s23\n';
@@ -31,10 +52,14 @@ const report = (i: number, ext = 'json'): string => `gsmok-20260101-0000${String
 
 beforeEach(() => {
   documents = mkdtempSync(join(tmpdir(), 'gsmradar-diagnostyka-'));
+  userData = mkdtempSync(join(tmpdir(), 'gsmradar-dane-'));
+  previews.length = 0;
   showItemInFolder.mockClear();
-  showMessageBox.mockClear();
+  showMessageBox.mockReset().mockResolvedValue({ response: 0 });
 });
-afterEach(() => rmSync(documents, { recursive: true, force: true }));
+afterEach(() => {
+  for (const dir of [documents, userData]) rmSync(dir, { recursive: true, force: true });
+});
 
 describe('logTimeout', () => {
   it('adds a line, dropping those of older versions', () => {
@@ -86,7 +111,9 @@ describe('countDiagnostics and clearDiagnostics', () => {
 });
 
 describe('saveForDiagnostics', () => {
-  const win = {} as Electron.BaseWindow;
+  let gone = false;
+  const win = { isDestroyed: () => gone } as Electron.BaseWindow;
+  beforeEach(() => void (gone = false));
   const pageOf = (html: string) =>
     ({ executeJavaScript: vi.fn(async () => ({ html, url: 'https://sklep.pl/szukaj?q=lcd' })) }) as unknown as Electron.WebContents;
 
@@ -96,9 +123,9 @@ describe('saveForDiagnostics', () => {
     const [parent, question] = showMessageBox.mock.calls[0] as [unknown, Electron.MessageBoxOptions];
     expect(parent).toBe(win);
     expect(question).toMatchObject({
-      buttons: ['Zapisz', 'Anuluj'],
-      cancelId: 1,
-      defaultId: 1,
+      buttons: ['Zapisz', 'Zapisz bez nazw', 'Pokaż całość', 'Anuluj'],
+      cancelId: 3,
+      defaultId: 3,
       message: 'Plik opisuje budowę strony. Teksty i liczby są zamaskowane, ale obejrzyj go przed wysłaniem.',
     });
     expect(question.detail).toContain('sklep.pl\n');
@@ -114,10 +141,56 @@ describe('saveForDiagnostics', () => {
   });
 
   it('saves nothing when the user says no', async () => {
-    showMessageBox.mockResolvedValueOnce({ response: 1 });
+    showMessageBox.mockResolvedValueOnce({ response: 3 });
     await saveForDiagnostics(win, 'u-sklep-pl', pageOf('<p>x</p>'));
     expect(readdirSync(documents)).toEqual([]);
     expect(showItemInFolder).not.toHaveBeenCalled();
+  });
+
+  it('saves it without the names in the code of the page when the user prefers', async () => {
+    showMessageBox.mockResolvedValueOnce({ response: 1 });
+    await saveForDiagnostics(win, 'u-sklep-pl', pageOf('<p id="jan-kowalski" class="cena">x</p>'));
+    const [name = ''] = files();
+    expect(read(name)).not.toMatch(/jan-kowalski|cena/);
+    expect(JSON.parse(read(name))).toMatchObject({ host: 'sklep.pl', elements: 4 });
+  });
+
+  it('shows the whole report in a window that runs nothing and reaches no site, then asks again', async () => {
+    showMessageBox.mockResolvedValueOnce({ response: 2 });
+    const wc = pageOf(`<p id="jan-kowalski">x</p>${'<i></i>'.repeat(50)}`);
+    const saving = saveForDiagnostics(win, 'u-sklep-pl', wc);
+    await vi.waitFor(() => expect(previews).toHaveLength(1));
+    const [preview] = previews;
+    expect(preview!.options).toMatchObject({ parent: win, webPreferences: { sandbox: true, javascript: false } });
+    // Kept in memory only.
+    expect(partitions.at(-1)).not.toMatch(/^persist:/);
+    const answer = serve!({ url: preview!.address });
+    expect(answer.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+    const shown = await answer.text();
+    expect(serve!({ url: 'https://obcy.example/' }).status).toBe(404);
+    expect(showMessageBox).toHaveBeenCalledTimes(1);
+    expect(readdirSync(documents)).toEqual([]);
+
+    preview!.emit('closed');
+    await saving;
+    expect(showMessageBox).toHaveBeenCalledTimes(2);
+    expect(showMessageBox.mock.calls[1]).toEqual(showMessageBox.mock.calls[0]);
+    expect(read(files()[0]!)).toBe(shown);
+    expect(shown).toContain('jan-kowalski');
+    // The page was read once: what was looked at is what was saved.
+    expect(wc.executeJavaScript).toHaveBeenCalledTimes(1);
+    expect(serve!({ url: preview!.address }).status).toBe(404);
+  });
+
+  it('asks nothing more once the window is gone', async () => {
+    showMessageBox.mockResolvedValueOnce({ response: 2 });
+    const saving = saveForDiagnostics(win, 'u-sklep-pl', pageOf('<p>x</p>'));
+    await vi.waitFor(() => expect(previews).toHaveLength(1));
+    gone = true;
+    previews[0]!.emit('closed');
+    await saving;
+    expect(showMessageBox).toHaveBeenCalledTimes(1);
+    expect(readdirSync(documents)).toEqual([]);
   });
 
   it('says when the file could not be saved, and removes no older one', async () => {
@@ -142,5 +215,60 @@ describe('saveForDiagnostics', () => {
     await saveForDiagnostics(win, 'u-sklep-pl', pageOf('<p>x</p>'));
     expect(files()).toHaveLength(20);
     expect(files().some((f) => f.startsWith('u-sklep-pl-'))).toBe(true);
+  });
+});
+
+describe('askAboutOldPages', () => {
+  const win = {} as Electron.BrowserWindow;
+  const [REMOVE, KEEP, LATER] = [0, 1, 2];
+  const answer = (response: number): unknown => showMessageBox.mockResolvedValue({ response });
+
+  it('says nothing when there are none', async () => {
+    await askAboutOldPages(win);
+    put(report(1));
+    put('faktura.html');
+    await askAboutOldPages(win);
+    expect(showMessageBox).not.toHaveBeenCalled();
+  });
+
+  it('removes the pages, and nothing else, when the user agrees', async () => {
+    for (const name of [report(1), report(2, 'html'), report(3, 'html'), 'faktura.html', LOG]) put(name);
+    answer(REMOVE);
+    await askAboutOldPages(win);
+    expect(showMessageBox.mock.calls).toEqual([[win, {
+      type: 'question',
+      buttons: ['Usuń', 'Zostaw', 'Zapytaj później'],
+      defaultId: LATER,
+      cancelId: LATER,
+      message: 'Usunąć stare zapisy stron hurtowni?',
+      detail: 'Starsza wersja programu zapisała w folderze Dokumenty\\GSMRadar\\diagnostyka całe strony (plików: 2). Mogą być w nich Twoje dane z hurtowni. Program już ich nie potrzebuje.',
+    }]]);
+    expect(files()).toEqual(['faktura.html', report(1), LOG]);
+    await askAboutOldPages(win);
+    expect(showMessageBox).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks no more once they are to stay, and again when put off', async () => {
+    put(report(1, 'html'));
+    answer(LATER);
+    await askAboutOldPages(win);
+    expect(readdirSync(userData)).toEqual([]);
+    answer(KEEP);
+    await askAboutOldPages(win);
+    await askAboutOldPages(win);
+    expect(showMessageBox).toHaveBeenCalledTimes(2);
+    expect(files()).toEqual([report(1, 'html')]);
+  });
+
+  it('never stops the program', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    put(report(1, 'html'));
+    showMessageBox.mockRejectedValue(new Error('brak okna'));
+    await expect(askAboutOldPages(win)).resolves.toBeUndefined();
+    answer(KEEP);
+    rmSync(userData, { recursive: true });
+    writeFileSync(userData, 'nie folder');
+    await expect(askAboutOldPages(win)).resolves.toBeUndefined();
+    log.mockRestore();
   });
 });
