@@ -29,7 +29,9 @@ export type UpdateState =
   | { kind: 'downloading'; version: string }
   | { kind: 'ready'; version: string }
   /** There is a newer version the program may not install itself. */
-  | { kind: 'available'; version: string };
+  | { kind: 'available'; version: string }
+  /** The version was downloaded, but the publisher's signature is missing or wrong. */
+  | { kind: 'rejected'; version: string };
 
 /** What the main window may ask the main process to do (exposed as `window.api`). */
 export interface Api {

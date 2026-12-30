@@ -12,6 +12,8 @@ interface Row {
   buttons: [className: string, text: string][];
 }
 
+const rejectedText = (version: string): string => `Wersja ${version} nie ma prawidłowego podpisu wydawcy.`;
+
 function rowsOf({ update, countNotice }: BannerView): Row[] {
   const rows: Row[] = [];
   if (update.kind === 'ready') {
@@ -26,6 +28,13 @@ function rowsOf({ update, countNotice }: BannerView): Row[] {
       key: `available ${update.version}`,
       text: `Jest nowa wersja ${update.version}. Pobierz ją ze strony wydania.`,
       buttons: [['banner-release', 'Otwórz stronę wydania']],
+    });
+  }
+  if (update.kind === 'rejected') {
+    rows.push({
+      key: `rejected ${update.version}`,
+      text: `${rejectedText(update.version)} Program jej nie zainstalował. Nie pobieraj jej ręcznie.`,
+      buttons: [],
     });
   }
   if (countNotice) {
@@ -86,6 +95,8 @@ export function updateText(s: UpdateState): string {
       return `Wersja ${s.version} jest gotowa.`;
     case 'available':
       return `Jest nowa wersja ${s.version}.`;
+    case 'rejected':
+      return rejectedText(s.version);
     case 'failed':
       return 'Nie udało się sprawdzić. Spróbuj później.';
   }

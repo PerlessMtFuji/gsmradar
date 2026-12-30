@@ -37,6 +37,13 @@ describe('renderBanner', () => {
     expect(buttons()).toEqual(['Otwórz stronę wydania']);
   });
 
+  it('warns about a version with a wrong signature and gives no way to it', () => {
+    renderBanner(banner, { update: { kind: 'rejected', version: '1.2.3' }, countNotice: false });
+    expect(banner.hidden).toBe(false);
+    expect(rows()).toEqual(['Wersja 1.2.3 nie ma prawidłowego podpisu wydawcy. Program jej nie zainstalował. Nie pobieraj jej ręcznie.']);
+    expect(buttons()).toEqual([]);
+  });
+
   it('replaces the ready row when that same version could not be installed', () => {
     renderBanner(banner, { update: { kind: 'ready', version: '1.2.3' }, countNotice: false });
     renderBanner(banner, { update: newer, countNotice: false });
@@ -87,6 +94,7 @@ describe('updateText', () => {
     [{ kind: 'downloading', version: '1.1.0' }, 'Pobieram wersję 1.1.0…'],
     [{ kind: 'ready', version: '1.1.0' }, 'Wersja 1.1.0 jest gotowa.'],
     [{ kind: 'available', version: '1.2.3' }, 'Jest nowa wersja 1.2.3.'],
+    [{ kind: 'rejected', version: '1.2.3' }, 'Wersja 1.2.3 nie ma prawidłowego podpisu wydawcy.'],
     [{ kind: 'failed' }, 'Nie udało się sprawdzić. Spróbuj później.'],
   ])('%o', (state, text) => expect(updateText(state)).toBe(text));
 });

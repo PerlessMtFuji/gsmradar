@@ -1,6 +1,6 @@
 import type { AppUpdater, UpdateDownloadedEvent } from 'electron-updater';
 import { fileSha512, signatureValid } from '../core/updateSignature';
-import type { UpdateSource } from '../core/updates';
+import type { Installed, UpdateSource } from '../core/updates';
 
 /** electron-updater sends a random id that stays with the installation; this one is the same for everybody. */
 const SHARED_ID = '00000000-0000-0000-0000-000000000000';
@@ -41,9 +41,12 @@ export function configureUpdater(u: AppUpdater, keys: readonly string[]): Update
     },
     async install(restart) {
       const checked = downloaded;
-      if (!checked || !(await verified(checked, keys)) || checked !== downloaded) return false;
-      let started = true;
-      const failed = (): void => void (started = false);
+      if (!checked) return 'failed';
+      const ok = await verified(checked, keys);
+      if (checked !== downloaded) return 'failed';
+      if (!ok) return 'rejected';
+      let started: Installed = 'started';
+      const failed = (): void => void (started = 'failed');
       u.on('error', failed);
       try {
         u.quitAndInstall(true, restart);
@@ -51,7 +54,7 @@ export function configureUpdater(u: AppUpdater, keys: readonly string[]): Update
         await new Promise((resolve) => setImmediate(resolve));
         return started;
       } catch {
-        return false;
+        return 'failed';
       } finally {
         u.off('error', failed);
       }
@@ -65,7 +68,7 @@ export function configureUpdater(u: AppUpdater, keys: readonly string[]): Update
         downloaded = info;
         const ok = await verified(info, keys);
         // A newer version found meanwhile speaks for itself.
-        if (info === downloaded) cb({ type: ok ? 'downloaded' : 'unverified', version: info.version });
+        if (info === downloaded) cb({ type: ok ? 'downloaded' : 'rejected', version: info.version });
       });
       u.on('update-not-available', () => cb({ type: 'none' }));
       u.on('error', () => cb({ type: 'error' }));
@@ -80,7 +83,7 @@ export function noUpdates(): UpdateSource {
     async check() {
       tell({ type: 'none' });
     },
-    install: async () => false,
+    install: async () => 'failed',
     on(cb) {
       tell = cb;
     },

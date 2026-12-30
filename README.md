@@ -9,14 +9,24 @@ Wspierane, sprawdzone bez logowania (17): a-parts.shop, arm-tel.sklep2.pl, el-te
 ## Instalacja
 
 Pobierz `GSMRadar-Setup-….exe` z [wydań na GitHubie](https://github.com/PerlessMtFuji/gsmradar/releases) i uruchom.
-Instalator nie jest podpisany, więc Windows pokaże okno „System Windows ochronił ten komputer”. Kliknij **Więcej informacji**,
-a potem **Uruchom mimo to**. Program instaluje się tylko dla Twojego konta i nie wymaga uprawnień administratora.
+Repozytorium jest teraz prywatne, więc wydania widzi tylko osoba, która ma do niego dostęp.
+
+Instalator nie ma płatnego podpisu Windows i nie będzie go miał, więc Windows pokaże okno „System Windows ochronił ten komputer”. Kliknij **Więcej informacji**,
+a potem **Uruchom mimo to**. To ostrzeżenie nie sprawdza, skąd masz plik, więc uruchamiaj tylko instalator pobrany ze strony
+wydań. Możesz porównać jego sumę SHA-256 (`Get-FileHash plik.exe` w PowerShellu) z tą, którą GitHub pokazuje przy pliku. Program instaluje się tylko dla Twojego konta i nie wymaga uprawnień administratora.
 
 ### Aktualizacje
 
-Program sam sprawdza po starcie i co 4 godziny, czy jest nowsza wersja, i pobiera ją w tle. Gdy jest gotowa, nad wynikami
-pojawia się pasek z przyciskiem **Uruchom ponownie**. Bez klikania zainstaluje się przy zamknięciu programu. Program nigdy
-nie uruchamia się ponownie sam, a ustawienia i logowania do hurtowni zostają.
+Program sam sprawdza po starcie i co 4 godziny, czy jest nowsza wersja. Dopóki repozytorium jest prywatne, nie może tego
+sprawdzić, więc nowe wersje instaluje się ręcznie.
+
+Program sam pobiera i instaluje tylko aktualizację podpisaną kluczem wydawcy. Klucz publiczny jest wbudowany w program:
+
+- **Program ma klucz.** Nowa wersja pobiera się w tle, a gdy jest gotowa, nad wynikami pojawia się pasek z przyciskiem
+  **Uruchom ponownie**. Bez klikania zainstaluje się przy zamknięciu programu. Program nigdy nie uruchamia się ponownie sam,
+  a ustawienia i logowania do hurtowni zostają.
+- **Podpis się nie zgadza.** Program nie instaluje tej wersji i ostrzega o niej. Nie pobieraj jej wtedy ręcznie.
+- **Program nie ma klucza** (własna kompilacja z pustą listą kluczy). Mówi tylko, że jest nowa wersja, i otwiera stronę wydania.
 
 W ustawieniach, w grupie **Program**, widać numer wersji i jest przycisk **Sprawdź aktualizacje**.
 
@@ -30,7 +40,7 @@ wypadek ponownej instalacji. Zapisy diagnostyczne w `Dokumenty\GSMRadar` zostaj�
 1. Przy pierwszym uruchomieniu zaznacz swoje hurtownie na arkuszu „Wybierz swoje hurtownie” i kliknij **Gotowe**. Nic nie jest zaznaczone z góry, a na początek nie musisz się nigdzie logować. Pod nazwą widać wyjątki: „ceny tylko po zalogowaniu” i ceny w obcej walucie. Wybór zmienisz później przyciskiem **Hurtownie i ustawienia**.
 2. Wpisz frazę (np. `lcd iphone 13`) i naciśnij Enter. Przed pierwszym szukaniem możesz też kliknąć jeden z dwóch przykładów pod polem.
 3. Wyniki ze wszystkich wybranych hurtowni pojawiają się na jednej liście, od najtańszych. Kolumna „Twoje hurtownie” pokazuje stan każdej hurtowni — najpierw te, które coś znalazły.
-4. Kliknięcie wiersza otwiera stronę produktu w Twojej domyślnej przeglądarce — tam, gdzie zwykle jesteś zalogowany i kupujesz. Wyłączysz to w ustawieniach ⚙ („Otwieraj oferty w mojej przeglądarce”); oferta otwiera się wtedy w oknie hurtowni w programie.
+4. Kliknięcie wiersza otwiera stronę produktu w Twojej domyślnej przeglądarce — tam, gdzie zwykle jesteś zalogowany i kupujesz. Wyłączysz to w ustawieniach ⚙ („Otwieraj oferty w mojej przeglądarce”); oferta otwiera się wtedy w oknie hurtowni w programie. Adres dla przeglądarki nie zawiera znanych parametrów sesji, a gdy sklep trzyma sesję w samej ścieżce adresu, oferta otworzy się w oknie hurtowni.
 5. Kliknięcie hurtowni w kolumnie „Twoje hurtownie” zostawia na liście tylko jej oferty; ponowne kliknięcie albo „pokaż wszystkie” nad listą przywraca resztę. Przycisk „otwórz” obok nazwy otwiera okno hurtowni w programie.
 
 Oferty są podzielone na **Oryginały**, **Zamienniki** i **Używane**. Oryginałem jest oferta, która mówi to w tytule (oryginał, OEM, genuine, service pack, numer części producenta); tytuł bez takiego słowa to zamiennik.
@@ -60,6 +70,8 @@ Karta wraca przy kolejnych szukaniach, także po ponownym uruchomieniu, dopóki 
 
 Gdy karty już nie ma albo program nie umie sprawdzić logowania w danej hurtowni, kliknij „otwórz” przy hurtowni w kolumnie „Twoje hurtownie”, zaloguj się w jej oknie i wyszukaj jeszcze raz. Menu okna każdej hurtowni ma też pozycję **Strona logowania**; w 17 wspieranych i w Mobileparts otwiera ona stronę główną, bo program nie zna tam osobnego adresu logowania.
 
+Tytuł okna hurtowni zaczyna się od adresu otwartej strony. Nie mówi jednak, skąd pochodzi każdy formularz i ramka na niej. Gdy strona chce przejść do innej witryny, program najpierw pyta. Na stronie zewnętrznego logowania, na którą pozwolisz, program niczego nie wyszukuje i nie czyta wyników; jeśli szukanie tam utknie, hurtownia pokaże stan `zaloguj`.
+
 Program nie zna Twoich haseł — pamięta tylko sesję, tak jak przeglądarka. Logowanie w programie jest potrzebne tylko po to, żeby lista pokazywała Twoje ceny; kupować możesz w swojej przeglądarce. **Wyczyść sesję** w menu wylogowuje.
 
 Ciasteczka, w których sklepy zwykle trzymają sesję, są na dysku zaszyfrowane kluczem Twojego konta Windows, więc skopiowane na inny komputer są bezużyteczne. Wyjątkiem mogą być nieliczne nietypowe ciasteczka z wersji 1.0.1 i starszych, których nie da się zapisać ponownie bez zmian. Inne dane zapisane przez stronę sklepu (np. local storage) nie są szyfrowane. Nic z tego nie chroni przed złośliwym programem uruchomionym na Twoim koncie.
@@ -79,7 +91,7 @@ Stany na pasku: `zaloguj` (sesja wygasła), `wymaga weryfikacji` (sklep pokazał
 5. Program zaznaczy pierwszy produkt, jego nazwę i cenę. Jeśli się zgadza, kliknij **Tak**. Jeśli nie, kliknij **Nie**, wybierz, co jest złe, i wskaż właściwe miejsce kliknięciem po lewej.
 6. Odpowiedz, czy cena na stronie jest już z VAT (brutto), czy bez (netto). Możesz też odpowiedzieć **Nie wiem** — ceny tej hurtowni będą wtedy pokazywane osobno, bez przeliczania. Jeśli sklep sam podpisuje cenę, program tylko to potwierdzi.
 7. Wyszukaj drugą część. Program sprawdzi, czy odczytuje ją tak samo dobrze.
-8. Na koniec zobaczysz podsumowanie. Kliknij **Dodaj hurtownię**. Przycisk **Przerwij dodawanie** jest w każdym kroku — nic wtedy nie zostaje zapisane.
+8. Na koniec zobaczysz podsumowanie. Kliknij **Dodaj hurtownię**. Przycisk **Przerwij dodawanie** jest w każdym kroku — nic wtedy nie zostaje zapisane. Jeśli program zamknie się w trakcie, przy następnym uruchomieniu usunie niedokończone logowanie tej hurtowni.
 
 Dodaną hurtownię znajdziesz w Ustawieniach. Przy niej są przyciski:
 - **Naucz od nowa** — gdy sklep zmienił wygląd i ceny źle się czytają. Logowanie zostaje.
@@ -124,15 +136,17 @@ Licznik go nie zapisuje.
 
 W oknie hurtowni wyszukaj cokolwiek ręcznie i wybierz **Zapisz stronę do diagnostyki**.
 Plik trafia do `Dokumenty\GSMRadar\diagnostyka` — na jego podstawie poprawia się wtyczkę.
-Zapis może zawierać Twoje ceny hurtowe i dane konta, więc nie udostępniaj go publicznie.
+Zapis to opis budowy strony, bez jej treści, ale nazwy z kodu strony mogą zawierać np. Twoje nazwisko. Przed zapisem możesz
+obejrzeć go w całości (**Pokaż całość**) albo zapisać bez tych nazw (**Zapisz bez nazw**). Wersje do 1.0.2 zapisywały całe strony,
+z cenami i danymi konta; jeśli takie pliki zostały, program zapyta po starcie, czy je usunąć. Nie udostępniaj zapisów publicznie.
 
 ## Dla programisty
 
 ```
-npm install
+npm ci             # dokładnie te wersje paczek, które są w package-lock.json
 npm run dev        # uruchom z podglądem zmian
 npm test           # testy
-npm run dist       # instalator Windows w dist/
+npm run dist       # instalator Windows w dist/; odmówi, gdy paczki nie zgadzają się z package-lock.json
 ```
 
 Program uruchomiony z projektu ma osobny profil `%APPDATA%\gsmradar-dev` z własnymi logowaniami i ustawieniami. Nie kieruj go
@@ -143,14 +157,22 @@ Z tego samego powodu nie wyłączaj `enableCookieEncryption` w `package.json` �
 
 `npm run dist` buduje instalator tylko u Ciebie. Wydanie dla użytkowników:
 
+0. Tylko raz: `npm run klucz` tworzy klucz do podpisywania aktualizacji (Ed25519, za darmo). Klucz prywatny, zabezpieczony
+   hasłem, trafia do `%USERPROFILE%\.gsmradar\klucz-wydan.pem`, a klucz publiczny wypisany na ekranie dopisz do
+   `src/main/updateKeys.ts`. Zrób kopię klucza prywatnego poza komputerem. Warto od razu utworzyć drugi, zapasowy:
+   `npm run klucz -- D:\gdzies\zapasowy.pem`. Kto zgubi wszystkie klucze, nie wyda już aktualizacji, którą przyjmą
+   zainstalowane programy. Inny plik klucza wskazuje zmienna `GSMRADAR_KEY`. Klucz publiczny z istniejącego pliku
+   pokaże jeszcze raz `npm run klucz:publiczny -- <plik>`.
 1. Podnieś `version` w `package.json` (postać `1.2.3`) i zacommituj wszystko.
 2. Oznacz ten commit i wypchnij go razem z tagiem: `git tag v1.2.3`, `git push origin HEAD v1.2.3`.
-3. `npm run release` — sprawdza adres licznika, niezacommitowane zmiany, wersję i tag, uruchamia testy, buduje i wysyła na
-   GitHuba jeden **szkic** wydania z plikami `.exe`, `.exe.blockmap` i `latest.yml`. Potrzebuje programu `gh` z zalogowanym kontem.
+3. `npm run release` — sprawdza adres licznika, klucz, niezacommitowane zmiany, wersję i tag, instaluje paczki od nowa
+   (`npm ci`), uruchamia kontrolę typów, audyt npm, testy i próby na Electronie, buduje, pyta o hasło klucza i podpisuje. Potem
+   sprawdza podpis, przełączniki i wersję Electrona w gotowym programie i wysyła na GitHuba jeden **szkic** wydania z plikami `.exe`, `.exe.blockmap` i `latest.yml`. Potrzebuje programu `gh` z zalogowanym kontem.
 4. Obejrzyj szkic na GitHubie i kliknij **Publish release**. Dopiero wtedy programy użytkowników zobaczą nową wersję.
 
 Nie zmieniaj `name` ani `appId` w `package.json`: od nich zależy folder z ustawieniami i logowaniami użytkowników.
-Aktualizacje nie są podpisane, więc ich bezpieczeństwo zależy od konta na GitHubie — włącz w nim logowanie dwuskładnikowe.
+Wersja 1.0.2 i starsze nie sprawdzają podpisu, więc przy przejściu z nich bezpieczeństwo zależy od konta na GitHubie — włącz
+w nim logowanie dwuskładnikowe. Aktualizacje działają tylko wtedy, gdy wydania są publiczne; nigdy nie wbudowuj w program tokenu GitHuba.
 
 Ile osób używa programu: `npm run licznik` (opis w `licznik/README.md`).
 
@@ -211,5 +233,5 @@ błędzie (brak pliku, zły kształt) kończy się kodem 1 i nie zmienia `resour
 
 ## Licencja
 
-Kod jest dostępny publicznie na licencji [PolyForm Shield 1.0.0](LICENSE.md). Wolno go używać, także w pracy serwisu, zmieniać
+Kod jest na licencji [PolyForm Shield 1.0.0](LICENSE.md). Wolno go używać, także w pracy serwisu, zmieniać
 i przekazywać dalej. Nie wolno wydawać z niego programu, który konkuruje z tym, nawet za darmo. To nie jest licencja open source.

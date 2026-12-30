@@ -16,8 +16,10 @@
     "check:electron": "electron-vite build && node scripts/electron-check.mjs",
     "audit:gate": "node scripts/audit-gate.mjs",
     "licznik": "npx wrangler d1 execute gsmradar-licznik --remote --config licznik/wrangler.jsonc --command \"SELECT period, count FROM (SELECT period, count, ROW_NUMBER() OVER (PARTITION BY length(period) ORDER BY period DESC) AS n FROM counts) WHERE n BETWEEN 1 AND 31 ORDER BY length(period), period DESC\"",
-    "dist": "electron-vite build && electron-builder --win nsis --x64 --publish never",
-    "release": "node scripts/check-release.mjs && npm test && npm run dist && node scripts/publish-draft.mjs"
+    "dist": "node scripts/check-modules.mjs && electron-vite build && electron-builder --win nsis --x64 --publish never",
+    "klucz": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/sign-release.mjs --nowy-klucz",
+    "klucz:publiczny": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/sign-release.mjs --klucz-publiczny",
+    "release": "node scripts/check-release.mjs && npm ci && npm run typecheck && npm run audit:gate && npm test && npm run check:electron && npm run dist && node scripts/sign-release.mjs && node scripts/publish-draft.mjs"
   },
   "devDependencies": {
     "@electron/fuses": "^1.8.0",

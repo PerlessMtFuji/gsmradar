@@ -3,16 +3,21 @@ import type { UpdateState } from '../shared/api';
 /** How long closing the program may wait for the installer to be checked and started. */
 export const FINISH_TIMEOUT_MS = 15_000;
 
+/** `rejected`: the file is not one the publisher signed; `failed`: there was nothing to start, or it did not start. */
+export type Installed = 'started' | 'rejected' | 'failed';
+
 export interface UpdateSource {
   /** Looks for a newer version and starts downloading one it finds; the outcome comes through `on`. */
   check(): Promise<void>;
   /**
    * Checks the downloaded file once more and starts its installer, which starts the program again when `restart`.
-   * False when nothing was started.
    */
-  install(restart: boolean): Promise<boolean>;
-  /** `unverified` = there is a newer version, but without the publisher's signature the program must not install it. */
-  on(cb: (e: { type: 'available' | 'downloaded' | 'unverified'; version: string } | { type: 'none' | 'error' }) => void): void;
+  install(restart: boolean): Promise<Installed>;
+  /**
+   * `unverified` = there is a newer version, but this program has no key to check it with, so it must not install it;
+   * `rejected` = it was downloaded and the publisher's signature is missing or wrong.
+   */
+  on(cb: (e: { type: 'available' | 'downloaded' | 'unverified' | 'rejected'; version: string } | { type: 'none' | 'error' }) => void): void;
 }
 
 export interface Updates {
@@ -37,8 +42,8 @@ export function createUpdates(source: UpdateSource, emit: (s: UpdateState) => vo
   let busy = false;
   /** The user waits for the outcome of what is under way. */
   let asked = false;
-  /** The newest version the user was told to download alone. Once there is one, no later check takes it back. */
-  let offered: string | null = null;
+  /** The newest version the user was told to download alone, or warned of. Once there is one, no later check takes it back. */
+  let offered: { kind: 'available' | 'rejected'; version: string } | null = null;
   /** The installer is being started, or was: a second click or closing the window must not start another. */
   let installing: Promise<void> | null = null;
 
@@ -47,9 +52,9 @@ export function createUpdates(source: UpdateSource, emit: (s: UpdateState) => vo
     emit(next);
   }
 
-  function offer(version: string): void {
-    offered = version;
-    if (state.kind !== 'available' || state.version !== version) set({ kind: 'available', version });
+  function offer(next: NonNullable<typeof offered>): void {
+    offered = next;
+    if (state.kind !== next.kind || state.version !== next.version) set(next);
   }
 
   /** Ends a check, or its download, that brought nothing to install. */
@@ -73,11 +78,11 @@ export function createUpdates(source: UpdateSource, emit: (s: UpdateState) => vo
     const { version } = state;
     return (installing = source
       .install(restart)
-      .catch(() => false)
-      .then((started) => {
-        if (started) return;
+      .catch((): Installed => 'failed')
+      .then((how) => {
+        if (how === 'started') return;
         installing = null;
-        offer(version);
+        offer({ kind: how === 'rejected' ? 'rejected' : 'available', version });
       }));
   }
 
@@ -86,15 +91,16 @@ export function createUpdates(source: UpdateSource, emit: (s: UpdateState) => vo
     if (state.kind === 'ready') return;
     if (e.type === 'available') {
       busy = true;
-      if (e.version === offered) return;
-      if (offered !== null) offered = e.version;
+      if (e.version === offered?.version) return;
+      // After a warning, a version nobody has checked yet is not offered: it has to pass first.
+      if (offered?.kind === 'available') offered = { kind: 'available', version: e.version };
       set({ kind: 'downloading', version: e.version });
     } else if (e.type === 'downloaded') {
       busy = false;
       set({ kind: 'ready', version: e.version });
-    } else if (e.type === 'unverified') {
+    } else if (e.type === 'unverified' || e.type === 'rejected') {
       busy = false;
-      offer(e.version);
+      offer({ kind: e.type === 'rejected' ? 'rejected' : 'available', version: e.version });
     } else end(e.type === 'error' ? 'failed' : 'current');
   });
 

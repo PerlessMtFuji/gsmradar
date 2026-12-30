@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
-import { createUpdates, type UpdateSource } from '../../src/core/updates';
+import { createUpdates, type Installed, type UpdateSource } from '../../src/core/updates';
 import { quitWhenClosed } from '../../src/main/quitWhenClosed';
 
 type Event = Parameters<Parameters<UpdateSource['on']>[0]>[0];
@@ -9,8 +9,8 @@ type Event = Parameters<Parameters<UpdateSource['on']>[0]>[0];
 function setup(ready: boolean) {
   const order: string[] = [];
   let fire = (_e: Event): void => undefined;
-  let answer = (_started: boolean): void => undefined;
-  const install = vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve)));
+  let answer = (_how: Installed): void => undefined;
+  const install = vi.fn(() => new Promise<Installed>((resolve) => (answer = resolve)));
   const updates = createUpdates({ check: async () => undefined, install, on: (cb) => void (fire = cb) }, () => undefined);
   if (ready) fire({ type: 'downloaded', version: '1.1.0' });
   const app = Object.assign(new EventEmitter(), { quit: vi.fn(() => void order.push('quit')) });
@@ -24,7 +24,7 @@ function setup(ready: boolean) {
     settle,
     installed: async (started: boolean) => {
       order.push(started ? 'installer' : 'refused');
-      answer(started);
+      answer(started ? 'started' : 'failed');
       await settle();
     },
     order,

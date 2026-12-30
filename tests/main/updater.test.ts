@@ -122,32 +122,32 @@ describe('the signature of a downloaded update', () => {
     ['a second package next to the installer, which the signature does not cover', () => ({ packages: { x64: { path: 'a.7z', sha512: 'a' } } })],
   ])('refuses %s, now and when asked to install', async (_name, over) => {
     const { u, source, events } = await downloaded(over());
-    expect(events).toEqual([{ type: 'unverified', version: '1.1.0' }]);
-    expect(await source.install(true)).toBe(false);
+    expect(events).toEqual([{ type: 'rejected', version: '1.1.0' }]);
+    expect(await source.install(true)).toBe('rejected');
     expect(u.quitAndInstall).not.toHaveBeenCalled();
   });
 
   it.each([true, false])('installs silently and starts the program again only when asked to: %s', async (restart) => {
     const { u, source } = await downloaded();
-    expect(await source.install(restart)).toBe(true);
+    expect(await source.install(restart)).toBe('started');
     expect(u.quitAndInstall.mock.calls).toEqual([[true, restart]]);
   });
 
   it('does not install a file changed or removed after the download', async () => {
     const { u, source } = await downloaded();
     await writeFile(file, 'something else');
-    expect(await source.install(false)).toBe(false);
+    expect(await source.install(false)).toBe('rejected');
     await rm(file);
-    expect(await source.install(true)).toBe(false);
+    expect(await source.install(true)).toBe('rejected');
     expect(u.quitAndInstall).not.toHaveBeenCalled();
   });
 
   it('installs nothing before a download, nor once a newer version replaces the downloaded one', async () => {
     const early = setup();
-    expect(await early.source.install(true)).toBe(false);
+    expect(await early.source.install(true)).toBe('failed');
     const { u, source } = await downloaded();
     u.emit('update-available', { version: '1.2.0' });
-    expect(await source.install(true)).toBe(false);
+    expect(await source.install(true)).toBe('failed');
     expect([early.u, u].flatMap((x) => x.quitAndInstall.mock.calls)).toEqual([]);
   });
 
@@ -159,15 +159,15 @@ describe('the signature of a downloaded update', () => {
     expect(events).toEqual([{ type: 'available', version: '1.2.0' }]);
   });
 
-  it('answers false when the installer does not start', async () => {
+  it('says so when the installer does not start', async () => {
     const reported = await downloaded();
     reported.u.quitAndInstall.mockImplementation(() => void reported.u.emit('error', new Error('spawn')));
-    expect(await reported.source.install(true)).toBe(false);
+    expect(await reported.source.install(true)).toBe('failed');
     const thrown = await downloaded();
     thrown.u.quitAndInstall.mockImplementation(() => {
       throw new Error('spawn');
     });
-    expect(await thrown.source.install(true)).toBe(false);
+    expect(await thrown.source.install(true)).toBe('failed');
   });
 
   it('closes in order: the click starts the installer, the library quits, and closing starts no second one', async () => {
@@ -195,6 +195,6 @@ describe('noUpdates', () => {
     source.on((e) => events.push(e));
     await source.check();
     expect(events).toEqual([{ type: 'none' }]);
-    expect(await source.install(true)).toBe(false);
+    expect(await source.install(true)).toBe('failed');
   });
 });
