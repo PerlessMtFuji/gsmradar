@@ -98,6 +98,7 @@ describe('saveForDiagnostics', () => {
     expect(question).toMatchObject({
       buttons: ['Zapisz', 'Anuluj'],
       cancelId: 1,
+      defaultId: 1,
       message: 'Plik opisuje budowę strony. Teksty i liczby są zamaskowane, ale obejrzyj go przed wysłaniem.',
     });
     expect(question.detail).toContain('sklep.pl\n');
@@ -116,6 +117,22 @@ describe('saveForDiagnostics', () => {
     showMessageBox.mockResolvedValueOnce({ response: 1 });
     await saveForDiagnostics(win, 'u-sklep-pl', pageOf('<p>x</p>'));
     expect(readdirSync(documents)).toEqual([]);
+    expect(showItemInFolder).not.toHaveBeenCalled();
+  });
+
+  it('says when the file could not be saved, and removes no older one', async () => {
+    for (let i = 0; i < 20; i += 1) put(report(i));
+    const before = files();
+    vi.useFakeTimers({ now: new Date(2026, 11, 29, 9, 5, 7), toFake: ['Date'] });
+    try {
+      // Something else of that name is in the way.
+      mkdirSync(join(folder(), 'u-sklep-pl-20261229-090507.json'));
+      await saveForDiagnostics(win, 'u-sklep-pl', pageOf('<p>x</p>'));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(showMessageBox.mock.calls.slice(1)).toEqual([[win, expect.objectContaining({ type: 'warning', message: 'Nie udało się zapisać pliku.' })]]);
+    expect(files().filter((f) => f.startsWith('gsmok-'))).toEqual(before);
     expect(showItemInFolder).not.toHaveBeenCalled();
   });
 

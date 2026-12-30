@@ -49,6 +49,14 @@ async function fetchThumb(storeId: string, url: string, homeUrl: string): Promis
     underWay.add(entry);
 
     const ask = (address: string): void => {
+      try {
+        send(address);
+      } catch {
+        // Thrown from inside an event nobody would catch it.
+        giveUp();
+      }
+    };
+    const send = (address: string): void => {
       const asked = net.request({ url: address, session: prepareStoreSession(storeId), useSessionCookies: true, redirect: 'manual' });
       request = asked;
       asked.setHeader('Referer', referer);
@@ -59,7 +67,7 @@ async function fetchThumb(storeId: string, url: string, homeUrl: string): Promis
         if (ended || next === null) return giveUp();
         redirects += 1;
         if (next === to) return asked.followRedirect();
-        // Electron follows only to the very address the store gave, here an http one.
+        // Electron follows only to the very address the store gave, here one with http or a user name.
         ask(next);
         asked.abort();
       });

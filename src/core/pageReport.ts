@@ -1,5 +1,6 @@
-// What a page of a store is built of, without what it says: enough to repair the reading of a store, and nothing that
-// tells who the user is. Only what is listed here gets into a report.
+// What a page of a store is built of, without what it says: enough to repair the reading of a store. Only what is listed
+// here gets into a report. Names made of letters stay as they are, also one a store made of the user's own (`jan-kowalski`):
+// nothing tells it from any other name. That is why the user looks at the report before it is saved.
 import { localTime } from './diagnostics';
 import { isStableClass } from './selectors';
 import { tokenLike } from './storeUrl';
@@ -51,7 +52,9 @@ export function maskText(s: string): string {
     .replace(/^(.{60}).*$/su, '$1');
 }
 
-const words = (s: string | null): string | undefined => (s !== null && s.length <= 60 && WORDS.test(s) && !tokenLike(s) ? s : undefined);
+/** A name with three digits or more may hold the number of a client, a phone or a company; `col-12` tells nothing. */
+const hideNumber = (s: string): string => (s.replace(/\D/g, '').length >= 3 ? s.replace(/\d/g, '0') : s);
+const words = (s: string | null): string | undefined => (s !== null && s.length <= 60 && WORDS.test(s) && !tokenLike(s) ? hideNumber(s) : undefined);
 const stableName = (s: string): boolean => NAME.test(s) && isStableClass(s) && !tokenLike(s);
 
 function hostOf(url: string): string {
@@ -72,8 +75,8 @@ export function pageReport(doc: Document, o: { storeId: string; url: string; now
     if (BARE.has(out.tag)) return out;
     // Attributes, not properties: a field called `id` takes the place of its form's `id`.
     const id = el.getAttribute('id') ?? '';
-    if (stableName(id)) out.id = id;
-    const classes = (el.getAttribute('class') ?? '').split(/\s+/).filter(stableName);
+    if (stableName(id)) out.id = hideNumber(id);
+    const classes = (el.getAttribute('class') ?? '').split(/\s+/).filter(stableName).map(hideNumber);
     if (classes.length > 0) out.classes = classes;
     const type = words(el.getAttribute('type'));
     if (type !== undefined) out.type = type;

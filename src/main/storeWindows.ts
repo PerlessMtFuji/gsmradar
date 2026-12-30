@@ -3,7 +3,7 @@ import type { StoreAdapter } from '../core/adapter';
 import { notSaved, saveForDiagnostics } from './diagnostics';
 import { createElectronDriver, prepareStoreSession, storePartition } from './electronDriver';
 import { approvedOrigins, guardOf, guardStoreWindow, showAddress } from './navGuard';
-import { MSG_SESSION_BUSY, type StoreCleaner } from './storeCleaner';
+import { MSG_CLEARING, MSG_SESSION_BUSY, type StoreCleaner } from './storeCleaner';
 
 const MSG_CLEARED =
   'Wyczyszczono logowanie w programie. Na serwerze hurtowni sesja może trwać, dopóki nie wygaśnie. Żeby zakończyć ją od razu, użyj „Wyloguj” na stronie hurtowni.';
@@ -40,7 +40,7 @@ export function setStoreWindowOptions(options: Electron.BaseWindowConstructorOpt
   windowOptions = options;
 }
 
-let cleaner: Pick<StoreCleaner, 'busy' | 'clear'> = { busy: () => false, clear: async () => false };
+let cleaner: Pick<StoreCleaner, 'busy' | 'clearing' | 'clear'> = { busy: () => false, clearing: () => false, clear: async () => false };
 
 /** Sets what clears the sessions; nothing opens in one that is busy. */
 export function setStoreCleaner(next: typeof cleaner): void {
@@ -72,9 +72,12 @@ export async function closeStoreWindows(storeId: string): Promise<void> {
   );
 }
 
+/** Why nothing opens in the store's busy session: a restart is needed only when the clearing has failed. */
+const busyMessage = (storeId: string): string => (cleaner.clearing(storeId) ? MSG_CLEARING : MSG_SESSION_BUSY);
+
 /** A hidden page for a search; throws, with words for the user, while the store's session waits to be cleared. */
 export function createSearchDriver(store: StoreAdapter): ReturnType<typeof createElectronDriver> {
-  if (cleaner.busy(store.id)) throw new Error(MSG_SESSION_BUSY);
+  if (cleaner.busy(store.id)) throw new Error(busyMessage(store.id));
   return createElectronDriver(store);
 }
 
@@ -86,11 +89,11 @@ async function tell(type: 'info' | 'warning', message: string, win?: BrowserWind
 let tellingBusy = false;
 
 /** Whether the store's session waits to be cleared, so nothing may open in it; the user is told why, by one message at a time. */
-export function refusedAsBusy(storeId: string): boolean {
-  if (!cleaner.busy(storeId)) return false;
+export function refusedAsBusy(store: { id: string; name: string }): boolean {
+  if (!cleaner.busy(store.id)) return false;
   if (!tellingBusy) {
     tellingBusy = true;
-    void tell('info', MSG_SESSION_BUSY).finally(() => (tellingBusy = false));
+    void tell('info', `${store.name}: ${busyMessage(store.id)}`).finally(() => (tellingBusy = false));
   }
   return true;
 }
@@ -161,7 +164,7 @@ function storeMenu(a: StoreAdapter, win: BrowserWindow): Menu {
  * The user logs in here; the program never reads what is typed into the page. Null while the session waits to be cleared.
  */
 export function openStoreWindow(a: StoreAdapter, url?: string): BrowserWindow | null {
-  if (refusedAsBusy(a.id)) return null;
+  if (refusedAsBusy(a)) return null;
   let win = windows.get(a.id);
   if (!win || win.isDestroyed()) {
     prepareStoreSession(a.id);

@@ -69,6 +69,16 @@ describe('pageReport', () => {
     ]);
   });
 
+  it('hides the digits of a name with three or more of them', () => {
+    expect(
+      bodyOf(`<p id="klient-600-700-800" class="nip-525-000-12-34 col-12 kol-3-4-5 ul-lipowa-12"></p><input type="nr-1-2-3"><i itemprop="tel 600 700 800"></i>`),
+    ).toEqual([
+      { tag: 'p', id: 'klient-000-000-000', classes: ['nip-000-000-00-00', 'col-12', 'kol-0-0-0', 'ul-lipowa-12'] },
+      { tag: 'input', type: 'nr-0-0-0' },
+      { tag: 'i', itemprop: 'tel 000 000 000' },
+    ]);
+  });
+
   it('gives only the tag of scripts, styles and templates', () => {
     expect(bodyOf('<script id="a" type="module" src="/a.js">x</script><style class="b">y</style><template id="c"><i>z</i></template>')).toEqual([
       { tag: 'script' }, { tag: 'style' }, { tag: 'template' },

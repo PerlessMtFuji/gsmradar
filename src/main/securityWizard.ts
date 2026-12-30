@@ -352,24 +352,38 @@ scenario('kreator-sso', async (t) => {
   await next.cancel();
 });
 
+/** What `look` gives, or null when what it looks at is gone, or on its way out: Windows then refuses instead. */
+function unlessGone<T>(look: () => T): T | null {
+  try {
+    return look();
+  } catch {
+    return null;
+  }
+}
+
 /** Every file below `folder`; the ones the running program keeps to itself are left out, by name, unless they are empty. */
-function filesOf(folder: string, again = 5): { read: { path: string; bytes: Buffer }[]; locked: string[] } {
+async function filesOf(folder: string, again = 5): Promise<{ read: { path: string; bytes: Buffer }[]; locked: string[] }> {
   const read: { path: string; bytes: Buffer }[] = [];
   const locked: string[] = [];
-  for (const entry of readdirSync(folder, { recursive: true, withFileTypes: true })) {
+  // Databases tidy up at the start: what a vanished file held may be in a new one that is not on the list, so all is read anew.
+  const anew = async (gone: string): ReturnType<typeof filesOf> => {
+    if (again === 0) throw new Error(`pliki profilu wciąż znikają: ${relative(folder, gone)}`);
+    await sleep(50);
+    return filesOf(folder, again - 1);
+  };
+  const entries = unlessGone(() => readdirSync(folder, { recursive: true, withFileTypes: true }));
+  if (!entries) return anew(folder);
+  for (const entry of entries) {
     if (!entry.isFile()) continue;
     const path = join(entry.parentPath, entry.name);
-    try {
-      read.push({ path, bytes: readFileSync(path) });
-    } catch {
-      const left = statSync(path, { throwIfNoEntry: false });
-      if (!left) {
-        // Databases tidy up at the start: what this file held may be in a new one that is not on the list, so all is read anew.
-        if (again === 0) throw new Error(`pliki profilu wciąż znikają: ${relative(folder, path)}`);
-        return filesOf(folder, again - 1);
-      }
-      if (left.size > 0) locked.push(relative(folder, path));
+    const bytes = unlessGone(() => readFileSync(path));
+    if (bytes) {
+      read.push({ path, bytes });
+      continue;
     }
+    const left = unlessGone(() => statSync(path));
+    if (!left) return anew(path);
+    if (left.size > 0) locked.push(relative(folder, path));
   }
   return { read, locked };
 }
@@ -377,16 +391,16 @@ function filesOf(folder: string, again = 5): { read: { path: string; bytes: Buff
 scenario('kreator-otp', async (t) => {
   /** Stands for a one-time code; nothing else in the program or the page looks like it. */
   const MARKER = 'KOD918273PROBA';
-  const holding = (): string[] => {
+  const holding = async (): Promise<string[]> => {
     const holds = (b: Buffer): boolean => b.includes(MARKER) || b.includes(Buffer.from(MARKER, 'utf16le'));
-    return filesOf(t.profile).read.filter((f) => holds(f.bytes)).map((f) => f.path);
+    return (await filesOf(t.profile)).read.filter((f) => holds(f.bytes)).map((f) => f.path);
   };
   if (t.start === 2) {
     // The first start has ended, so whatever it had in memory is on the disk.
     t.equal('zapisana hurtownia', loadRecipes().map((r) => [r.id, r.search]), [['u-sklep-test', { kind: 'url', template: `${HOME}szukaj?q={query}` }]]);
-    t.equal('pliki z kodem', holding(), []);
+    t.equal('pliki z kodem', await holding(), []);
     // Only the graphics cache of this start is out of reach.
-    t.equal('pliki nie do odczytania', filesOf(t.profile).locked.filter((name) => name !== 'lockfile' && !name.startsWith('GPUPersistentCache')), []);
+    t.equal('pliki nie do odczytania', (await filesOf(t.profile)).locked.filter((name) => name !== 'lockfile' && !name.startsWith('GPUPersistentCache')), []);
     return;
   }
 
@@ -478,6 +492,8 @@ scenario('kreator-otp', async (t) => {
 scenario('stores-json-po-restarcie', async (t) => {
   /** Stands for what a login leaves in the addresses. Plain letters: it must go because of where it is, not how it looks. */
   const MARKER = 'ZnakPoLogowaniu';
+  // Held here: a promise nobody holds would be dropped, and the answer with it.
+  const never = new Promise<Response>(() => undefined);
   t.site('sklep.test', (url, request) => {
     const q = url.searchParams.get('q') ?? '';
     const guest = request.session === '';
@@ -485,7 +501,7 @@ scenario('stores-json-po-restarcie', async (t) => {
       case '/logowanie':
         return page('<form id="wejdz" method="post" action="/wejdz"><input name="login"><input type="password" name="haslo"><button>OK</button></form><img src="/wolny.png">');
       case '/wolny.png':
-        return new Promise<never>(() => undefined); // never answers, so the login page never finishes loading
+        return never; // so the login page never finishes loading
       case '/wejdz':
         return redirect(`/callback?code=${MARKER}#${MARKER}`);
       case '/szukaj':
@@ -707,7 +723,7 @@ scenario('kreator-porzucony', async (t) => {
     t.equal('żądania do zajętej sesji', t.requestsTo('sklep.test').length, requests);
     // Its own window does not open either, and says why.
     t.equal('okno zajętej hurtowni', openStoreWindow(t.store({ id: ID })), null);
-    t.equal('powód', t.questions.slice(1).map((q) => q.message), [MSG_SESSION_BUSY]);
+    t.equal('powód', t.questions.slice(1).map((q) => q.message), [`Sklep: ${MSG_SESSION_BUSY}`]);
     await refused.answer('Dalej', 'pada.test');
     await refused.says('Zaloguj się po lewej na stronie pada.test.');
     await refused.cancel();

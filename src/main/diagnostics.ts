@@ -1,8 +1,9 @@
 // The files that help to repair the reading of a store. The folder may be synchronised or passed on, and it stays after
-// the program is uninstalled, so nothing in it says who the user is or what they searched for.
+// the program is uninstalled, so what the user searched for never gets in, nor what a page says; names in the code of a
+// page do (see pageReport.ts).
 import { app, dialog, shell } from 'electron';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { diagnosticsPath, isReport, keptLog, MAX_REPORTS, spareReports, TIMEOUT_LOG, timeoutLogLine } from '../core/diagnostics';
 import { pageReport } from '../core/pageReport';
 import type { TimeoutReport } from '../core/runner';
@@ -10,6 +11,7 @@ import { MSG_DIAGNOSTICS_WARNING } from '../core/teachFlow';
 import { parseHtml } from './electronDriver';
 
 const PREVIEW_LINES = 15;
+const MSG_NOT_SAVED = 'Nie udało się zapisać pliku.';
 
 /** Kept outside AppData on purpose: both the user and the adapter author must find these files. */
 const diagnosticsDir = (): string => join(app.getPath('documents'), 'GSMRadar', 'diagnostyka');
@@ -76,7 +78,7 @@ export const notSaved = (): void => console.error('nie zapisano diagnostyki');
 
 /**
  * Describes the page shown in `wc`, lets the user look at the description and, when they agree, saves exactly that one to
- * the diagnostics folder and shows the file.
+ * the diagnostics folder and shows the file, or says that it could not be saved.
  */
 export async function saveForDiagnostics(win: Electron.BaseWindow, storeId: string, wc: Electron.WebContents): Promise<void> {
   // Both at once: the page may go elsewhere at any moment.
@@ -94,10 +96,16 @@ export async function saveForDiagnostics(win: Electron.BaseWindow, storeId: stri
   });
   if (response !== 0) return;
   const dir = diagnosticsDir();
-  mkdirSync(dir, { recursive: true });
-  // Before the new one is there: it stays even when the clock was set back.
-  removeFiles(spareReports(savedFiles(), MAX_REPORTS - 1));
   const file = diagnosticsPath(dir, storeId, now);
-  writeFileSync(file, text, 'utf8');
+  try {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(file, text, 'utf8');
+  } catch {
+    notSaved();
+    await dialog.showMessageBox(win, { type: 'warning', buttons: ['OK'], defaultId: 0, cancelId: 0, message: MSG_NOT_SAVED });
+    return;
+  }
+  // The new one does not count: it stays even when the clock was set back.
+  removeFiles(spareReports(savedFiles().filter((name) => name !== basename(file)), MAX_REPORTS - 1));
   shell.showItemInFolder(file);
 }

@@ -148,6 +148,11 @@ describe('parameters of common shop engines', () => {
   it.each(names)('refuses %s with a token-like value', (name) => {
     expect(cleanTemplate(home, `https://shop.invalid/?${name}=9f8e7d6c5b4a39281706&q={query}`)).toBeNull();
   });
+
+  it.each(names)('leaves %s in the address of a page, but not with a token-like value', (name) => {
+    expect(cleanPageUrl(home, `https://shop.invalid/login?${name}=1&sid=DEMO`)).toBe(`https://shop.invalid/login?${name}=1`);
+    expect(cleanPageUrl(home, `https://shop.invalid/login?${name}=9f8e7d6c5b4a39281706`)).toBe('https://shop.invalid/login');
+  });
 });
 
 describe('cleanTemplate', () => {

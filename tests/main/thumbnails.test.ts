@@ -57,6 +57,10 @@ class FakeRequest extends EventEmitter {
     }
     if (!answer.open && !this.aborted) this.response.emit('end');
   }
+  /** The rest of an `open` picture comes. */
+  complete(): void {
+    this.response.emit('end');
+  }
   /** The connection breaks in the middle of the picture. */
   breakOff(): void {
     this.response.emit('error', new Error('net::ERR_CONNECTION_RESET'));
@@ -67,7 +71,12 @@ vi.mock('electron', () => ({
   protocol: {},
   BrowserWindow: class {},
   WebContentsView: class {},
-  net: { request: (options: Options) => new FakeRequest(options) },
+  net: {
+    request: (options: Options) => {
+      if (options.url.endsWith('zakazany.png')) throw new Error('Invalid URL');
+      return new FakeRequest(options);
+    },
+  },
   session: {
     defaultSession: { protocol: { handle: (_scheme: string, handler: unknown) => void handlers.push(handler) } },
     fromPartition: (name: string) => ({ name, getUserAgent: () => '', setUserAgent() {}, setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, on() {} }),
@@ -177,6 +186,24 @@ describe('a redirect', () => {
     expect(made.map((r) => [r.options.session.name, r.options.redirect, r.options.useSessionCookies, r.headers])).toEqual(
       made.map(() => ['persist:store-a', 'manual', true, { Referer: 'https://a.test/' }]),
     );
+  });
+
+  it('to an address Electron will not ask ends as no picture', async () => {
+    store('https://a.test/1.png', { to: 'http://a.test/zakazany.png' });
+    expect(await statusOf(thumbOf('https://a.test/1.png'))).toBe(404);
+    expect(made[0]!.aborted).toBe(true);
+    expect(await statusOf(thumbOf('https://a.test/zakazany.png'))).toBe(404);
+  });
+
+  it('hears nothing more of the request it replaced', async () => {
+    store('https://a.test/1.png', { to: 'http://a.test/2.png' });
+    store('https://a.test/2.png', { open: true, chunks: [5] });
+    const answer = statusOf(thumbOf('https://a.test/1.png'));
+    await vi.waitFor(() => expect(made[1]?.sent).toBe(5));
+    made[0]!.emit('error', new Error('Redirect was cancelled'));
+    expect(made[1]!.aborted).toBe(false);
+    made[1]!.complete();
+    expect(await answer).toBe(200);
   });
 
   it.each(['https', 'http'])('is followed three times, not four (%s)', async (scheme) => {

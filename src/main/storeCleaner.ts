@@ -5,6 +5,8 @@
 export interface StoreCleaner {
   /** Its session is being cleared, or waits for a restart to be: nothing may be opened in it. */
   busy(storeId: string): boolean;
+  /** Its session is being cleared right now, so it is only a moment. */
+  clearing(storeId: string): boolean;
   /** Never throws; false: what is left is cleared at the next start. */
   clear(storeId: string): Promise<boolean>;
   /** Call before any session exists; returns the stores still not clean. */
@@ -24,6 +26,7 @@ export interface StoreCleanerDeps {
 }
 
 export const MSG_SESSION_BUSY = 'sesja czeka na wyczyszczenie — uruchom program ponownie';
+export const MSG_CLEARING = 'trwa czyszczenie sesji — spróbuj za chwilę';
 const LIMIT_MS = 15_000;
 /**
  * Whether a session with this id may be removed by the name of its folder: the list, or the disk, may name anything. Lets
@@ -89,6 +92,7 @@ export function createStoreCleaner(deps: StoreCleanerDeps): StoreCleaner {
 
   return {
     busy: (id) => running.has(id) || unfinished.has(id),
+    clearing: (id) => running.has(id),
     clear(id) {
       if (unfinished.has(id)) return Promise.resolve(false);
       const already = running.get(id);

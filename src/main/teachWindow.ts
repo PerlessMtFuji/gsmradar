@@ -122,7 +122,7 @@ export function openTeachWindow(
     return;
   }
   const recipe = mode.kind === 'reteach' ? deps.registry.recipe(mode.id) : undefined;
-  if (mode.kind === 'reteach' && (!recipe || refusedAsBusy(mode.id))) return;
+  if (mode.kind === 'reteach' && (!recipe || refusedAsBusy(recipe))) return;
 
   const title = recipe ? `Naucz od nowa — ${recipe.name}` : 'Dodaj hurtownię';
   const win = new BaseWindow({ width: WIDTH, height: HEIGHT, title, backgroundColor: '#f6f7f9', ...storeWindowOptions() });

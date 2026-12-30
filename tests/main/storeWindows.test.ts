@@ -133,7 +133,7 @@ beforeEach(() => {
   // Also forgets answers a failed test did not get to.
   ask.mockReset();
   onStoreWindowLeft(left);
-  setStoreCleaner({ busy: () => false, clear: async () => true });
+  setStoreCleaner({ busy: () => false, clearing: () => false, clear: async () => true });
 });
 
 describe("leaving a store's own window", () => {
@@ -289,17 +289,20 @@ describe('clearing a session', () => {
   it('opens nothing of a store whose session waits to be cleared', () => {
     openStoreWindow(store);
     const { loaded, focused } = newest();
-    setStoreCleaner({ busy: (id) => id === store.id, clear: async () => false });
+    setStoreCleaner({ busy: (id) => id === store.id, clearing: () => false, clear: async () => false });
     const count = fake.FakeWindow.all.length;
     expect(openStoreWindow(store, product)).toBeNull();
     openLoginPage(store);
     expect(() => createSearchDriver(store)).toThrow('sesja czeka na wyczyszczenie — uruchom program ponownie');
+    setStoreCleaner({ busy: (id) => id === store.id, clearing: () => true, clear: async () => true });
+    expect(() => createSearchDriver(store)).toThrow('trwa czyszczenie sesji — spróbuj za chwilę');
     expect([fake.FakeWindow.all.length, newest().loaded, newest().focused]).toEqual([count, loaded, focused]);
     expect(openStoreWindow({ ...store, id: `${store.id}-inny` })).not.toBeNull();
   });
 
   it('says why nothing opens, once however often it is asked, in the windows and in the wizard', async () => {
-    const cleaner = { busy: (id: string) => id === store.id, clear: async () => false };
+    let running = false;
+    const cleaner = { busy: (id: string) => id === store.id, clearing: () => running, clear: async () => false };
     setStoreCleaner(cleaner);
     let close = (): void => undefined;
     ask.mockClear();
@@ -308,13 +311,16 @@ describe('clearing a session', () => {
     openStoreWindow(store, product);
     openLoginPage(store);
     openTeachWindow({ registry, cleaner, getSettings: () => ({}) as never }, { kind: 'reteach', id: store.id });
-    expect(ask.mock.calls.map((args) => (args.at(-1) as { message: string }).message)).toEqual(['sesja czeka na wyczyszczenie — uruchom program ponownie']);
+    expect(ask.mock.calls.map((args) => (args.at(-1) as { message: string }).message)).toEqual(['A: sesja czeka na wyczyszczenie — uruchom program ponownie']);
     close();
     await settled();
+    // It does not take a restart when the clearing is only under way.
+    running = true;
     openTeachWindow({ registry, cleaner, getSettings: () => ({}) as never }, { kind: 'reteach', id: store.id });
     await settled();
     openStoreWindow(store);
     expect(ask).toHaveBeenCalledTimes(3);
+    expect(ask.mock.calls.slice(1).map((args) => (args.at(-1) as { message: string }).message)).toEqual(Array(2).fill('A: trwa czyszczenie sesji — spróbuj za chwilę'));
   });
 
   it('leaves no window of a store removed while its session was being cleared from the menu', async () => {
@@ -366,7 +372,7 @@ describe('clearing a session', () => {
   /** The user picks "Wyczyść sesję" in the store's window and confirms; what the program then says. */
   async function cleared(clear: (id: string) => Promise<boolean>): Promise<unknown[]> {
     openStoreWindow(store);
-    setStoreCleaner({ busy: () => false, clear });
+    setStoreCleaner({ busy: () => false, clearing: () => false, clear });
     ask.mockClear();
     choose('Wyczyść sesję');
     await settled();

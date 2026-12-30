@@ -36,7 +36,7 @@ describe('clear', () => {
     const clearing = cleaner.clear('a');
     // Before anything is waited for: the program may end at any moment from here on.
     expect(calls).toEqual(['save inna,a', 'close a']);
-    expect(cleaner.busy('a')).toBe(true);
+    expect([cleaner.busy('a'), cleaner.clearing('a')]).toEqual([true, true]);
     expect(cleaner.busy('b')).toBe(false);
     expect(await clearing).toBe(true);
     expect(calls).toEqual(['save inna,a', 'close a', 'wipe a', 'save inna']);
@@ -58,7 +58,7 @@ describe('clear', () => {
     const { cleaner, calls, disk } = setup({ [step]: async () => Promise.reject(new Error('zajęte')) });
     expect(await cleaner.clear('a')).toBe(false);
     expect(disk.file).toEqual(['a']);
-    expect(cleaner.busy('a')).toBe(true);
+    expect([cleaner.busy('a'), cleaner.clearing('a')]).toEqual([true, false]);
     // Another try in this run would open what could not be closed: it waits for the next start.
     const done = calls.length;
     expect(await cleaner.clear('a')).toBe(false);
