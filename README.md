@@ -74,7 +74,7 @@ Tytuł okna hurtowni zaczyna się od adresu otwartej strony. Nie mówi jednak, s
 
 Program nie zna Twoich haseł — pamięta tylko sesję, tak jak przeglądarka. Logowanie w programie jest potrzebne tylko po to, żeby lista pokazywała Twoje ceny; kupować możesz w swojej przeglądarce. **Wyczyść sesję** w menu wylogowuje.
 
-Ciasteczka, w których sklepy zwykle trzymają sesję, są na dysku zaszyfrowane kluczem Twojego konta Windows, więc skopiowane na inny komputer są bezużyteczne. Wyjątkiem mogą być nieliczne nietypowe ciasteczka z wersji 1.0.1 i starszych, których nie da się zapisać ponownie bez zmian. Inne dane zapisane przez stronę sklepu (np. local storage) nie są szyfrowane. Nic z tego nie chroni przed złośliwym programem uruchomionym na Twoim koncie.
+Ciasteczka, w których sklepy zwykle trzymają sesję, są na dysku zaszyfrowane kluczem Twojego konta Windows, więc skopiowane na inny komputer są bezużyteczne. Wyjątkiem mogą być nieliczne nietypowe ciasteczka z wersji 1.0.1 i starszych, których nie da się zapisać ponownie bez zmian. Inne dane zapisane przez stronę sklepu (np. local storage) nie są szyfrowane. Samych stron i obrazków program nie przechowuje na dysku, a te z wersji 1.0.2 i starszych usuwa przy starcie. Nic z tego nie chroni przed złośliwym programem uruchomionym na Twoim koncie.
 
 Nie instaluj wersji 1.0.1 ani starszej na nowszą: starsze nie umieją odczytać zaszyfrowanych ciasteczek i kasują je, czyli wylogowują ze wszystkich hurtowni.
 

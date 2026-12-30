@@ -11,13 +11,14 @@ import type { Settings } from '../shared/types';
 import { supportedRaw } from '../stores/supported';
 import { RENDERER, registerSchemes, serveAppPages } from './appPages';
 import { runCapture } from './capture';
+import { refuseDebugging } from './debugPort';
 import { askAboutOldPages, dropOldLogLines } from './diagnostics';
 import { setPageLangResolver } from './electronDriver';
 import { createMainWindow, registerIpc, startUpdates } from './mainWindow';
 import { runOnboard } from './onboardRun';
 import { createProgramCleaner } from './programCleaner';
 import { quitWhenClosed } from './quitWhenClosed';
-import { prepareSavedSessions } from './savedSessions';
+import { dropSavedPages, prepareSavedSessions } from './savedSessions';
 import type { SearchSession } from './searchSession';
 import { prepareSecurityCheck, runSecurityCheck } from './securityCheck';
 import './securityScenarios';
@@ -47,6 +48,8 @@ function startUsageReports(getSettings: () => Settings): void {
 
 async function main(): Promise<void> {
   shortenWarnings();
+  // A program run from the project may be debugged.
+  if (app.isPackaged) refuseDebugging(app.commandLine);
   // Before the app is ready, in every mode.
   registerSchemes();
 
@@ -161,6 +164,7 @@ async function main(): Promise<void> {
   const cleaner = createProgramCleaner((id, reason) => search?.cancel(id, reason));
   // Before the window exists, so that no store page uses these sessions yet. The smoke check may run beside another copy of
   // the program, which still does.
+  if (smokeAt === -1) void dropSavedPages();
   if (smokeAt === -1) await prepareSavedSessions(cleaner, (id) => registry.find(id)?.name, app.isPackaged);
 
   // Loaded before the window exists: once it does, its requests must find their handlers at once.

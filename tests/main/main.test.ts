@@ -36,7 +36,9 @@ const showMessageBox = async (...args: unknown[]): Promise<object> => ({ respons
 
 /** The partitions whose data was cleared. */
 const wiped: string[] = [];
-const fromPartition = (name: string): object => ({
+/** Whether each session made so far keeps a cache on the disk. */
+const cached = new Map<string, unknown>();
+const fromPartition = (name: string, options?: { cache?: boolean }): object => (cached.set(name, options?.cache), {
   getUserAgent: () => '',
   setUserAgent() {},
   setPermissionRequestHandler() {},
@@ -95,6 +97,8 @@ const partition = (id: string): string => join(profile, 'Partitions', `store-${i
 
 beforeAll(async () => {
   for (const id of ['gsmok', 'u-porzucona-pl', 'magboss']) mkdirSync(join(partition(id), 'Network'), { recursive: true });
+  mkdirSync(join(partition('magboss'), 'Cache', 'Cache_Data'), { recursive: true });
+  writeFileSync(join(partition('magboss'), 'Cache', 'Cache_Data', 'data_3'), 'cena');
   writeFileSync(join(profile, 'pending-clears.json'), JSON.stringify(['gsmok', 7, '../store-magboss', 'u-porzucona-pl']));
   mkdirSync(diagnostics, { recursive: true });
   writeFileSync(join(diagnostics, 'przekroczenia-czasu.log'), 'gsmok | wysłano: https://gsmok.pl/?q=lcd\n');
@@ -144,6 +148,11 @@ it('starts without the phrases an older version logged, and lets the window coun
   expect(existsSync(join(diagnostics, 'przekroczenia-czasu.log'))).toBe(false);
   writeFileSync(join(diagnostics, 'gsmok-20261126-090507.html'), 'x');
   expect([ask(CHANNELS.countDiagnostics), ask(CHANNELS.clearDiagnostics), ask(CHANNELS.countDiagnostics)]).toEqual([1, 1, 0]);
+});
+
+it('removes at its start the pages an older version kept, and nothing else of the session', async () => {
+  await vi.waitFor(() => expect(existsSync(join(partition('magboss'), 'Cache'))).toBe(false));
+  expect(existsSync(join(partition('magboss'), 'Network'))).toBe(true);
 });
 
 it('finishes at its start the clearing an earlier one did not', () => {

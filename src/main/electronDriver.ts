@@ -26,7 +26,9 @@ export function prepareStoreSession(storeId: string): Electron.Session {
 
 /** The same preparation for any partition (the wizard's temporary guest pages use in-memory ones). */
 export function prepareSession(partition: string): Electron.Session {
-  const ses = session.fromPartition(partition);
+  // What a logged-in user sees (prices, the account) would lie in the cache on the disk as plain text. Only the first call for
+  // a partition decides about it, so every session is made here. One kept in memory has its cache there too.
+  const ses = session.fromPartition(partition, { cache: !partition.startsWith('persist:') });
   if (!preparedPartitions.has(partition)) {
     // The language is the store's own and fixed, never the system's; a session that is no store's asks for Polish.
     const storeId = storeIdOfPartition(partition);
@@ -52,6 +54,7 @@ const COOKIE_TOOLS_WAIT_MS = 10_000;
  * disk. A view and not a window: closing the last window would end the program.
  */
 export async function withCookieTools(storeId: string, work: (send: (method: string, params?: object) => Promise<unknown>) => Promise<void>): Promise<void> {
+  prepareStoreSession(storeId);
   const view = new WebContentsView({ webPreferences: { partition: storePartition(storeId), sandbox: true } });
   const wc = view.webContents;
   let timer: NodeJS.Timeout | undefined;

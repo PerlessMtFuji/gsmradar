@@ -1,5 +1,7 @@
 // What the program does with the saved logins at its start; the security check uses the same.
 import { app, dialog } from 'electron';
+import { readdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { withCookieTools } from './electronDriver';
 import { encryptSavedCookies, type MigrationFile, saveCookiesAgain, type StuckStores } from './encryptCookies';
 import { dataFile, readJson, writeJson } from './settings';
@@ -21,6 +23,19 @@ const memory: MigrationFile = {
   },
   save: (next) => writeJson(dataFile(MEMORY), next),
 };
+
+/**
+ * Removes the pages versions up to 1.0.2 kept on the disk in the stores' caches; the program has none there any more. What
+ * cannot be removed now waits for the next start. Never throws.
+ */
+export async function dropSavedPages(): Promise<void> {
+  const partitions = join(app.getPath('sessionData'), 'Partitions');
+  const names = await readdir(partitions).catch(() => []);
+  const caches = names.filter((name) => name.startsWith('store-')).map((name) => join(partitions, name, 'Cache'));
+  const done = await Promise.allSettled(caches.map((cache) => rm(cache, { recursive: true, force: true })));
+  const failed = done.filter(({ status }) => status === 'rejected').length;
+  if (failed > 0) console.error(`nie usunięto zapisanych stron hurtowni: ${failed}`);
+}
 
 /**
  * Ends the clearing an earlier run did not, then encrypts the cookies saved by version 1.0.1 (`encrypt`: only the installed
