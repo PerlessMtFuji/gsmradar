@@ -65,6 +65,7 @@ class BrowserWindow extends EventEmitter {
     windows.push(this);
   }
   setMenuBarVisibility(): void {}
+  getNormalBounds = (): object => ({ x: 0, y: 0, width: 1200, height: 800 });
   isDestroyed = (): boolean => false;
 }
 
@@ -76,6 +77,7 @@ vi.mock('electron', () => ({
   session: { defaultSession: { clearCache: async () => undefined, protocol: { handle: vi.fn() } }, fromPartition },
   shell: { openExternal },
   dialog: { showMessageBox },
+  screen: { getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }] },
   Menu: {},
   BaseWindow: class {},
   WebContentsView: class {},

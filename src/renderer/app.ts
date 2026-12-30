@@ -353,7 +353,7 @@ function resetResults(query: string): void {
   filters = NO_FILTERS;
   storeFilter = null;
   // "pokaż" under the previous results switched these off for those results only.
-  onlyMatching.checked = true;
+  onlyMatching.checked = settings.onlyMatching;
   onlyAvailable.checked = settings.onlyAvailable;
   toggled.clear();
   filtersBar.reset();
@@ -387,13 +387,16 @@ form.addEventListener('submit', (event) => {
   event.preventDefault();
   void search();
 });
-onlyMatching.addEventListener('change', render);
+// What the user ticks and unticks is remembered between runs, the sort order below too.
+onlyMatching.addEventListener('change', () => {
+  save({ ...settings, onlyMatching: onlyMatching.checked });
+  render();
+});
 onlyAvailable.addEventListener('change', () => {
   save({ ...settings, onlyAvailable: onlyAvailable.checked });
   render();
 });
 
-// The sort order is remembered between runs.
 sortSelect.addEventListener('change', () => {
   save({ ...settings, sort: sortSelect.value as SortKey });
   render();
@@ -735,6 +738,7 @@ async function init(): Promise<void> {
   picking = false;
   sortSelect.value = settings.sort;
   scaleInput.value = String(settings.resultScale);
+  onlyMatching.checked = settings.onlyMatching;
   onlyAvailable.checked = settings.onlyAvailable;
   window.api.onStoreUpdate(apply);
   window.api.onStoresChanged(storesChanged);

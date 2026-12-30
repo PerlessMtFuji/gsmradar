@@ -32,7 +32,7 @@ function sanitizeOverrides(raw: unknown): Record<string, ShippingOverride> {
   return out;
 }
 
-type Flag = 'onlyAvailable' | 'rawResults' | 'useSynonyms' | 'useVariants' | 'openOffersInBrowser' | 'countUse' | 'countNoticeSeen';
+type Flag = 'onlyMatching' | 'onlyAvailable' | 'rawResults' | 'useSynonyms' | 'useVariants' | 'openOffersInBrowser' | 'countUse' | 'countNoticeSeen';
 
 /** Turns whatever was stored on disk into valid settings; anything malformed falls back to its default. */
 export function sanitizeSettings(raw: unknown): Settings {
@@ -46,6 +46,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     timeoutMs: Math.min(MAX_TIMEOUT_MS, Math.max(MIN_TIMEOUT_MS, timeout)),
     compareVat: r['compareVat'] === 'netto' || r['compareVat'] === 'brutto' ? r['compareVat'] : DEFAULT_SETTINGS.compareVat,
     sort: SORT_KEYS.includes(r['sort'] as SortKey) ? (r['sort'] as SortKey) : DEFAULT_SETTINGS.sort,
+    onlyMatching: flag('onlyMatching'),
     onlyAvailable: flag('onlyAvailable'),
     rawResults: flag('rawResults'),
     useSynonyms: flag('useSynonyms'),

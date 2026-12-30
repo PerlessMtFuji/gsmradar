@@ -53,6 +53,8 @@ export interface Settings {
   timeoutMs: number;
   compareVat: 'netto' | 'brutto';
   sort: SortKey;
+  /** Offers without all the words of the phrase, or for another model, are left out of the results. */
+  onlyMatching: boolean;
   /** Offers the store says are out of stock are left out of the results. */
   onlyAvailable: boolean;
   /** Nothing is left out on our side: the results hold every offer the stores returned. */
@@ -82,6 +84,7 @@ export const DEFAULT_SETTINGS: Settings = {
   timeoutMs: 15000,
   compareVat: 'brutto',
   sort: 'price-asc',
+  onlyMatching: true,
   onlyAvailable: true,
   rawResults: false,
   useSynonyms: true,

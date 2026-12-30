@@ -29,6 +29,7 @@ import { UPDATE_KEYS } from './updateKeys';
 import { configureUpdater, noUpdates } from './updater';
 import { loadReported, saveReported, sendUsage } from './usage';
 import { shortenWarnings } from './warnings';
+import { keepPlace, savedPlace } from './windowPlace';
 
 const USAGE_CHECK_MS = 10 * 60_000;
 
@@ -173,7 +174,10 @@ async function main(): Promise<void> {
     ? configureUpdater((createRequire(__filename)('electron-updater') as typeof import('electron-updater')).autoUpdater, UPDATE_KEYS)
     : noUpdates();
 
-  const mainWindow = createMainWindow();
+  // The smoke check takes its picture in the first size.
+  const place = smokeAt === -1 ? savedPlace() : null;
+  const mainWindow = createMainWindow(place);
+  if (smokeAt === -1) keepPlace(mainWindow, place);
   const ipc = registerIpc(mainWindow, registry, cleaner, { smoke: smokeAt !== -1 });
   search = ipc.search;
   const updates = startUpdates(mainWindow, updateSource);

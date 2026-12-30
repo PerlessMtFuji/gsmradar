@@ -873,6 +873,27 @@ describe('filtering on our side', () => {
     expect($<HTMLInputElement>('#only-available').checked).toBe(true);
     expect(rows()).toBe(1);
   });
+  it('remembers "tylko pasujące" the user unticks, but not "pokaż" under the results', async () => {
+    await searchFor('lcd', [product(), other]);
+    $('#results button.show-hidden').click();
+    await flush();
+    expect(api.setSettings).not.toHaveBeenCalled();
+    await searchFor('lcd', [product(), other]);
+    $<HTMLInputElement>('#only-matching').click();
+    await flush();
+    expect(api.setSettings).toHaveBeenLastCalledWith({ ...settings, onlyMatching: false });
+    await searchFor('lcd', [product(), other]);
+    expect($<HTMLInputElement>('#only-matching').checked).toBe(false);
+    expect(rows()).toBe(2);
+  });
+  it('starts with every choice about the list as it was saved', async () => {
+    const saved: Settings = { ...settings, sort: 'price-desc', resultScale: 130, resultView: 'grid', onlyMatching: false, onlyAvailable: false };
+    await start({ getSettings: async () => saved });
+    expect([$<HTMLSelectElement>('#sort').value, $<HTMLInputElement>('#scale').value, $('#view-grid').getAttribute('aria-pressed')]).toEqual(['price-desc', '130', 'true']);
+    expect([$<HTMLInputElement>('#only-matching').checked, $<HTMLInputElement>('#only-available').checked]).toEqual([false, false]);
+    await searchFor('lcd', [product(), gone, other]);
+    expect(rows()).toBe(3);
+  });
   it('remembers the box the user unticks', async () => {
     await searchFor('lcd', [product(), gone]);
     $<HTMLInputElement>('#only-available').click();

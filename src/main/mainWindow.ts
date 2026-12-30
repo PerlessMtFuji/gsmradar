@@ -22,13 +22,16 @@ import { createSearchDriver, goingAway, onStoreWindowLeft, openLoginPage, openSt
 import { openTeachWindow } from './teachWindow';
 import { serveThumbnails } from './thumbnails';
 import { trustedHandle } from './trustedIpc';
+import type { Place } from './windowPlace';
 
 const UPDATE_CHECK_MS = 4 * 60 * 60_000;
 
-export function createMainWindow(): BrowserWindow {
+/** The window opens at `place` (see `keepPlace`), or in the middle of the screen in its first size. */
+export function createMainWindow(place: Place | null = null): BrowserWindow {
   const win = new BrowserWindow({
     width: 1200,
     height: 800,
+    ...place?.bounds,
     title: 'GSMRadar',
     webPreferences: {
       preload: join(__dirname, '../preload/preload.js'),

@@ -222,6 +222,7 @@ describe('sanitizeSettings', () => {
       timeoutMs: 20000,
       compareVat: 'brutto',
       sort: 'price-asc',
+      onlyMatching: true,
       onlyAvailable: true,
       rawResults: false,
       useSynonyms: true,

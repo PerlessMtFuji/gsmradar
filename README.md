@@ -56,6 +56,9 @@ Filtr zna też kody modeli z tytułu: oferta z samym `SM-S911B` pasuje do `s23`,
 Gdy ten filtr jest wyłączony, w każdej grupie najpierw stoją oferty dostępne, a niedostępne na końcu.
 W ustawieniach można wyłączyć całe filtrowanie („Nie filtruj wyników”), same synonimy albo rozróżnianie wariantów modelu.
 
+Program pamięta między uruchomieniami sortowanie, przełączniki **Tylko pasujące** i **Tylko dostępne**, widok, wielkość wyników oraz
+rozmiar i położenie okna. Kolor, zakres ceny i tekst w wynikach dotyczą jednego wyszukiwania i przy następnym są puste.
+
 Ceny w złotówkach są przeliczane do jednego trybu (netto albo brutto, do wyboru w ustawieniach ⚙), żeby dało się je porównać.
 Cena ze znakiem `≈` została przeliczona; oryginał ze sklepu widać po najechaniu myszką.
 Ceny w euro i ceny, których nie dało się pewnie odczytać, są w osobnych grupach pod listą.
