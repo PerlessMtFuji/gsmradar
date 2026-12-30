@@ -93,6 +93,29 @@ describe('serwistelefonow.com.pl, search with a single hit', () => {
   });
 });
 
+describe('parts-store.pl, search with a single hit', () => {
+  // The shop opens the product's own page; the parts of that page fit the list's card, but hold neither a name nor a link.
+  const recipe = recipes.find((r) => r.name === 'parts-store.pl')!;
+  const url = 'https://parts-store.pl/product-pol-4787-Bateria.html?text=moto+e13';
+  it('reads that one product, sold out', () => {
+    const doc = page('parts-store.pl', 'product-page.html');
+    expect(doc.querySelectorAll(recipe.card).length).toBeGreaterThan(0);
+    const { products } = readCards(doc, url, recipe);
+    expect(products).toMatchObject([
+      { title: 'Bateria akumulator do Motorola Moto E13 E22s E32 G13 G22 G53 5000 mAh', url, inStock: false, price: { amount: 54.9, vatMode: 'brutto' } },
+    ]);
+    expect(products[0]?.imageUrl).toMatch(/^https:\/\/parts-store\.pl\/hpeciai\/.+4787_1\.\w+$/);
+  });
+  it('takes a product without the "tell me when it is back" button for one in stock', () => {
+    expect(readCards(page('parts-store.pl', 'product-page-in-stock.html'), url, recipe).products).toMatchObject([
+      { title: 'Bateria do routera Huawei E5573 E5573S E5577 1500mAh', inStock: true, price: { amount: 26.9 } },
+    ]);
+  });
+  it('does not take a list for a product page', () => {
+    for (const name of ['results.html', 'empty.html']) expect(page('parts-store.pl', name).querySelector(recipe.productPage?.card ?? '*')).toBeNull();
+  });
+});
+
 describe('levels of availability', () => {
   const levels = (host: string) => {
     const recipe = recipes.find((r) => r.name === host)!;

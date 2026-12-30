@@ -35,6 +35,25 @@
   "empty": {
     "selector": ".noproduct_page"
   },
+  "productPage": {
+    "card": "#content:has(#projector_form)",
+    "fields": {
+      "title": {
+        "selector": "h1.product_name__name"
+      },
+      "price": {
+        "selector": "#projector_price_value"
+      },
+      "availability": {
+        "selector": ".projector_tell_availability.--visible",
+        "whenAbsent": "in-stock"
+      },
+      "image": {
+        "selector": "#photos_slider img",
+        "from": "img"
+      }
+    }
+  },
   "login": {
     "mode": "none"
   },
