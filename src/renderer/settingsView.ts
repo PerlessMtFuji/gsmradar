@@ -37,64 +37,164 @@ function button(className: string, text: string, storeId?: string): HTMLButtonEl
   return node;
 }
 
-/** One store's entry: its checkbox and log out; a store with a recipe also re-teach, and a store the user added the marker and remove. */
-function storeEntry(store: StoreInfo, checked: boolean): HTMLElement {
+/** The parts of the panel, one shown at a time. All of them stay in the form, so saving reads the hidden ones too. */
+export type TabName = 'stores' | 'results' | 'lexicon' | 'program';
+
+const TAB_LABELS: Record<TabName, string> = {
+  stores: 'Hurtownie i wysyłka',
+  results: 'Ceny i wyniki',
+  lexicon: 'Synonimy',
+  program: 'Program',
+};
+
+/** Shows one part of the panel; one that is not there leaves the panel as it is. */
+export function showTab(container: HTMLElement, name: TabName): void {
+  const parts = [...container.querySelectorAll<HTMLElement>(':scope > .settings-part')];
+  if (!parts.some((p) => p.dataset['part'] === name)) return;
+  container.dataset['tab'] = name;
+  for (const part of parts) part.hidden = part.dataset['part'] !== name;
+  for (const tab of container.querySelectorAll<HTMLElement>('.settings-tab')) {
+    const on = tab.dataset['tab'] === name;
+    tab.setAttribute('aria-selected', String(on));
+    // One stop for the Tab key; the arrows move between the parts.
+    tab.tabIndex = on ? 0 : -1;
+  }
+}
+
+/** A part was picked by the user: shown from its top, also when the one before was scrolled. */
+export function pickTab(container: HTMLElement, name: TabName): void {
+  showTab(container, name);
+  const bar = container.querySelector<HTMLElement>('.settings-bar');
+  if (bar && container.getBoundingClientRect().top < bar.getBoundingClientRect().top) container.scrollIntoView({ block: 'start' });
+}
+
+/** The part an arrow, Home or End pressed on a tab leads to; null for any other key. */
+export function tabAfterKey(tab: HTMLElement, key: string): TabName | null {
+  const names = [...(tab.parentElement?.querySelectorAll<HTMLElement>('.settings-tab') ?? [])].map((t) => t.dataset['tab'] as TabName);
+  const at = names.indexOf(tab.dataset['tab'] as TabName);
+  const to = { ArrowRight: at + 1, ArrowLeft: at - 1 + names.length, Home: 0, End: names.length - 1 }[key];
+  return to === undefined ? null : (names[to % names.length] ?? null);
+}
+
+function part(name: TabName, sheets: HTMLElement[]): HTMLElement {
+  const node = document.createElement('div');
+  node.className = 'settings-part';
+  node.id = `settings-part-${name}`;
+  node.dataset['part'] = name;
+  node.setAttribute('role', 'tabpanel');
+  node.setAttribute('aria-labelledby', `settings-tab-${name}`);
+  node.append(...sheets);
+  return node;
+}
+
+/** The row that stays in view: the way back, the parts of the panel, and that nothing needs saving. */
+function bar(names: TabName[]): HTMLElement {
+  const node = document.createElement('div');
+  node.className = 'settings-bar';
+  const tabs = document.createElement('div');
+  tabs.className = 'settings-tabs';
+  tabs.setAttribute('role', 'tablist');
+  tabs.setAttribute('aria-label', 'Działy ustawień');
+  for (const name of names) {
+    const tab = button('settings-tab', TAB_LABELS[name]);
+    tab.id = `settings-tab-${name}`;
+    tab.dataset['tab'] = name;
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-controls', `settings-part-${name}`);
+    tabs.append(tab);
+  }
+  const saved = document.createElement('span');
+  saved.className = 'settings-saved';
+  saved.textContent = 'Zmiany zapisują się same';
+  node.append(button('close-settings', 'Wróć do wyników'), tabs, saved);
+  return node;
+}
+
+/** The part's name already stands on its tab: the sheet keeps it for screen readers only. */
+function quietFieldset(legend: string): HTMLFieldSetElement {
+  const set = fieldset(legend);
+  set.firstElementChild!.className = 'vh';
+  return set;
+}
+
+function note(text: string, className = 'set-note'): HTMLParagraphElement {
+  const node = document.createElement('p');
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+
+/** One setting: the control in its label and, under it, a sentence on what it changes. */
+function setting(control: HTMLElement, field: HTMLElement, about: string, id: string): HTMLElement {
+  const row = document.createElement('div');
+  row.className = 'set-row';
+  const text = note(about);
+  text.id = `about-${id}`;
+  field.setAttribute('aria-describedby', text.id);
+  row.append(control, text);
+  return row;
+}
+
+/** One of the things done to a store now and then, with when to do it. */
+function storeAction(action: HTMLButtonElement, about: string): HTMLElement {
+  const row = document.createElement('div');
+  row.className = 'store-action';
+  row.append(action, note(about));
+  return row;
+}
+
+/** One store's row: its checkbox, its shipping when it is searched, and behind "Więcej" what is done to it now and then. */
+function storeEntry(store: StoreInfo, checked: boolean, settings: Settings, open: boolean): HTMLElement {
   const label = labelled(input('checkbox', { name: 'store', value: store.id, checked }), store.name);
-  const logOut = button('log-out', 'Wyloguj', store.id);
-  logOut.setAttribute('aria-label', `Wyloguj: ${store.name}`);
-  // The buttons stay outside the label, so clicking them never toggles the checkbox.
-  const entry = document.createElement('span');
-  entry.className = 'store-entry';
-  entry.append(label, logOut);
-  if (store.supported || store.userAdded) entry.append(button('reteach-store', 'Naucz od nowa', store.id));
   if (store.userAdded) {
     const marker = document.createElement('span');
     marker.className = 'own-store';
     marker.textContent = 'własna';
     label.append(' ', marker);
-    entry.append(button('remove-store', 'Usuń', store.id));
   }
+  const logOut = button('log-out', 'Wyloguj', store.id);
+  logOut.setAttribute('aria-label', `Wyloguj: ${store.name}`);
+  const actions = document.createElement('div');
+  actions.className = 'store-actions';
+  actions.id = `store-actions-${store.id}`;
+  actions.hidden = !open;
+  actions.append(storeAction(logOut, 'Program zapomni logowanie do tej hurtowni.'));
+  if (store.supported || store.userAdded) {
+    actions.append(storeAction(button('reteach-store', 'Naucz od nowa', store.id), 'Gdy sklep zmienił wygląd i ceny źle się czytają. Logowanie zostaje.'));
+  }
+  if (store.userAdded) actions.append(storeAction(button('remove-store', 'Usuń', store.id), 'Usuwa hurtownię z programu i wylogowuje z niej.'));
+
+  const more = button('store-more', open ? 'Mniej' : 'Więcej');
+  more.setAttribute('aria-expanded', String(open));
+  more.setAttribute('aria-controls', actions.id);
+  more.dataset['storeName'] = store.name;
+  more.setAttribute('aria-label', `${more.textContent}: ${store.name}`);
+
+  // The buttons stay outside the label, so clicking them never toggles the checkbox.
+  const entry = document.createElement('div');
+  entry.className = 'store-entry';
+  entry.dataset['entry'] = store.id;
+  // Shipping is asked only for the selected stores; entries typed for the others stay saved.
+  entry.append(label, ...(checked ? shippingFields(store, settings) : []), more, actions);
   return entry;
 }
 
-type ListName = 'stores' | 'shipping';
-
-/** How many entries a folded list shows; a list only a little longer is not worth folding. */
-const FOLDED = 6;
-const FOLD_FROM = FOLDED + 2;
-
-function applyFold(set: HTMLElement, open: boolean): void {
-  set.dataset['open'] = String(open);
-  const entries = [...set.querySelectorAll<HTMLElement>(':scope > [data-entry]')];
-  entries.forEach((entry, i) => (entry.hidden = !open && i >= FOLDED));
-  const more = set.querySelector<HTMLButtonElement>(':scope > .list-more');
-  if (!more) return;
-  more.textContent = open ? 'Zwiń listę' : `Pokaż wszystkie (${entries.length})`;
-  more.setAttribute('aria-expanded', String(open));
+/** The "Więcej" / "Mniej" button of a store was pressed. */
+export function toggleActions(more: HTMLButtonElement): void {
+  const entry = more.closest<HTMLElement>('.store-entry');
+  const actions = entry?.querySelector<HTMLElement>('.store-actions');
+  if (!entry || !actions) return;
+  actions.hidden = !actions.hidden;
+  more.textContent = actions.hidden ? 'Więcej' : 'Mniej';
+  more.setAttribute('aria-expanded', String(!actions.hidden));
+  more.setAttribute('aria-label', `${more.textContent}: ${more.dataset['storeName'] ?? ''}`);
 }
 
-/** Adds the entries to the sheet, folded behind a button when there are many. Folded ones stay in the form, so saving reads them too. */
-function addList(set: HTMLElement, name: ListName, entries: HTMLElement[], open: boolean): void {
-  set.dataset['list'] = name;
-  for (const entry of entries) entry.dataset['entry'] = '';
-  set.append(...entries);
-  if (entries.length < FOLD_FROM) return;
-  set.append(button('list-more', ''));
-  applyFold(set, open);
-}
-
-/** The "Pokaż wszystkie" / "Zwiń listę" button of a long list was pressed. */
-export function toggleList(more: HTMLButtonElement): void {
-  const set = more.closest<HTMLElement>('[data-list]');
-  if (!set) return;
-  applyFold(set, set.dataset['open'] !== 'true');
-  // Folding takes away everything above the button; bring it back into view.
-  more.scrollIntoView?.({ block: 'nearest' });
-}
-
-export function openList(container: HTMLElement, name: ListName): void {
-  const set = container.querySelector<HTMLElement>(`[data-list=${name}]`);
-  if (set?.querySelector(':scope > .list-more')) applyFold(set, true);
+/** Brings one store's row into view. */
+export function revealStore(container: HTMLElement, storeId: string): void {
+  showTab(container, 'stores');
+  const entry = [...container.querySelectorAll<HTMLElement>('.store-entry')].find((e) => e.dataset['entry'] === storeId);
+  entry?.scrollIntoView?.({ block: 'center' });
 }
 
 const decimal = (n: number): string => String(n).replace('.', ',');
@@ -112,33 +212,32 @@ const today = (): string => {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 };
 
-function shipField(name: string, storeId: string, label: string, value: string, placeholder: string): HTMLLabelElement {
+const UNITS: Record<StoreInfo['currency'], string> = { PLN: 'zł', EUR: '€', USD: '$', GBP: '£' };
+
+/** The column's heading names the field on screen; its own label is read out. */
+function shipField(name: string, store: StoreInfo, label: string, value: string, placeholder: string): HTMLLabelElement {
   const field = input('text', { name, value, placeholder, inputMode: 'decimal' });
-  field.dataset['shipStore'] = storeId;
-  return labelled(field, label, true);
+  field.dataset['shipStore'] = store.id;
+  const node = document.createElement('label');
+  node.className = 'ship-field';
+  const said = document.createElement('span');
+  said.className = 'vh';
+  said.textContent = `${label}, ${store.name}`;
+  node.append(said, field, ` ${UNITS[store.currency]}`);
+  return node;
 }
 
 /** A known amount as the user enters it: brutto, in the store's currency (VAT converted as in the badge). */
 const gross = (n: number, known: ShippingInfo): number => convertVat(n, known.vat, 'brutto');
 
-/** The user's shipping entry for every given store; the placeholders show what the program itself knows. */
-function shippingFieldset(stores: StoreInfo[], settings: Settings, open: boolean): HTMLFieldSetElement {
-  const set = fieldset('Wysyłka (brutto, w walucie hurtowni)');
-  const rows = stores.map((store) => {
-    const own = settings.shippingOverrides[store.id];
-    const known = store.shipping;
-    const row = document.createElement('div');
-    row.className = 'ship-entry';
-    row.append(
-      `${store.name}: `,
-      shipField('shipFreeFrom', store.id, 'Darmowa wysyłka od', own?.freeFrom != null ? decimal(own.freeFrom) : '', known?.freeFrom !== undefined ? decimal(gross(known.freeFrom, known)) : ''),
-      ' ',
-      shipField('shipCost', store.id, 'Koszt wysyłki', own ? decimal(own.cost) : '', known ? decimal(gross(Math.min(...known.methods.map((m) => m.cost)), known)) : ''),
-    );
-    return row;
-  });
-  addList(set, 'shipping', rows, open);
-  return set;
+/** The user's shipping entry for a store; the placeholders show what the program itself knows. */
+function shippingFields(store: StoreInfo, settings: Settings): HTMLLabelElement[] {
+  const own = settings.shippingOverrides[store.id];
+  const known = store.shipping;
+  return [
+    shipField('shipCost', store, 'Koszt wysyłki', own ? decimal(own.cost) : '', known ? decimal(gross(Math.min(...known.methods.map((m) => m.cost)), known)) : ''),
+    shipField('shipFreeFrom', store, 'Darmowa wysyłka od', own?.freeFrom != null ? decimal(own.freeFrom) : '', known?.freeFrom !== undefined ? decimal(gross(known.freeFrom, known)) : ''),
+  ];
 }
 
 /** The user's entries as typed in the panel; an unchanged entry keeps its original date. */
@@ -172,32 +271,38 @@ export interface ProgramInfo {
 
 const diagnosticsText = (n: number | undefined): string => `Zapisy diagnostyczne: ${n ?? '…'}`;
 
+/** A line about the program with the button that belongs to it. */
+function appEntry(text: string, className: string, action: HTMLButtonElement, about: string, status = false): HTMLElement {
+  const row = document.createElement('div');
+  row.className = 'set-row app-entry';
+  const said = document.createElement('span');
+  said.className = className;
+  said.textContent = text;
+  if (status) said.setAttribute('role', 'status');
+  row.append(said, action, note(about));
+  return row;
+}
+
 /** The program itself: its version, its updates, where to report a mistake, its diagnostic files and the counter it reports to. */
 function programFieldset(app: ProgramInfo, settings: Settings): HTMLFieldSetElement {
-  const set = fieldset('Program');
-  const row = document.createElement('div');
-  row.className = 'app-entry';
-  const version = document.createElement('span');
-  version.textContent = `Wersja ${app.version}`;
-  const line = document.createElement('span');
-  line.className = 'update-line';
+  const set = quietFieldset('Program');
+  const version = appEntry(`Wersja ${app.version}`, 'app-name', button('check-updates', 'Sprawdź aktualizacje'), '');
+  const line = version.querySelector<HTMLElement>('.set-note')!;
+  line.classList.add('update-line');
   line.setAttribute('role', 'status');
   line.textContent = updateText(app.update);
-  row.append(version, button('check-updates', 'Sprawdź aktualizacje'), line);
-  const files = document.createElement('div');
-  files.className = 'app-entry';
-  const saved = document.createElement('span');
-  saved.className = 'diagnostics-line';
-  saved.setAttribute('role', 'status');
-  saved.textContent = diagnosticsText(app.diagnostics);
-  files.append(saved, button('clear-diagnostics', 'Usuń zapisy'));
-  const bug = document.createElement('div');
-  bug.className = 'app-entry';
-  const said = document.createElement('span');
-  said.textContent = 'Coś nie działa?';
-  bug.append(said, button('report-bug', 'Zgłoś błąd'));
   const count = input('checkbox', { name: 'countUse', checked: settings.countUse });
-  set.append(row, bug, files, labelled(count, 'Wysyłaj anonimową informację, że program jest używany'));
+  set.append(
+    version,
+    appEntry('Coś nie działa?', 'app-name', button('report-bug', 'Zgłoś błąd'), 'Opisz, co się stało. Wiadomość trafi do autora programu.'),
+    appEntry(diagnosticsText(app.diagnostics), 'app-name diagnostics-line', button('clear-diagnostics', 'Usuń zapisy'), 'Pliki z folderu Dokumenty\\GSMRadar, które pomagają poprawić odczyt hurtowni.', true),
+    setting(
+      labelled(count, 'Wysyłaj anonimową informację, że program jest używany'),
+      count,
+      'Autor widzi tylko, ile instalacji działa danego dnia, tygodnia i miesiąca.',
+      'countUse',
+    ),
+  );
   return set;
 }
 
@@ -213,7 +318,85 @@ export function renderDiagnosticsLine(container: HTMLElement, n: number): void {
   if (line) line.textContent = diagnosticsText(n);
 }
 
-/** The whole panel; with a lexicon, its synonym editor at the end. A list the user unfolded stays so when the panel is drawn again. */
+/** Every store in one table: which are searched and what their shipping costs. */
+function storesFieldset(stores: StoreInfo[], settings: Settings, open: Set<string>): HTMLFieldSetElement {
+  // Nothing is ticked for the user: a store is searched only once they tick it here.
+  const selected = selectedStores(stores, settings);
+  const set = quietFieldset('Hurtownie do przeszukiwania');
+  const count = document.createElement('p');
+  count.className = 'store-count';
+  count.textContent = `wybrano ${selected.length} z ${stores.length}`;
+  const head = document.createElement('div');
+  head.className = 'store-head';
+  head.append(count);
+  // One click ticks every store, or, when all are ticked already, none.
+  const all = stores.length > 0 && selected.length === stores.length;
+  if (stores.length > 0) head.append(button('toggle-all-stores', all ? 'Odznacz wszystkie' : 'Zaznacz wszystkie'));
+  head.append(button('add-store', 'Dodaj hurtownię'));
+  set.append(head);
+  if (stores.length === 0) return set;
+
+  set.append(note('Zaznacz hurtownie, w których program ma szukać. Szare kwoty wysyłki program zna sam; wpisz własną, jeśli masz inną.', 'store-note'));
+  // Named for the eye only: every field carries its own label.
+  const columns = document.createElement('div');
+  columns.className = 'store-columns';
+  columns.setAttribute('aria-hidden', 'true');
+  for (const text of ['Hurtownia', 'Wysyłka brutto', 'Darmowa od']) {
+    const cap = document.createElement('span');
+    cap.className = 'cap';
+    cap.textContent = text;
+    columns.append(cap);
+  }
+  set.append(columns, ...stores.map((store) => storeEntry(store, selected.includes(store), settings, open.has(store.id))));
+  const foot = document.createElement('div');
+  foot.className = 'store-foot';
+  foot.append(note('Odznaczenie hurtowni nie wylogowuje z niej.'), button('log-out-all', 'Wyloguj ze wszystkich'));
+  set.append(foot);
+  return set;
+}
+
+/** How prices are compared and what the list of results shows. */
+function resultsFieldset(settings: Settings): HTMLFieldSetElement {
+  const set = quietFieldset('Ceny i wyniki');
+  const vat = document.createElement('div');
+  vat.className = 'set-line';
+  vat.setAttribute('role', 'radiogroup');
+  const vatName = document.createElement('span');
+  vatName.id = 'vat-name';
+  vatName.textContent = 'Porównuj ceny';
+  vat.setAttribute('aria-labelledby', vatName.id);
+  const choice = document.createElement('span');
+  choice.className = 'choice';
+  for (const mode of ['brutto', 'netto'] as const) {
+    choice.append(labelled(input('radio', { name: 'compareVat', value: mode, checked: settings.compareVat === mode }), mode));
+  }
+  vat.append(vatName, choice);
+
+  const timeout = input('number', { name: 'timeout', min: '5', max: '60', value: String(Math.round(settings.timeoutMs / 1000)) });
+  const wait = labelled(timeout, 'Czekaj na hurtownię najwyżej', true);
+  wait.append(' s');
+  const inBrowser = input('checkbox', { name: 'openOffersInBrowser', checked: settings.openOffersInBrowser });
+  const raw = input('checkbox', { name: 'rawResults', checked: settings.rawResults });
+  set.append(
+    setting(vat, vat, 'Ceny w złotówkach program przelicza na jeden tryb. Przeliczone mają znak ≈.', 'compareVat'),
+    setting(
+      labelled(inBrowser, 'Otwieraj oferty w mojej przeglądarce'),
+      inBrowser,
+      'Tam, gdzie zwykle kupujesz. Po wyłączeniu oferta otworzy się w oknie hurtowni w programie.',
+      'openOffersInBrowser',
+    ),
+    setting(wait, timeout, 'Od 5 do 60 sekund. Zwiększ, gdy wolna hurtownia często nie zdąża odpowiedzieć.', 'timeout'),
+    setting(
+      labelled(raw, 'Nie filtruj wyników — pokazuj wszystko, co zwróci hurtownia'),
+      raw,
+      'Wyłącza też „tylko pasujące” i „tylko dostępne” nad listą ofert.',
+      'rawResults',
+    ),
+  );
+  return set;
+}
+
+/** The whole panel. Drawn again, it stays on the same part, with the same stores opened. */
 export function renderSettings(
   container: HTMLElement,
   stores: StoreInfo[],
@@ -221,51 +404,17 @@ export function renderSettings(
   lexicon?: Lexicon,
   app?: ProgramInfo,
 ): void {
-  const isOpen = (name: ListName): boolean => container.querySelector<HTMLElement>(`[data-list=${name}]`)?.dataset['open'] === 'true';
-  // Nothing is ticked for the user: a store is searched only once they tick it here.
-  const selected = selectedStores(stores, settings);
-  const storeSet = fieldset('Hurtownie do przeszukiwania');
-  const count = document.createElement('p');
-  count.className = 'store-count';
-  count.textContent = `wybrano ${selected.length} z ${stores.length}`;
-  // One click ticks every store, or, when all are ticked already, none.
-  const all = stores.length > 0 && selected.length === stores.length;
-  const head = document.createElement('div');
-  head.className = 'store-head';
-  head.append(count);
-  storeSet.append(head);
-  if (stores.length > 0) {
-    head.append(button('toggle-all-stores', all ? 'Odznacz wszystkie' : 'Zaznacz wszystkie'), button('log-out-all', 'Wyloguj ze wszystkich'));
-    const note = document.createElement('p');
-    note.className = 'store-note';
-    note.textContent = 'Odznaczenie hurtowni nie wylogowuje z niej.';
-    storeSet.append(note);
-  }
-  addList(storeSet, 'stores', stores.map((store) => storeEntry(store, selected.includes(store))), isOpen('stores'));
-  storeSet.append(button('add-store', 'Dodaj hurtownię'));
-
-  const vatSet = fieldset('Porównuj ceny');
-  for (const mode of ['netto', 'brutto'] as const) {
-    vatSet.append(labelled(input('radio', { name: 'compareVat', value: mode, checked: settings.compareVat === mode }), mode));
-  }
-
-  const otherSet = fieldset('Pozostałe');
-  const timeout = input('number', { name: 'timeout', min: '5', max: '60', value: String(Math.round(settings.timeoutMs / 1000)) });
-  const inBrowser = input('checkbox', { name: 'openOffersInBrowser', checked: settings.openOffersInBrowser });
-  const raw = input('checkbox', { name: 'rawResults', checked: settings.rawResults });
-  otherSet.append(labelled(raw, 'Nie filtruj wyników — pokazuj wszystko, co zwróci hurtownia'));
-  otherSet.append(labelled(inBrowser, 'Otwieraj oferty w mojej przeglądarce'), labelled(timeout, 'Limit czasu na hurtownię (s):', true));
-
-  // Shipping is asked only for the selected stores; entries typed for the others stay saved.
-  container.replaceChildren(
-    button('close-settings', 'Wróć do wyników'),
-    storeSet,
-    ...(selected.length > 0 ? [shippingFieldset(selected, settings, isOpen('shipping'))] : []),
-    vatSet,
-    otherSet,
-    ...(app ? [programFieldset(app, settings)] : []),
-    ...(lexicon ? renderLexicon(lexicon, settings) : []),
-  );
+  const opened = [...container.querySelectorAll<HTMLElement>('.store-actions:not([hidden])')];
+  const open = new Set(opened.map((e) => e.closest<HTMLElement>('.store-entry')?.dataset['entry'] ?? ''));
+  const parts: [TabName, HTMLElement[]][] = [
+    ['stores', [storesFieldset(stores, settings, open)]],
+    ['results', [resultsFieldset(settings)]],
+  ];
+  if (lexicon) parts.push(['lexicon', renderLexicon(lexicon, settings)]);
+  if (app) parts.push(['program', [programFieldset(app, settings)]]);
+  const names = parts.map(([name]) => name);
+  container.replaceChildren(bar(names), ...parts.map(([name, sheets]) => part(name, sheets)));
+  showTab(container, names.find((n) => n === container.dataset['tab']) ?? 'stores');
 }
 
 /** Reads the panel back into valid settings (fields the panel does not show come from `base`); out-of-range or empty values fall to the nearest valid one. */

@@ -261,7 +261,7 @@ describe('main window layout', () => {
     $('#settings-link').click();
     expect($('#settings').hidden).toBe(false);
     expect([$('#toolbar').hidden, $('#results').hidden]).toEqual([true, true]);
-    expect($('#settings').firstElementChild?.className).toBe('close-settings');
+    expect($('#settings').querySelector('button')?.className).toBe('close-settings');
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect($('#settings').hidden).toBe(true);
@@ -929,6 +929,7 @@ describe('filtering on our side', () => {
   });
   it('saves the switch of the synonyms and folds their editor', async () => {
     $('#settings-link').click();
+    $('#settings .settings-tab[data-tab=lexicon]').click();
     $<HTMLInputElement>('#settings input[name=useSynonyms]').click();
     await flush();
     expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ useSynonyms: false, useVariants: true }));

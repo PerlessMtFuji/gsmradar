@@ -8,7 +8,7 @@ import { createFilterBar } from './filtersView';
 import { play, snapshot } from './motion';
 import { addGroup, addSynonym, addVariant, removeGroup, removeSynonym, removeVariant } from '../shared/lexicon';
 import { lexiconAdd, lexiconClick, type LexiconEdit } from './lexiconView';
-import { openList, type ProgramInfo, readSettings, renderDiagnosticsLine, renderSettings, renderUpdateLine, toggleList } from './settingsView';
+import { pickTab, type ProgramInfo, readSettings, renderDiagnosticsLine, renderSettings, renderUpdateLine, revealStore, showTab, tabAfterKey, type TabName, toggleActions } from './settingsView';
 import { createReportDialog } from './reportView';
 import { loginRowsAfter, startEnds } from './startState';
 import { firstSearchHint, renderLoginCard, renderPicker } from './startView';
@@ -280,11 +280,11 @@ function openSettings(): void {
   results.hidden = true;
   settingsPanel.hidden = false;
   syncSettingsToggles();
-  // Opened anew, the long lists start folded, so the settings under them are in reach.
+  // Opened anew, it shows the part used last, with every store's extra actions put away.
   settingsPanel.replaceChildren();
   renderSettings(settingsPanel, stores, settings, lexicon, appInfo);
   // With no store chosen yet, choosing them is what the panel was opened for.
-  if (selectedStores(stores, settings).length === 0) openList(settingsPanel, 'stores');
+  if (selectedStores(stores, settings).length === 0) showTab(settingsPanel, 'stores');
   settingsPanel.querySelector<HTMLElement>('.close-settings')?.focus();
   void countDiagnostics();
 }
@@ -548,8 +548,8 @@ settingsPanel.addEventListener('change', (event) => {
   pruneUnselected();
   // A changed selection changes the count and the shipping fields; other fields leave the panel as typed.
   if (storeId !== undefined && !settingsPanel.hidden) {
-    renderSettings(settingsPanel, stores, settings, lexicon, appInfo);
-    [...settingsPanel.querySelectorAll<HTMLInputElement>('input[name=store]')].find((box) => box.value === storeId)?.focus();
+    redrawSettings();
+    [...settingsPanel.querySelectorAll<HTMLInputElement>('input[name=store]')].find((box) => box.value === storeId)?.focus({ preventScroll: true });
   }
   // Switched off, the editor folds down to its switch.
   if (lexiconSwitch !== undefined && !settingsPanel.hidden) {
@@ -563,7 +563,8 @@ settingsPanel.addEventListener('click', (event) => {
   const target = event.target as HTMLElement;
   const edit = lexiconClick(target);
   if (edit) void editLexicon(edit);
-  else if (target.closest<HTMLButtonElement>('.list-more')) toggleList(target.closest<HTMLButtonElement>('.list-more')!);
+  else if (target.closest('.settings-tab')) pickTab(settingsPanel, target.closest<HTMLElement>('.settings-tab')!.dataset['tab'] as TabName);
+  else if (target.closest('.store-more')) toggleActions(target.closest<HTMLButtonElement>('.store-more')!);
   else if (target.closest('.toggle-all-stores')) toggleAllStores();
   else if (target.closest('.log-out-all')) void window.api.logOut(null);
   else if (target.closest('.close-settings')) closeSettings();
@@ -596,6 +597,14 @@ function toggleAllStores(): void {
 }
 
 settingsPanel.addEventListener('keydown', (event) => {
+  const tab = event.target instanceof HTMLElement && event.target.classList.contains('settings-tab') ? event.target : null;
+  const to = tab && tabAfterKey(tab, event.key);
+  if (to) {
+    event.preventDefault();
+    pickTab(settingsPanel, to);
+    settingsPanel.querySelector<HTMLElement>(`.settings-tab[data-tab=${to}]`)?.focus({ preventScroll: true });
+    return;
+  }
   const field = event.target;
   if (event.key !== 'Enter' || !(field instanceof HTMLInputElement) || !field.classList.contains('lex-input')) return;
   event.preventDefault();
@@ -637,7 +646,7 @@ function focusAfter(edit: LexiconEdit, groups: number): void {
 
 /** Draws the open panel in place: whatever scrolls (the column, or the page in a narrow window) stays where it was. */
 function redrawSettings(): void {
-  const scrollers = [settingsPanel, $('main-col'), document.scrollingElement].filter((e): e is Element => e instanceof Element);
+  const scrollers = [settingsPanel, $('main-col'), $('layout'), document.scrollingElement].filter((e): e is Element => e instanceof Element);
   const kept = scrollers.map((e) => e.scrollTop);
   renderSettings(settingsPanel, stores, settings, lexicon, appInfo);
   scrollers.forEach((e, i) => (e.scrollTop = kept[i] ?? 0));
@@ -703,9 +712,10 @@ function storesChanged(next: StoreInfo[]): void {
   for (const store of added) settings = enableStore(settings, store.id);
   pruneUnselected();
   if (!settingsPanel.hidden) {
-    renderSettings(settingsPanel, stores, settings, lexicon, appInfo);
+    redrawSettings();
     // A store just added stands at the end of the list: show it.
-    if (added.length > 0) openList(settingsPanel, 'stores');
+    const last = added.at(-1);
+    if (last) revealStore(settingsPanel, last.id);
   }
   render();
 }

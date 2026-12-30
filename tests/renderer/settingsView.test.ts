@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { openList, readSettings, renderSettings, renderDiagnosticsLine, renderUpdateLine, toggleList } from '../../src/renderer/settingsView';
+import { readSettings, renderSettings, renderDiagnosticsLine, renderUpdateLine, showTab, tabAfterKey, toggleActions } from '../../src/renderer/settingsView';
 import type { StoreInfo } from '../../src/shared/api';
 import type { ShippingInfo } from '../../src/shared/shipping';
 import { DEFAULT_SETTINGS, type Settings } from '../../src/shared/types';
@@ -21,7 +21,7 @@ const box = (el: HTMLElement, id: string) => el.querySelector<HTMLInputElement>(
 
 describe('renderSettings', () => {
   it('puts the way back to the results first in the panel', () => {
-    const first = panel().firstElementChild;
+    const first = panel().querySelector('button');
     expect(first?.matches('button.close-settings')).toBe(true);
     expect(first?.textContent).toBe('Wróć do wyników');
   });
@@ -42,7 +42,7 @@ describe('renderSettings', () => {
     const el = panel();
     expect([...el.querySelectorAll('button.log-out')].map((b) => b.getAttribute('aria-label'))).toEqual(['Wyloguj: GSMOK', 'Wyloguj: Mar-Cell']);
     expect(el.querySelector('button.log-out-all')?.textContent).toBe('Wyloguj ze wszystkich');
-    expect(el.querySelector('.store-note')?.textContent).toBe('Odznaczenie hurtowni nie wylogowuje z niej.');
+    expect(el.querySelector('.store-foot .set-note')?.textContent).toBe('Odznaczenie hurtowni nie wylogowuje z niej.');
     renderSettings(el, [], settings);
     expect(el.querySelector('.log-out-all, .store-note')).toBeNull();
   });
@@ -64,12 +64,12 @@ describe('renderSettings', () => {
   it('selects the compared VAT mode', () => {
     expect(panel().querySelector<HTMLInputElement>('input[name=compareVat]:checked')?.value).toBe('brutto');
   });
-  it('ends with the synonym editor when given the lexicon', () => {
+  it('has the synonym editor in a part of its own when given the lexicon', () => {
     const el = document.createElement('section');
     renderSettings(el, stores, settings, { synonyms: [['lcd', 'ekran']], variants: ['pro'] });
     const legends = [...el.querySelectorAll('fieldset.lexicon legend')].map((l) => l.textContent);
     expect(legends).toEqual(['Synonimy', 'Warianty modelu']);
-    expect(el.lastElementChild?.matches('fieldset.lexicon')).toBe(true);
+    expect(el.querySelectorAll('[data-part=lexicon] > fieldset.lexicon').length).toBe(2);
     expect(el.querySelector('button.edit-lexicon')).toBeNull();
   });
 });
@@ -136,11 +136,11 @@ describe('renderSettings with a store added by the user', () => {
     }
   });
 
-  it('ends the store section with a button to add a store', () => {
-    const last = storeSet(ownPanel()).lastElementChild;
-    expect(last?.matches('button.add-store')).toBe(true);
-    expect(last?.textContent).toBe('Dodaj hurtownię');
-    expect(storeSet(panel()).lastElementChild?.matches('button.add-store')).toBe(true);
+  it('offers to add a store above the list, also when there is none', () => {
+    expect(storeSet(ownPanel()).querySelector('.store-head > button.add-store')?.textContent).toBe('Dodaj hurtownię');
+    const el = document.createElement('section');
+    renderSettings(el, [], settings);
+    expect(el.querySelector('button.add-store')).not.toBeNull();
   });
 
   it('reads the settings back as before', () => {
@@ -324,41 +324,54 @@ describe('where offers open', () => {
   });
 });
 
-describe('long lists in the settings', () => {
-  const many: StoreInfo[] = Array.from({ length: 12 }, (_, i) => ({ ...stores[0]!, id: `s${i}`, name: `Hurt ${i}` }));
-  const all: Settings = { ...settings, enabledStores: many.map((s) => s.id) };
-  const draw = (list = many, s = all) => {
-    const el = document.createElement('section');
-    renderSettings(el, list, s);
+describe('parts of the settings', () => {
+  const lexicon = { synonyms: [['lcd', 'ekran']], variants: ['pro'] };
+  const draw = (el = document.createElement('section')): HTMLElement => {
+    renderSettings(el, withOwn, settings, lexicon, { version: '1.0.0', update: { kind: 'idle' } });
     return el;
   };
-  const shown = (el: HTMLElement, name: string) => el.querySelectorAll(`[data-list=${name}] > [data-entry]:not([hidden])`).length;
-  const more = (el: HTMLElement, name: string) => el.querySelector<HTMLButtonElement>(`[data-list=${name}] > .list-more`);
+  const shown = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>('.settings-part:not([hidden])')].map((p) => p.dataset['part']);
+  const chosen = (el: HTMLElement) => [...el.querySelectorAll('.settings-tab[aria-selected=true]')].map((t) => t.textContent);
 
-  it('shows the first six stores and shipping rows, and the rest on demand', () => {
+  it('starts with the stores and shows one part at a time', () => {
     const el = draw();
-    expect([shown(el, 'stores'), shown(el, 'shipping')]).toEqual([6, 6]);
-    expect(more(el, 'stores')?.textContent).toBe('Pokaż wszystkie (12)');
-    toggleList(more(el, 'stores')!);
-    expect([shown(el, 'stores'), shown(el, 'shipping')]).toEqual([12, 6]);
-    expect(more(el, 'stores')?.textContent).toBe('Zwiń listę');
-    toggleList(more(el, 'stores')!);
-    expect(shown(el, 'stores')).toBe(6);
+    expect([shown(el), chosen(el)]).toEqual([['stores'], ['Hurtownie i wysyłka']]);
+    showTab(el, 'results');
+    expect([shown(el), chosen(el)]).toEqual([['results'], ['Ceny i wyniki']]);
   });
-  it('saves the folded stores and shipping rows too', () => {
-    const withShipping: Settings = { ...all, shippingOverrides: { s11: { freeFrom: 100, cost: 12, setAt: '2026-12-01' } } };
-    expect(readSettings(draw(many, withShipping), withShipping)).toEqual(withShipping);
-  });
-  it('stays unfolded when the panel is drawn again', () => {
+  it('stays on its part when drawn again, and falls back to the stores when the part is gone', () => {
     const el = draw();
-    openList(el, 'stores');
-    renderSettings(el, many, all);
-    expect([shown(el, 'stores'), shown(el, 'shipping')]).toEqual([12, 6]);
+    showTab(el, 'program');
+    expect(shown(draw(el))).toEqual(['program']);
+    renderSettings(el, withOwn, settings);
+    expect(shown(el)).toEqual(['stores']);
   });
-  it('does not fold a list only a little longer', () => {
-    const el = draw(many.slice(0, 7));
-    expect(more(el, 'stores')).toBeNull();
-    expect(shown(el, 'stores')).toBe(7);
+  it('saves the hidden parts too', () => {
+    const el = draw();
+    el.querySelector<HTMLInputElement>('input[name=timeout]')!.value = '30';
+    showTab(el, 'lexicon');
+    expect(readSettings(el, settings)).toEqual({ ...settings, timeoutMs: 30000 });
+  });
+  it('moves between the parts with the arrows, round the ends', () => {
+    const tabs = [...draw().querySelectorAll<HTMLElement>('.settings-tab')];
+    expect(tabAfterKey(tabs[0]!, 'ArrowRight')).toBe('results');
+    expect(tabAfterKey(tabs[0]!, 'ArrowLeft')).toBe('program');
+    expect(tabAfterKey(tabs[3]!, 'ArrowRight')).toBe('stores');
+    expect(tabAfterKey(tabs[2]!, 'Home')).toBe('stores');
+    expect(tabAfterKey(tabs[0]!, 'a')).toBeNull();
+  });
+  it('keeps the actions of a store behind "Więcej", and open ones open when drawn again', () => {
+    const el = draw();
+    const actions = () => [...el.querySelectorAll<HTMLElement>('.store-actions')].map((a) => a.hidden);
+    const more = () => el.querySelectorAll<HTMLButtonElement>('.store-more')[2]!;
+    expect(actions()).toEqual([true, true, true]);
+    toggleActions(more());
+    expect(actions()).toEqual([true, true, false]);
+    expect([more().textContent, more().getAttribute('aria-expanded'), more().getAttribute('aria-label')]).toEqual(['Mniej', 'true', 'Mniej: <b>Nowa</b>']);
+    draw(el);
+    expect(actions()).toEqual([true, true, false]);
+    toggleActions(more());
+    expect(actions()).toEqual([true, true, true]);
   });
 });
 

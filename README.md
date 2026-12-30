@@ -28,7 +28,7 @@ Program sam pobiera i instaluje tylko aktualizację podpisaną kluczem wydawcy. 
 - **Podpis się nie zgadza.** Program nie instaluje tej wersji i ostrzega o niej. Nie pobieraj jej wtedy ręcznie.
 - **Program nie ma klucza** (własna kompilacja z pustą listą kluczy). Mówi tylko, że jest nowa wersja, i otwiera stronę wydania.
 
-W ustawieniach, w grupie **Program**, widać numer wersji i jest przycisk **Sprawdź aktualizacje**.
+W ustawieniach, w dziale **Program**, widać numer wersji i jest przycisk **Sprawdź aktualizacje**.
 
 ### Odinstalowanie
 
@@ -40,7 +40,7 @@ wypadek ponownej instalacji. Zapisy diagnostyczne w `Dokumenty\GSMRadar` zostaj�
 1. Przy pierwszym uruchomieniu zaznacz swoje hurtownie na arkuszu „Wybierz swoje hurtownie” i kliknij **Gotowe**. Nic nie jest zaznaczone z góry, a na początek nie musisz się nigdzie logować. Pod nazwą widać wyjątki: „ceny tylko po zalogowaniu” i ceny w obcej walucie. Wybór zmienisz później przyciskiem **Hurtownie i ustawienia**.
 2. Wpisz frazę (np. `lcd iphone 13`) i naciśnij Enter. Przed pierwszym szukaniem możesz też kliknąć jeden z dwóch przykładów pod polem.
 3. Wyniki ze wszystkich wybranych hurtowni pojawiają się na jednej liście, od najtańszych. Kolumna „Twoje hurtownie” pokazuje stan każdej hurtowni — najpierw te, które coś znalazły.
-4. Kliknięcie wiersza otwiera stronę produktu w Twojej domyślnej przeglądarce — tam, gdzie zwykle jesteś zalogowany i kupujesz. Wyłączysz to w ustawieniach ⚙ („Otwieraj oferty w mojej przeglądarce”); oferta otwiera się wtedy w oknie hurtowni w programie. Adres dla przeglądarki nie zawiera znanych parametrów sesji, a gdy sklep trzyma sesję w samej ścieżce adresu, oferta otworzy się w oknie hurtowni.
+4. Kliknięcie wiersza otwiera stronę produktu w Twojej domyślnej przeglądarce — tam, gdzie zwykle jesteś zalogowany i kupujesz. Wyłączysz to w ustawieniach ⚙, w dziale **Ceny i wyniki** („Otwieraj oferty w mojej przeglądarce”); oferta otwiera się wtedy w oknie hurtowni w programie. Adres dla przeglądarki nie zawiera znanych parametrów sesji, a gdy sklep trzyma sesję w samej ścieżce adresu, oferta otworzy się w oknie hurtowni.
 5. Kliknięcie hurtowni w kolumnie „Twoje hurtownie” zostawia na liście tylko jej oferty; ponowne kliknięcie albo „pokaż wszystkie” nad listą przywraca resztę. Przycisk „otwórz” obok nazwy otwiera okno hurtowni w programie.
 
 Oferty są podzielone na **Oryginały**, **Zamienniki** i **Używane**. Oryginałem jest oferta, która mówi to w tytule (oryginał, OEM, genuine, service pack, numer części producenta); tytuł bez takiego słowa to zamiennik.
@@ -54,12 +54,12 @@ Filtr zna też kody modeli z tytułu: oferta z samym `SM-S911B` pasuje do `s23`,
 
 **Tylko dostępne** ukrywa oferty, które sklep oznacza jako niedostępne; te bez podanego stanu i na zamówienie zostają.
 Gdy ten filtr jest wyłączony, w każdej grupie najpierw stoją oferty dostępne, a niedostępne na końcu.
-W ustawieniach można wyłączyć całe filtrowanie („Nie filtruj wyników”), same synonimy albo rozróżnianie wariantów modelu.
+W ustawieniach można wyłączyć całe filtrowanie („Nie filtruj wyników” w dziale **Ceny i wyniki**), a w dziale **Synonimy** same synonimy albo rozróżnianie wariantów modelu.
 
 Program pamięta między uruchomieniami sortowanie, przełączniki **Tylko pasujące** i **Tylko dostępne**, widok, wielkość wyników oraz
 rozmiar i położenie okna. Kolor, zakres ceny i tekst w wynikach dotyczą jednego wyszukiwania i przy następnym są puste.
 
-Ceny w złotówkach są przeliczane do jednego trybu (netto albo brutto, do wyboru w ustawieniach ⚙), żeby dało się je porównać.
+Ceny w złotówkach są przeliczane do jednego trybu (netto albo brutto, do wyboru w ustawieniach ⚙, w dziale **Ceny i wyniki**), żeby dało się je porównać.
 Cena ze znakiem `≈` została przeliczona; oryginał ze sklepu widać po najechaniu myszką.
 Ceny w euro i ceny, których nie dało się pewnie odczytać, są w osobnych grupach pod listą.
 
@@ -75,7 +75,7 @@ Gdy karty już nie ma albo program nie umie sprawdzić logowania w danej hurtown
 
 Tytuł okna hurtowni zaczyna się od adresu otwartej strony. Nie mówi jednak, skąd pochodzi każdy formularz i ramka na niej. Gdy strona chce przejść do innej witryny, program najpierw pyta. Na stronie zewnętrznego logowania, na którą pozwolisz, program niczego nie wyszukuje i nie czyta wyników; jeśli szukanie tam utknie, hurtownia pokaże stan `zaloguj`.
 
-Program nie zna Twoich haseł — pamięta tylko sesję, tak jak przeglądarka. Logowanie w programie jest potrzebne tylko po to, żeby lista pokazywała Twoje ceny; kupować możesz w swojej przeglądarce. Wylogujesz się w ustawieniach: **Wyloguj** przy hurtowni albo **Wyloguj ze wszystkich**. To samo robi **Wyczyść sesję** w menu okna hurtowni. Samo odznaczenie hurtowni nie wylogowuje.
+Program nie zna Twoich haseł — pamięta tylko sesję, tak jak przeglądarka. Logowanie w programie jest potrzebne tylko po to, żeby lista pokazywała Twoje ceny; kupować możesz w swojej przeglądarce. Wylogujesz się w ustawieniach, w dziale **Hurtownie i wysyłka**: kliknij przy hurtowni **Więcej** i **Wyloguj** albo pod listą **Wyloguj ze wszystkich**. To samo robi **Wyczyść sesję** w menu okna hurtowni. Samo odznaczenie hurtowni nie wylogowuje.
 
 Ciasteczka, w których sklepy zwykle trzymają sesję, są na dysku zaszyfrowane kluczem Twojego konta Windows, więc skopiowane na inny komputer są bezużyteczne. Wyjątkiem mogą być nieliczne nietypowe ciasteczka z wersji 1.0.1 i starszych, których nie da się zapisać ponownie bez zmian. Inne dane zapisane przez stronę sklepu (np. local storage) nie są szyfrowane. Samych stron i obrazków program nie przechowuje na dysku, a te z wersji 1.0.2 i starszych usuwa przy starcie. Nic z tego nie chroni przed złośliwym programem uruchomionym na Twoim koncie.
 
@@ -87,7 +87,7 @@ Stany na pasku: `zaloguj` (sesja wygasła), `wymaga weryfikacji` (sklep pokazał
 
 ## Jak dodać własną hurtownię
 
-1. Otwórz Ustawienia ⚙, w sekcji **Hurtownie do przeszukiwania** kliknij **Dodaj hurtownię**.
+1. Otwórz Ustawienia ⚙ i w dziale **Hurtownie i wysyłka** kliknij **Dodaj hurtownię**.
 2. Wklej adres hurtowni (musi zaczynać się od `https`). Po lewej pojawi się jej prawdziwa strona, po prawej wąski panel programu z pytaniami.
 3. Zaloguj się po lewej, tak jak zwykle. Jeśli hurtownia nie wymaga logowania, kliknij to w panelu.
 4. Wpisz w panelu popularną część, np. baterię, i kliknij po lewej pole wyszukiwania. Program sam wyszuka tę część. Gdy zobaczysz listę wyników, kliknij **Widzę wyniki**.
@@ -96,7 +96,7 @@ Stany na pasku: `zaloguj` (sesja wygasła), `wymaga weryfikacji` (sklep pokazał
 7. Wyszukaj drugą część. Program sprawdzi, czy odczytuje ją tak samo dobrze.
 8. Na koniec zobaczysz podsumowanie. Kliknij **Dodaj hurtownię**. Przycisk **Przerwij dodawanie** jest w każdym kroku — nic wtedy nie zostaje zapisane. Jeśli program zamknie się w trakcie, przy następnym uruchomieniu usunie niedokończone logowanie tej hurtowni.
 
-Dodaną hurtownię znajdziesz w Ustawieniach. Przy niej są przyciski:
+Dodaną hurtownię znajdziesz w Ustawieniach, w tym samym dziale. Pod **Więcej** są przy niej przyciski:
 - **Naucz od nowa** — gdy sklep zmienił wygląd i ceny źle się czytają. Logowanie zostaje.
 - **Usuń** — usuwa hurtownię razem z logowaniem.
 
@@ -126,7 +126,7 @@ program wysyła dokładnie to, z tymi okresami, które właśnie się zaczęły:
 
 Nie ma w tym identyfikatora, wersji programu, systemu, fraz, hurtowni ani cen. Serwer dodaje 1 do licznika dnia, tygodnia
 i miesiąca; nie da się z niego odczytać, kto to był ani czy to ta sama osoba co wczoraj. Program mówi o liczniku przy pierwszym uruchomieniu
-i nic nie wysyła, zanim tego nie pokaże. Wyłączysz go przyciskiem **Nie wysyłaj** albo w ustawieniach, w grupie **Program**
+i nic nie wysyła, zanim tego nie pokaże. Wyłączysz go przyciskiem **Nie wysyłaj** albo w ustawieniach, w dziale **Program**
 („Wysyłaj anonimową informację, że program jest używany”). Kod serwera jest w `licznik/`.
 
 **Sprawdzanie aktualizacji** — pyta GitHuba o najnowsze wydanie. Identyfikator, który używana do tego biblioteka zwykle losuje
@@ -150,7 +150,7 @@ Potem zgłoś błąd, jak opisano niżej, i zaznacz dołączenie tego zapisu. Ni
 
 ## Zgłaszanie błędów
 
-W ustawieniach, w grupie **Program**, kliknij **Zgłoś błąd**, napisz, co się stało, i kliknij **Wyślij**. Nie potrzebujesz do tego
+W ustawieniach, w dziale **Program**, kliknij **Zgłoś błąd**, napisz, co się stało, i kliknij **Wyślij**. Nie potrzebujesz do tego
 żadnego konta. Zgłoszenie dostaje tylko autor programu. Jeśli chcesz odpowiedzi, podaj e-mail.
 
 ## Dla programisty

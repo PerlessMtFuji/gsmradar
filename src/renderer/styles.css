@@ -1348,13 +1348,71 @@ button.store[data-state='action'] .store-status {
 
 /* ---- Settings: the same sheets, frames and buttons ---- */
 
-#settings .close-settings {
-  margin-bottom: 12px;
+/* Stays in view over a long list: the way back and the parts of the settings. */
+#settings .settings-bar {
+  position: sticky;
+  /* Up to the edge of the column, over its own padding. */
+  top: -6px;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  /* Covers what scrolls under it, focus rings included. */
+  margin: -6px -6px 0;
+  padding: 6px 6px 12px;
+  background: var(--bg);
+}
+
+#settings .settings-bar button {
+  min-height: 36px;
   font-weight: 700;
+}
+
+/* Reached with the keyboard, nothing stops under the bar. */
+#settings .settings-part :is(input, button) {
+  scroll-margin-top: 68px;
+}
+
+.settings-tabs {
+  display: inline-flex;
+}
+
+#settings .settings-tab {
+  margin-left: -1px;
+  padding-inline: 14px;
+  border-radius: 0;
+}
+
+#settings .settings-tab:first-child {
+  margin-left: 0;
+  border-radius: var(--r-sm) 0 0 var(--r-sm);
+}
+
+#settings .settings-tab:last-child {
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+}
+
+#settings .settings-tab[aria-selected='true'] {
+  background: var(--text);
+  color: #fff;
+}
+
+#settings .settings-tab:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
+.settings-saved {
+  margin-left: auto;
+  font-size: 14px;
+  color: var(--muted);
 }
 
 /* Each group is one white sheet. */
 #settings fieldset {
+  /* Holds the labels kept for screen readers, which would otherwise lengthen the page. */
+  position: relative;
   min-width: 0;
   margin: 0 0 12px;
   padding: 0;
@@ -1374,13 +1432,11 @@ button.store[data-state='action'] .store-status {
   letter-spacing: 0.05em;
 }
 
-#settings .store-head {
-  clear: both;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 6px 14px;
-  border-bottom: 1px solid var(--line);
+#settings legend.vh {
+  float: none;
+  width: 1px;
+  padding: 0;
+  border: 0;
 }
 
 .store-count {
@@ -1389,28 +1445,82 @@ button.store[data-state='action'] .store-status {
   color: var(--muted);
 }
 
-#settings .store-head button {
+#settings .store-head,
+#settings .store-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 14px;
+}
+
+#settings .store-head {
+  padding-bottom: 6px;
+}
+
+#settings .store-head .store-count {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+#settings .store-head button,
+#settings .store-foot button,
+#settings .store-action button,
+#settings .app-entry button {
   padding: 3px 10px;
   font-size: 14px;
 }
 
-/* Each entry is a row of the sheet. */
-#settings fieldset > label,
-#settings .store-entry,
-#settings .app-entry,
-#settings .ship-entry {
-  clear: both;
-  display: flex;
+/* The panel's own action: filled with ink. Orange stays with "Szukaj", the cheapest offer and the focus ring. */
+#settings button.add-store {
+  margin-left: auto;
+  background: var(--text);
+  color: #fff;
+  font-weight: 700;
+}
+
+#settings button.add-store:hover {
+  background: #2a2f34;
+}
+
+/* One table: the name, the two amounts, the way to the rest. Names keep to a column of their own, so the fields stay near them in a wide window. */
+#settings .store-columns,
+#settings .store-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 400px) 118px 118px 52px;
   align-items: center;
-  gap: 8px;
-  min-height: 42px;
-  padding: 6px 14px;
+  gap: 0 22px;
+  padding: 0 14px;
   border-bottom: 1px solid var(--line);
 }
 
-#settings fieldset > :is(label, .store-entry, .ship-entry):last-child {
-  border-bottom: 0;
-  border-radius: 0 0 3.5px 3.5px;
+#settings .store-columns {
+  padding-block: 8px 5px;
+  border-bottom-color: var(--text);
+}
+
+/* Over the figures, which end where the unit begins. */
+#settings .store-columns .cap:not(:first-child) {
+  padding-right: 20px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+#settings .store-entry {
+  grid-template-rows: minmax(40px, auto);
+}
+
+#settings .store-entry:hover {
+  background: var(--hover);
+}
+
+#settings .store-entry > label:first-child {
+  grid-column: 1;
+  align-self: stretch;
+  min-width: 0;
+  padding-block: 4px;
+  overflow-wrap: anywhere;
 }
 
 #settings label {
@@ -1420,101 +1530,178 @@ button.store[data-state='action'] .store-status {
   cursor: pointer;
 }
 
-#settings fieldset > label:hover,
-#settings .store-entry:hover {
-  background: var(--hover);
-}
-
-/* Names keep to a column of their own, so the buttons and fields stay near them in a wide window. */
-#settings .store-entry label {
-  flex: 0 1 400px;
-  min-width: 0;
-  align-self: stretch;
-  overflow-wrap: anywhere;
-}
-
-#settings .store-entry button {
+#settings label input:is([type='checkbox'], [type='radio']) {
   flex: none;
-  padding: 3px 10px;
-  font-size: 14px;
 }
 
-#settings .ship-entry {
-  display: grid;
-  grid-template-columns: minmax(0, 400px) auto auto;
-  justify-content: start;
-  gap: 6px 18px;
-  overflow-wrap: anywhere;
-}
-
-#settings .ship-entry label {
+#settings .ship-field {
   justify-content: flex-end;
+  gap: 6px;
   font-size: 14px;
   color: var(--muted);
-  white-space: nowrap;
 }
 
-#settings .ship-entry input,
+#settings .ship-field input {
+  width: 92px;
+  padding-block: 3px;
+}
+
+#settings .ship-field input,
 #settings input[type='number'] {
-  width: 84px;
   color: var(--text);
   text-align: right;
 }
 
-#settings .app-entry {
-  flex-wrap: wrap;
-  gap: 6px 12px;
-}
-
-#settings .app-entry button {
-  padding: 3px 10px;
-  font-size: 14px;
-}
-
-.update-line {
+/* Done now and then: a quiet link, not one more button in every row. */
+#settings button.store-more {
+  grid-column: 4;
+  justify-self: start;
+  padding: 4px 2px;
+  border: 0;
+  background: none;
   font-size: 14px;
   color: var(--muted);
-}
-
-#settings fieldset > button {
-  clear: both;
-  display: block;
-  margin: 10px 14px;
-}
-
-/* The rest of a long list: one quiet row, as wide as the list it unfolds. */
-#settings fieldset > button.list-more {
-  width: 100%;
-  margin: 0;
-  padding: 9px 14px;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  background: none;
-  text-align: left;
-  font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
-#settings fieldset > button.list-more:last-child {
+#settings button.store-more:hover {
+  color: var(--text);
+}
+
+#settings .store-actions {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 4px 0 12px 24px;
+}
+
+#settings .store-action {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+
+/* ---- One setting to a row: what it is, and under it what it changes ---- */
+
+.set-note {
+  margin: 0;
+  max-width: 84ch;
+  text-wrap: pretty;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+#settings .set-row {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+#settings .set-row:last-child {
   border-bottom: 0;
-  border-radius: 0 0 3.5px 3.5px;
 }
 
-#settings fieldset > button.list-more:focus-visible {
-  outline-offset: -4px;
-}
-
-/* The panel's own action: filled with ink. Orange stays with "Szukaj", the cheapest offer and the focus ring. */
-#settings button.add-store {
-  background: var(--text);
-  color: #fff;
+#settings .set-row > label,
+#settings .set-line,
+#settings .app-name {
   font-weight: 700;
 }
 
-#settings button.add-store:hover {
-  background: #2a2f34;
+#settings .set-row > label {
+  width: fit-content;
+}
+
+#settings .set-row > .set-note {
+  margin-top: 4px;
+}
+
+/* Kept in place while empty: a line that says how the update stands is read out only if it was already there. */
+#settings .set-row > .set-note:empty {
+  margin-top: 0;
+}
+
+/* Under the words of the label, not under its box. */
+#settings .set-row > label:has(> input[type='checkbox']) + .set-note {
+  padding-left: 24px;
+}
+
+#settings .set-row input[type='number'] {
+  width: 64px;
+  padding-block: 3px;
+}
+
+#settings .set-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+/* One of two, like the view of the results: joined, the chosen one filled. */
+#settings .choice {
+  display: inline-flex;
+}
+
+#settings .choice label {
+  padding: 4px 14px;
+  border: 1px solid var(--text);
+  border-radius: var(--r-sm) 0 0 var(--r-sm);
+  font-size: 14px;
+  transition: background-color 0.12s;
+}
+
+#settings .choice label + label {
+  margin-left: -1px;
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+}
+
+#settings .choice label:hover {
+  background: var(--hover);
+}
+
+#settings .choice label:has(:checked) {
+  background: var(--text);
+  color: #fff;
+}
+
+#settings .choice label:has(:focus-visible) {
+  position: relative;
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+#settings .choice input {
+  appearance: none;
+  width: 0;
+  height: 0;
+  margin: 0 -8px 0 0;
+  outline: 0;
+}
+
+#settings .app-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 560px) auto;
+  justify-content: start;
+  align-items: center;
+  gap: 0 22px;
+}
+
+#settings .app-entry > .set-note {
+  grid-row: 2;
+}
+
+#settings .app-entry button {
+  grid-area: 1 / 2 / span 2;
+}
+
+/* The synonyms' switch: a row of its sheet. */
+#settings .lexicon > label {
+  clear: both;
+  min-height: 42px;
+  padding: 6px 14px 0;
+  font-weight: 700;
 }
 
 /* ---- Synonyms: each group a row of the sheet, its phrases as framed tags, a field to add one more ---- */
@@ -2118,6 +2305,31 @@ table.sheet.ghost {
 @media (max-width: 760px) {
   .start-stores {
     columns: 1;
+  }
+
+  .settings-saved {
+    display: none;
+  }
+
+  #settings .settings-tab {
+    padding-inline: 9px;
+    font-size: 14px;
+  }
+
+  #settings .store-columns,
+  #settings .store-entry {
+    grid-template-columns: minmax(0, 1fr) 84px 84px 52px;
+    gap: 0 10px;
+  }
+
+  #settings .store-columns .cap:not(:first-child) {
+    align-self: end;
+    white-space: normal;
+  }
+
+  #settings .ship-field input {
+    width: 64px;
+    padding-inline: 6px;
   }
 
   /* Room for the phrase first: the gear alone, its words left to screen readers and the tooltip. */
