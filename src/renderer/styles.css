@@ -246,17 +246,48 @@ header {
   outline-offset: -7px;
 }
 
+/* A second, smaller label beside the first: as tall, in the same frame, only as wide as its two short lines. */
 #settings-link {
-  min-width: 0;
-  padding: 8px 12px;
-  border: 1px solid var(--text);
-  border-radius: var(--r);
+  display: flex;
+  align-items: center;
+  justify-self: start;
+  gap: 11px;
+  min-height: 56px;
+  padding: 6px 18px 6px 14px;
+  border: var(--frame);
+  border-radius: 6px;
   background: var(--panel);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
+  line-height: 1.15;
+  text-align: left;
   transition:
     background-color 0.12s,
     color 0.12s;
+}
+
+/* Breaks after the first word. */
+#settings-link span {
+  width: min-content;
+}
+
+#settings-link svg {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+}
+
+.gear-teeth {
+  stroke-width: 3.4;
+  stroke-dasharray: 1 1;
+  /* A tooth stands straight up. */
+  stroke-dashoffset: 0.5;
+}
+
+.gear-ring {
+  stroke-width: 3;
 }
 
 #settings-link:hover {
@@ -1956,10 +1987,11 @@ table.sheet.ghost {
     --pad: 24px;
   }
 
-  /* The label takes the full width; "Hurtownie i ustawienia" goes under it. */
+  /* No column of stores to stand over: the settings button takes only its own width, the label the rest. */
   #search-form {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: 8px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 10px;
+    align-items: stretch;
   }
 
   #layout {
@@ -2086,6 +2118,21 @@ table.sheet.ghost {
 @media (max-width: 760px) {
   .start-stores {
     columns: 1;
+  }
+
+  /* Room for the phrase first: the gear alone, its words left to screen readers and the tooltip. */
+  #settings-link {
+    justify-content: center;
+    width: 56px;
+    padding: 0;
+  }
+
+  #settings-link span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   /* The label wraps: field and button on the first line, the count on a second one under a rule. */
