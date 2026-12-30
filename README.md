@@ -9,7 +9,6 @@ Wspierane, sprawdzone bez logowania (18): a-parts.shop, arm-tel.sklep2.pl, el-te
 ## Instalacja
 
 Pobierz `GSMRadar-Setup-….exe` z [wydań na GitHubie](https://github.com/PerlessMtFuji/gsmradar/releases) i uruchom.
-Repozytorium jest teraz prywatne, więc wydania widzi tylko osoba, która ma do niego dostęp.
 
 Instalator nie ma płatnego podpisu Windows i nie będzie go miał, więc Windows pokaże okno „System Windows ochronił ten komputer”. Kliknij **Więcej informacji**,
 a potem **Uruchom mimo to**. To ostrzeżenie nie sprawdza, skąd masz plik, więc uruchamiaj tylko instalator pobrany ze strony
@@ -17,8 +16,7 @@ wydań. Możesz porównać jego sumę SHA-256 (`Get-FileHash plik.exe` w PowerSh
 
 ### Aktualizacje
 
-Program sam sprawdza po starcie i co 4 godziny, czy jest nowsza wersja. Dopóki repozytorium jest prywatne, nie może tego
-sprawdzić, więc nowe wersje instaluje się ręcznie.
+Program sam sprawdza po starcie i co 4 godziny, czy jest nowsza wersja.
 
 Program sam pobiera i instaluje tylko aktualizację podpisaną kluczem wydawcy. Klucz publiczny jest wbudowany w program:
 
